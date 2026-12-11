@@ -1,6 +1,5 @@
 import { z } from "zod";
 import {
-  ADMISSION_LEAD_SOURCES,
   ADMISSION_LEAD_STATUSES,
   type AdmissionLeadSource,
   type AdmissionLeadStatus,
@@ -34,6 +33,22 @@ export function parseLeadStatusFilter(input: unknown): {
   return { status: statusValues[0], statusValues };
 }
 
+/** Canonical Lead Desk value for leads with no primary acquisition source. */
+export const LEAD_SOURCE_UNASSIGNED_FILTER = "NONE";
+
+export function isLeadSourceUnassignedFilter(value: string) {
+  return (
+    value === LEAD_SOURCE_UNASSIGNED_FILTER ||
+    value === "UNASSIGNED" ||
+    value === "UNASSIGNED_SOURCE"
+  );
+}
+
+/**
+ * Parse Lead Desk source filter values.
+ * Keeps catalogue codes and legacy enum codes together — do not drop custom
+ * catalogue codes when a known enum code is also selected.
+ */
 export function parseLeadSourceFilter(input: unknown): {
   source: AdmissionLeadSource | "ALL" | string;
   sourceValues: string[];
@@ -47,10 +62,7 @@ export function parseLeadSourceFilter(input: unknown): {
     )
     .filter((value) => value && value !== "ALL");
   if (parts.length === 0) return { source: "ALL", sourceValues: [] };
-  const known = parts.filter((value) =>
-    (ADMISSION_LEAD_SOURCES as readonly string[]).includes(value),
-  );
-  const sourceValues = known.length > 0 ? known : parts;
+  const sourceValues = Array.from(new Set(parts));
   return {
     source: sourceValues[0] as AdmissionLeadSource | string,
     sourceValues,

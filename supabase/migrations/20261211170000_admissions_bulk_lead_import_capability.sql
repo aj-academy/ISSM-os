@@ -1,0 +1,324 @@
+-- Scoped, revocable bulk lead import capability for individual Admissions staff.
+-- Does not elevate counsellors to Lead Ops (assign/reassign/settings/export).
+--
+-- Precedence: Lead Ops manager OR explicit allowed override for bulk_lead_import.
+--
+-- Rollback (after app no longer reads these objects):
+--   drop function if exists public.is_admissions_bulk_lead_importer();
+--   drop function if exists public.has_admissions_staff_capability(text);
+--   drop table if exists public.admission_staff_capability_overrides;
+
+create table if not exists public.admission_staff_capability_overrides (
+  id uuid primary key default gen_random_uuid(),
+  institution_id uuid not null references public.institutions (id) on delete restrict,
+  staff_user_id uuid not null references public.users (id) on delete restrict,
+  capability text not null,
+  allowed boolean not null,
+  updated_by uuid not null references public.users (id) on delete restrict,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint admission_staff_capability_overrides_capability_check check (
+    capability in ('bulk_lead_import')
+  ),
+  constraint admission_staff_capability_overrides_staff_capability_uidx
+    unique (institution_id, staff_user_id, capability)
+);
+
+create index if not exists admission_staff_capability_overrides_staff_idx
+  on public.admission_staff_capability_overrides (institution_id, staff_user_id);
+
+drop trigger if exists admission_staff_capability_overrides_set_updated_at
+  on public.admission_staff_capability_overrides;
+create trigger admission_staff_capability_overrides_set_updated_at
+before update on public.admission_staff_capability_overrides
+for each row execute function public.set_updated_at();
+
+alter table public.admission_staff_capability_overrides enable row level security;
+alter table public.admission_staff_capability_overrides force row level security;
+revoke all on table public.admission_staff_capability_overrides from public, anon, authenticated;
+
+create policy admission_staff_capability_overrides_select
+  on public.admission_staff_capability_overrides
+  for select
+  to authenticated
+  using (
+    institution_id = (select public.current_app_user_institution_id())
+    and (
+      staff_user_id = (select public.current_app_user_id())
+      or (select public.is_admissions_lead_ops_manager())
+    )
+  );
+
+grant select on table public.admission_staff_capability_overrides to authenticated;
+
+comment on table public.admission_staff_capability_overrides is
+  'Per-staff Admissions capability overrides. Explicit rows beat role defaults. No authenticated write policies.';
+
+create or replace function public.has_admissions_staff_capability(p_capability text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select exists (
+    select 1
+    from public.admission_staff_capability_overrides o
+    where o.institution_id = (select public.current_app_user_institution_id())
+      and o.staff_user_id = (select auth.uid())
+      and o.capability = p_capability
+      and o.allowed = true
+  );
+$$;
+
+revoke all on function public.has_admissions_staff_capability(text) from public, anon;
+grant execute on function public.has_admissions_staff_capability(text) to authenticated;
+
+create or replace function public.is_admissions_bulk_lead_importer()
+returns boolean
+language sql
+stable
+security definer
+set search_path = pg_catalog, public
+as $$
+  select (select public.current_app_user_is_active())
+    and (select public.current_user_has_module('ADMISSIONS'))
+    and (
+      (select public.is_admissions_lead_ops_manager())
+      or (select public.has_admissions_staff_capability('bulk_lead_import'))
+    );
+$$;
+
+revoke all on function public.is_admissions_bulk_lead_importer() from public, anon;
+grant execute on function public.is_admissions_bulk_lead_importer() to authenticated;
+
+comment on function public.is_admissions_bulk_lead_importer() is
+  'Lead Ops managers plus staff with an allowed bulk_lead_import capability override.';
+
+-- Import write / staging paths: allow scoped importers without full Lead Ops.
+drop policy if exists admission_lead_import_batches_insert on public.admission_lead_import_batches;
+create policy admission_lead_import_batches_insert
+  on public.admission_lead_import_batches for insert to authenticated
+  with check (
+    institution_id = (select public.current_app_user_institution_id())
+    and (select public.is_admissions_bulk_lead_importer())
+  );
+
+drop policy if exists admission_lead_import_batches_update on public.admission_lead_import_batches;
+create policy admission_lead_import_batches_update
+  on public.admission_lead_import_batches for update to authenticated
+  using (
+    institution_id = (select public.current_app_user_institution_id())
+    and (select public.is_admissions_bulk_lead_importer())
+  )
+  with check (
+    institution_id = (select public.current_app_user_institution_id())
+    and (select public.is_admissions_bulk_lead_importer())
+  );
+
+drop policy if exists admission_lead_import_rows_insert on public.admission_lead_import_rows;
+create policy admission_lead_import_rows_insert
+  on public.admission_lead_import_rows for insert to authenticated
+  with check (
+    institution_id = (select public.current_app_user_institution_id())
+    and (select public.is_admissions_bulk_lead_importer())
+  );
+
+drop policy if exists admission_lead_import_rows_update on public.admission_lead_import_rows;
+create policy admission_lead_import_rows_update
+  on public.admission_lead_import_rows for update to authenticated
+  using (
+    institution_id = (select public.current_app_user_institution_id())
+    and (select public.is_admissions_bulk_lead_importer())
+  )
+  with check (
+    institution_id = (select public.current_app_user_institution_id())
+    and (select public.is_admissions_bulk_lead_importer())
+  );
+
+drop policy if exists admissions_lead_import_staging_insert on storage.objects;
+create policy admissions_lead_import_staging_insert
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'admissions-lead-import-staging'
+    and (select public.is_admissions_bulk_lead_importer())
+    and (storage.foldername(name))[1] = (select public.current_app_user_institution_id()::text)
+    and (storage.foldername(name))[2] = (select auth.uid()::text)
+  );
+
+drop policy if exists admissions_lead_import_staging_select on storage.objects;
+create policy admissions_lead_import_staging_select
+  on storage.objects for select to authenticated
+  using (
+    bucket_id = 'admissions-lead-import-staging'
+    and (select public.is_admissions_bulk_lead_importer())
+    and (storage.foldername(name))[1] = (select public.current_app_user_institution_id()::text)
+    and (storage.foldername(name))[2] = (select auth.uid()::text)
+  );
+
+drop policy if exists admissions_lead_import_staging_delete on storage.objects;
+create policy admissions_lead_import_staging_delete
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'admissions-lead-import-staging'
+    and (select public.is_admissions_bulk_lead_importer())
+    and (storage.foldername(name))[1] = (select public.current_app_user_institution_id()::text)
+    and (storage.foldername(name))[2] = (select auth.uid()::text)
+  );
+
+-- Page RPC: preserve P0 pagination/scope semantics; allow scoped importers for own batches.
+create or replace function public.get_admission_lead_import_page(
+  p_batch_id uuid,
+  p_institution_id uuid,
+  p_page integer,
+  p_page_size integer
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_actor uuid := auth.uid();
+  v_institution uuid := public.current_app_user_institution_id();
+  v_actor_class text;
+  v_allowed_scopes uuid[];
+  v_batch public.admission_lead_import_batches;
+  v_page_size integer := case when p_page_size in (50, 100, 200) then p_page_size else 50 end;
+  v_counts jsonb;
+  v_total bigint;
+  v_total_pages bigint;
+  v_page integer;
+  v_rows jsonb;
+  v_is_ops boolean := public.is_admissions_lead_ops_manager();
+begin
+  if v_actor is null
+     or v_institution is null
+     or p_institution_id is distinct from v_institution
+     or not public.current_app_user_is_active()
+     or not public.is_admissions_bulk_lead_importer() then
+    return null;
+  end if;
+
+  select b.*
+    into v_batch
+  from public.admission_lead_import_batches b
+  where b.id = p_batch_id
+    and b.institution_id = v_institution
+    and b.archived_at is null
+    and public.operational_scope_visible(b.scope_id)
+    and (v_is_ops or b.uploaded_by = v_actor);
+
+  if not found then
+    return null;
+  end if;
+
+  v_actor_class := coalesce(public.current_app_user_data_class(), 'UNKNOWN');
+
+  select coalesce(array_agg(s.id), '{}'::uuid[])
+    into v_allowed_scopes
+  from public.data_scopes s
+  where s.institution_id = v_institution
+    and (
+      (
+        s.kind = 'TEST'
+        and v_actor_class = 'TEST'
+        and exists (
+          select 1
+          from public.data_scope_memberships m
+          where m.scope_id = s.id
+            and m.user_id = v_actor
+        )
+      )
+      or (
+        s.kind = 'REAL'
+        and v_actor_class <> 'TEST'
+        and (
+          v_actor_class = 'UNKNOWN'
+          or exists (
+            select 1
+            from public.data_scope_memberships m
+            where m.scope_id = s.id
+              and m.user_id = v_actor
+          )
+        )
+      )
+    );
+
+  select
+    jsonb_build_object(
+      'total', c.total,
+      'ready', c.ready,
+      'needsReview', c.needs_review,
+      'duplicates', c.duplicates,
+      'matchedExisting', c.matched_existing,
+      'invalid', c.invalid,
+      'failed', c.failed,
+      'accepted', c.accepted,
+      'processed', c.processed,
+      'assigned', c.assigned
+    ),
+    c.total
+    into v_counts, v_total
+  from (
+    select
+      count(*) as total,
+      count(*) filter (where r.status = 'VALID') as ready,
+      count(*) filter (where r.status = 'NEEDS_REVIEW') as needs_review,
+      count(*) filter (
+        where r.status = 'DUPLICATE'
+           or (r.status = 'SKIPPED' and r.created_lead_id is not null)
+      ) as duplicates,
+      count(*) filter (
+        where (r.status = 'DUPLICATE' and r.existing_lead_id is not null)
+           or (r.status = 'SKIPPED' and r.created_lead_id is not null)
+      ) as matched_existing,
+      count(*) filter (where r.status = 'INVALID') as invalid,
+      count(*) filter (where r.status = 'SKIPPED' and r.created_lead_id is null) as failed,
+      count(*) filter (where r.status = 'ACCEPTED') as accepted,
+      count(*) filter (where r.status in ('ACCEPTED', 'SKIPPED')) as processed,
+      count(*) filter (where r.status = 'ACCEPTED' and r.assigned_to_user_id is not null) as assigned
+    from public.admission_lead_import_rows r
+    where r.batch_id = v_batch.id
+      and r.institution_id = v_batch.institution_id
+      and (
+        (r.scope_id is null and v_actor_class <> 'TEST')
+        or r.scope_id = any(v_allowed_scopes)
+      )
+  ) c;
+
+  v_total_pages := (v_total + v_page_size - 1) / v_page_size;
+  v_page := least(greatest(coalesce(p_page, 1), 1), greatest(1, v_total_pages))::integer;
+
+  select coalesce(jsonb_agg(to_jsonb(r) order by r.row_number), '[]'::jsonb)
+    into v_rows
+  from (
+    select r.*
+    from public.admission_lead_import_rows r
+    where r.batch_id = v_batch.id
+      and r.institution_id = v_batch.institution_id
+      and (
+        (r.scope_id is null and v_actor_class <> 'TEST')
+        or r.scope_id = any(v_allowed_scopes)
+      )
+    order by r.row_number
+    limit v_page_size
+    offset (v_page - 1) * v_page_size
+  ) r;
+
+  return jsonb_build_object(
+    'batch', to_jsonb(v_batch),
+    'counts', v_counts,
+    'page', v_page,
+    'pageSize', v_page_size,
+    'totalPages', v_total_pages,
+    'rows', v_rows
+  );
+end;
+$$;
+
+revoke all on function public.get_admission_lead_import_page(uuid, uuid, integer, integer)
+  from public, anon, authenticated;
+grant execute on function public.get_admission_lead_import_page(uuid, uuid, integer, integer)
+  to authenticated;

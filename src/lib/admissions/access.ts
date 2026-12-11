@@ -459,6 +459,23 @@ export function canManageAdmissionsLeadOps(
   return staffRole === "ADMISSIONS_ADMIN" || staffRole === "ADMISSIONS_MANAGER";
 }
 
+/** Lead Ops managers always import; others need an explicit capability grant. */
+export function canBulkImportAdmissionsLeads(input: {
+  canManageLeadOps: boolean;
+  hasBulkImportCapability: boolean;
+}) {
+  return input.canManageLeadOps || input.hasBulkImportCapability;
+}
+
+export function assertCanBulkImportAdmissionsLeads(canBulkImportLeads: boolean) {
+  if (!canBulkImportLeads) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to bulk import leads.",
+    );
+  }
+}
+
 /**
  * Assign / reassign is Admin + Manager + GSA / Admissions module admin.
  * Counsellors and other staff cannot change lead ownership.

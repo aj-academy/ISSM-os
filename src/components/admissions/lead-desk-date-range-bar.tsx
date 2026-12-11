@@ -55,6 +55,13 @@ export type LeadDeskDateRangeValue = {
   from: string;
   to: string;
   queue: string;
+  /** Primary acquisition source code, or ALL / NONE. */
+  source?: string;
+};
+
+export type LeadDeskSourceOption = {
+  value: string;
+  label: string;
 };
 
 export type LeadDeskQueueOption = {
@@ -103,16 +110,19 @@ const selectClass =
 export function LeadDeskDateRangeBar({
   value,
   queueOptions,
+  sourceOptions = [],
   timeZone = null,
   busy = false,
   onGo,
   filtersSlot = null,
   className,
   showQueue = true,
+  showSource = false,
   testId = "lead-desk-date-range",
 }: {
   value: LeadDeskDateRangeValue;
   queueOptions: LeadDeskQueueOption[];
+  sourceOptions?: LeadDeskSourceOption[];
   timeZone?: string | null;
   busy?: boolean;
   onGo: (next: LeadDeskDateRangeValue) => void;
@@ -121,6 +131,8 @@ export function LeadDeskDateRangeBar({
   className?: string;
   /** When false, hide the Queue field (Applications desk date-only control). */
   showQueue?: boolean;
+  /** Lead Desk primary acquisition source filter. */
+  showSource?: boolean;
   testId?: string;
 }) {
   const initialBounds = useMemo(
@@ -131,7 +143,8 @@ export function LeadDeskDateRangeBar({
   const [from, setFrom] = useState(initialBounds.from);
   const [to, setTo] = useState(initialBounds.to);
   const [queue, setQueue] = useState(value.queue || "ALL");
-  const appliedRangeKey = `${value.preset}|${value.from}|${value.to}|${value.queue || "ALL"}|${timeZone ?? ""}`;
+  const [source, setSource] = useState(value.source || "ALL");
+  const appliedRangeKey = `${value.preset}|${value.from}|${value.to}|${value.queue || "ALL"}|${value.source || "ALL"}|${timeZone ?? ""}`;
   const [syncedRangeKey, setSyncedRangeKey] = useState(appliedRangeKey);
   if (appliedRangeKey !== syncedRangeKey) {
     setSyncedRangeKey(appliedRangeKey);
@@ -140,6 +153,7 @@ export function LeadDeskDateRangeBar({
     setFrom(bounds.from);
     setTo(bounds.to);
     setQueue(value.queue || "ALL");
+    setSource(value.source || "ALL");
   }
 
   const rangeError =
@@ -186,6 +200,7 @@ export function LeadDeskDateRangeBar({
       from: preset === "CUSTOM" ? from : "",
       to: preset === "CUSTOM" ? to : "",
       queue,
+      source: showSource ? source : value.source || "ALL",
     });
   }
 
@@ -211,6 +226,24 @@ export function LeadDeskDateRangeBar({
                   {typeof option.count === "number"
                     ? `${option.label} · ${option.count}`
                     : option.label}
+                </option>
+              ))}
+            </select>
+          </InlineField>
+        ) : null}
+
+        {showSource ? (
+          <InlineField label="Source" className="sm:min-w-[11rem] sm:flex-[1.15]">
+            <select
+              value={source}
+              onChange={(event) => setSource(event.target.value)}
+              className={selectClass}
+              aria-label="Source"
+            >
+              <option value="ALL">All Sources</option>
+              {sourceOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
                 </option>
               ))}
             </select>

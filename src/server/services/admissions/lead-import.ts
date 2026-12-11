@@ -22,7 +22,7 @@ import {
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
-  requireAdmissionsLeadOpsManager,
+  requireAdmissionsBulkLeadImporter,
   requireAdmissionsImportHistoryAdmin,
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
@@ -342,7 +342,7 @@ async function loadExistingLeadsByField(
 
 export async function inspectLeadImportFile(file: File) {
   requireConfigured();
-  await requireAdmissionsLeadOpsManager();
+  await requireAdmissionsBulkLeadImporter();
   return inspectImportFile(file, {
     rejectOverLimit: true,
     maxBytes: ADMISSIONS_IMPORT_FILE_MAX_BYTES,
@@ -374,7 +374,7 @@ export async function createLeadImportStagingUploadUrl(input: {
   contentType?: string | null;
 }) {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const fileName = input.fileName.trim();
   const lower = fileName.toLowerCase();
   if (!fileName || !IMPORT_FILE_ALLOWED_EXT.some((ext) => lower.endsWith(ext))) {
@@ -427,7 +427,7 @@ export async function previewLeadImportFromStorage(input: {
   fixedAssigneeUserId?: string | null;
 }): Promise<AdmissionLeadImportPreviewSummary> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const institutionId = ctx.session.user.institution_id;
   const userId = ctx.session.user.id;
   const expectedPrefix = `${institutionId}/${userId}/`;
@@ -491,15 +491,20 @@ export async function previewLeadImport(
   } = {},
 ): Promise<AdmissionLeadImportPreviewSummary> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const institutionId = ctx.session.user.institution_id;
+  const requestedStrategy = options.assignmentStrategy ?? "UNASSIGNED";
+  // Scoped counsellor importers may only create leads assigned to themselves.
+  const forcedSelfAssign = !ctx.canManageLeadOps && !ctx.canAssignLeads;
   const meta = admissionLeadImportPreviewMetaSchema.parse({
     fixedSource: options.fixedSource ?? null,
-    assignmentStrategy: options.assignmentStrategy ?? "UNASSIGNED",
-    fixedAssigneeUserId: options.fixedAssigneeUserId ?? "",
+    assignmentStrategy: forcedSelfAssign ? "FIXED_STAFF" : requestedStrategy,
+    fixedAssigneeUserId: forcedSelfAssign
+      ? ctx.session.user.id
+      : (options.fixedAssigneeUserId ?? ""),
   });
   const assignmentStrategy = meta.assignmentStrategy;
-  if (assignmentStrategy !== "UNASSIGNED" && !ctx.canAssignLeads) {
+  if (assignmentStrategy !== "UNASSIGNED" && !ctx.canAssignLeads && !forcedSelfAssign) {
     throw new AppError(
       "FORBIDDEN",
       "Only a Super Admin or Admissions Admin can assign counsellors during import. Use Unassigned.",
@@ -805,7 +810,7 @@ export async function discardLeadImportOptionalFields(input: unknown): Promise<{
   validRows: number;
 }> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const data = parseOrThrow(admissionLeadImportConfirmSchema, input);
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
@@ -930,7 +935,7 @@ export async function discardLeadImportOptionalFields(input: unknown): Promise<{
 
 export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadImportBatch> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const data = parseOrThrow(admissionLeadImportConfirmSchema, input);
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
@@ -1025,7 +1030,7 @@ async function reloadImportBatch(
 /** Runs the next chunk of an IMPORTING batch on demand (same lease as the worker). */
 export async function continueLeadImport(input: unknown): Promise<AdmissionLeadImportBatch> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const data = parseOrThrow(admissionLeadImportConfirmSchema, input);
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
@@ -1082,9 +1087,9 @@ export async function continueLeadImport(input: unknown): Promise<AdmissionLeadI
 
 export async function listLeadImportBatches(): Promise<AdmissionLeadImportBatch[]> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  let request = supabase
     .from("admission_lead_import_batches")
     .select("*")
     .eq("institution_id", ctx.session.user.institution_id)
@@ -1092,6 +1097,11 @@ export async function listLeadImportBatches(): Promise<AdmissionLeadImportBatch[
     .order("uploaded_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(50);
+  // Scoped importers only see their own upload history.
+  if (!ctx.canManageLeadOps) {
+    request = request.eq("uploaded_by", ctx.session.user.id);
+  }
+  const { data, error } = await request;
   if (error) throw new AppError("INTERNAL_ERROR");
   return (data ?? []) as AdmissionLeadImportBatch[];
 }
@@ -1101,7 +1111,7 @@ export async function getLeadImportBatch(
   options: { page?: string | string[]; pageSize?: string | string[] } = {},
 ): Promise<AdmissionLeadImportPage> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const input = parseOrThrow(admissionLeadImportConfirmSchema, { batchId });
   const requestedPage =
     typeof options.page === "string" && /^\d+$/.test(options.page)
@@ -1167,7 +1177,7 @@ export async function exportLeadImportDuplicateCsv(batchId: string) {
 
 async function exportLeadImportRowsCsv(batchId: string, status: "INVALID" | "DUPLICATE") {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const input = parseOrThrow(admissionLeadImportConfirmSchema, { batchId });
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();

@@ -1,0 +1,47 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+  assertCanBulkImportAdmissionsLeads,
+  canBulkImportAdmissionsLeads,
+} from "@/lib/admissions/access";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
+
+describe("scoped bulk lead import capability", () => {
+  it("grants import to Lead Ops or explicit capability", () => {
+    expect(
+      canBulkImportAdmissionsLeads({ canManageLeadOps: true, hasBulkImportCapability: false }),
+    ).toBe(true);
+    expect(
+      canBulkImportAdmissionsLeads({ canManageLeadOps: false, hasBulkImportCapability: true }),
+    ).toBe(true);
+    expect(
+      canBulkImportAdmissionsLeads({ canManageLeadOps: false, hasBulkImportCapability: false }),
+    ).toBe(false);
+  });
+
+  it("asserts forbidden without grant", () => {
+    expect(() => assertCanBulkImportAdmissionsLeads(false)).toThrow(/bulk import/i);
+  });
+
+  it("wires authz, UI, service, and migration", () => {
+    const authz = read("src/server/authz/admissions.ts");
+    const subnav = read("src/components/admissions/lead-desk-subnav.tsx");
+    const service = read("src/server/services/admissions/lead-import.ts");
+    const migration = read(
+      "supabase/migrations/20261211170000_admissions_bulk_lead_import_capability.sql",
+    );
+
+    expect(authz).toContain("canBulkImportLeads");
+    expect(authz).toContain("requireAdmissionsBulkLeadImporter");
+    expect(authz).toContain("bulk_lead_import");
+    expect(subnav).toContain("canBulkImportLeads");
+    expect(service).toContain("requireAdmissionsBulkLeadImporter");
+    expect(service).toContain("forcedSelfAssign");
+    expect(migration).toContain("is_admissions_bulk_lead_importer");
+    expect(migration).toContain("admission_staff_capability_overrides");
+  });
+});

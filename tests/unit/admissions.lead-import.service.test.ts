@@ -63,7 +63,7 @@ describe("admissions bulk lead import service", () => {
   });
 
   it("gates preview/confirm behind the lead-ops manager guard and reuses the shared file parser", () => {
-    expect(service).toContain("requireAdmissionsLeadOpsManager");
+    expect(service).toContain("requireAdmissionsBulkLeadImporter");
     expect(service).toContain("parseImportFile");
     expect(service).toContain('from "@/server/services/imports/parse-file"');
   });

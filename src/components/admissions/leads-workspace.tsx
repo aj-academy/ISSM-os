@@ -98,6 +98,8 @@ import {
   type LeadListSourceExtras,
 } from "@/lib/admissions/lead-list-presentation";
 import {
+  ADMISSION_LEAD_SOURCE_LABELS,
+  ADMISSION_LEAD_SOURCES,
   ADMISSION_LEAD_STATUS_LABELS,
   admissionLeadDisplayName,
   admissionLeadSourceLabel,
@@ -383,6 +385,7 @@ function AdmissionsLeadsWorkspaceView({
   currentUserId,
   canManageLeads,
   canManageLeadOps = false,
+  canBulkImportLeads = false,
   canAssignLeads = false,
   canManageLeadSources = false,
   canViewUnassignedLeads = false,
@@ -456,6 +459,8 @@ function AdmissionsLeadsWorkspaceView({
   currentUserId?: string;
   canManageLeads: boolean;
   canManageLeadOps?: boolean;
+  /** Bulk import nav — Lead Ops or scoped capability grant. */
+  canBulkImportLeads?: boolean;
   /** Assign / reassign ownership — Admin + GSA only (not Manager). */
   canAssignLeads?: boolean;
   /** Pencil edit primary source — Global Super Admin / Admissions Admin. */
@@ -943,6 +948,7 @@ function AdmissionsLeadsWorkspaceView({
       navPush(
         hrefFor({
           queue: next.queue,
+          source: next.source ?? appliedFilters.source,
           createdPreset: next.preset,
           createdFrom: next.preset === "CUSTOM" ? next.from : "",
           createdTo: next.preset === "CUSTOM" ? next.to : "",
@@ -956,6 +962,7 @@ function AdmissionsLeadsWorkspaceView({
       {
         ...appliedFilters,
         queue: next.queue,
+        source: next.source ?? "ALL",
         createdPreset: next.preset,
         createdFrom: next.preset === "CUSTOM" ? next.from : "",
         createdTo: next.preset === "CUSTOM" ? next.to : "",
@@ -1576,9 +1583,19 @@ function AdmissionsLeadsWorkspaceView({
       });
     }
     if (appliedFilters.source && appliedFilters.source !== "ALL") {
+      const sourceParts = appliedFilters.source
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
+      const sourceLabel =
+        sourceParts.length > 1
+          ? `${sourceParts.length} selected`
+          : sourceParts[0] === "NONE" || sourceParts[0] === "UNASSIGNED"
+            ? "Unassigned source"
+            : admissionLeadSourceLabel(sourceParts[0] ?? appliedFilters.source);
       chips.push({
         key: "source",
-        label: `Source: ${admissionLeadSourceLabel(appliedFilters.source)}`,
+        label: `Source: ${sourceLabel}`,
         clear: { source: "ALL" },
       });
     }
@@ -1709,6 +1726,7 @@ function AdmissionsLeadsWorkspaceView({
       <span className="sr-only">Lead Command Desk</span>
       <LeadDeskSubnav
         canManageLeadOps={canManageLeadOps}
+        canBulkImportLeads={canBulkImportLeads || canManageLeadOps}
         canManageLeads={canManageLeads}
         onAddLead={() => {
           // Local state only — avoid router.replace(?create=1) racing Escape / filter clicks.
@@ -1731,11 +1749,28 @@ function AdmissionsLeadsWorkspaceView({
         timeZone={timeZone}
         busy={isBusy}
         queueOptions={quickQueues}
+        showSource
+        sourceOptions={[
+          { value: "NONE", label: "Unassigned source" },
+          ...(activeSources.length > 0
+            ? activeSources.map((source) => ({
+                value: source.code,
+                label: source.name,
+              }))
+            : ADMISSION_LEAD_SOURCES.map((code) => ({
+                value: code,
+                label: ADMISSION_LEAD_SOURCE_LABELS[code],
+              }))),
+        ]}
         value={{
           preset: (appliedFilters.createdPreset || "LAST_30_DAYS") as AdmissionDateRangePreset,
           from: appliedFilters.createdFrom || "",
           to: appliedFilters.createdTo || "",
           queue: appliedFilters.queue || "ALL",
+          // Toolbar Source is single-select; multi-select CSV stays in the filter sheet.
+          source: appliedFilters.source.includes(",")
+            ? "ALL"
+            : appliedFilters.source || "ALL",
         }}
         onGo={applyDeskGo}
         filtersSlot={

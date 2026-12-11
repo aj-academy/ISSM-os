@@ -3,6 +3,11 @@ import "server-only";
 import { cache } from "react";
 import { buildLeadContributionAttribution } from "@/lib/admissions/lead-contribution-attribution";
 import { LEAD_DESK_SORT_COLUMN } from "@/lib/admissions/lead-desk-table";
+import {
+  buildLeadSourceOrFilter,
+  partitionLeadSourceFilterValues,
+  type LeadSourceListFilterPlan,
+} from "@/lib/admissions/lead-source-list-filter";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -929,10 +934,16 @@ export async function listLeads(
         : query.source !== "ALL"
           ? query.source.split(",").map((value) => value.trim()).filter(Boolean)
           : [];
-    if (sourceValues.length === 1) {
-      applyBoth((q) => q.eq("source", sourceValues[0]));
-    } else if (sourceValues.length > 1) {
-      applyBoth((q) => q.in("source", sourceValues));
+    if (sourceValues.length > 0) {
+      const sourcePlan = await resolveLeadSourceListFilterPlan(
+        supabase,
+        institutionId,
+        sourceValues,
+      );
+      const sourceOr = buildLeadSourceOrFilter(sourcePlan);
+      if (sourceOr) {
+        applyBoth((q) => q.or(sourceOr));
+      }
     }
   }
   if (query.closingSource && query.closingSource !== "ALL") {
@@ -1241,6 +1252,7 @@ type LeadDeskQueueFilterQuery = ReturnType<typeof admissionsLeadsListQuerySchema
 type LeadDeskQueueBadgeFilterPlan = {
   filters: LeadDeskQueueFilterQuery;
   closingSourceId: string | null;
+  sourceFilter: LeadSourceListFilterPlan | null;
   createdFrom: string | null;
   createdTo: string | null;
   importFrom: string | null;
@@ -1252,6 +1264,25 @@ type LeadDeskQueueBadgeFilterPlan = {
   todayStart: string;
   todayEnd: string;
 };
+
+async function resolveLeadSourceListFilterPlan(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST client
+  supabase: any,
+  institutionId: string,
+  sourceValues: string[],
+): Promise<LeadSourceListFilterPlan> {
+  const { codes, includeUnassigned } = partitionLeadSourceFilterValues(sourceValues);
+  let sourceIds: string[] = [];
+  if (codes.length > 0) {
+    const { data } = await supabase
+      .from("admission_lead_sources")
+      .select("id, code")
+      .eq("institution_id", institutionId)
+      .in("code", codes);
+    sourceIds = ((data ?? []) as Array<{ id: string }>).map((row) => row.id);
+  }
+  return { codes, sourceIds, includeUnassigned };
+}
 
 async function buildLeadDeskQueueBadgeFilterPlan(input: {
   institutionId: string;
@@ -1274,6 +1305,20 @@ async function buildLeadDeskQueueBadgeFilterPlan(input: {
       .maybeSingle();
     closingSourceId = closingSourceRow?.id ?? null;
   }
+  const sourceValues =
+    filters.sourceValues?.length > 0
+      ? filters.sourceValues
+      : filters.source !== "ALL"
+        ? filters.source.split(",").map((value) => value.trim()).filter(Boolean)
+        : [];
+  const sourceFilter =
+    sourceValues.length > 0
+      ? await resolveLeadSourceListFilterPlan(
+          input.supabase,
+          input.institutionId,
+          sourceValues,
+        )
+      : null;
   const createdRange = resolveDateRangePreset(
     filters.createdPreset,
     filters.createdFrom,
@@ -1305,6 +1350,7 @@ async function buildLeadDeskQueueBadgeFilterPlan(input: {
   return {
     filters,
     closingSourceId,
+    sourceFilter,
     createdFrom: createdRange.from,
     createdTo: createdRange.to,
     importFrom: importRange.from,
@@ -1341,14 +1387,10 @@ function applyLeadDeskQueueBadgeFilterPlan(
   if (statusValues.length === 1) next = next.eq("status", statusValues[0]);
   else if (statusValues.length > 1) next = next.in("status", statusValues);
 
-  const sourceValues =
-    filters.sourceValues?.length > 0
-      ? filters.sourceValues
-      : filters.source !== "ALL"
-        ? filters.source.split(",").map((value) => value.trim()).filter(Boolean)
-        : [];
-  if (sourceValues.length === 1) next = next.eq("source", sourceValues[0]);
-  else if (sourceValues.length > 1) next = next.in("source", sourceValues);
+  if (plan.sourceFilter) {
+    const sourceOr = buildLeadSourceOrFilter(plan.sourceFilter);
+    if (sourceOr) next = next.or(sourceOr);
+  }
 
   if (plan.closingSourceId) next = next.eq("closing_source_id", plan.closingSourceId);
 

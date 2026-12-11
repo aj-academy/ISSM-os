@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 type LeadDeskSubnavProps = {
   canManageLeadOps?: boolean;
+  canBulkImportLeads?: boolean;
   canManageLeads?: boolean;
   /** When set, Add Lead opens the create modal on Lead Desk instead of navigating. */
   onAddLead?: () => void;
@@ -26,6 +27,7 @@ const activeClass = "text-[#c93656]";
 
 export function LeadDeskSubnav({
   canManageLeadOps = false,
+  canBulkImportLeads = false,
   canManageLeads = false,
   onAddLead,
   className,
@@ -57,7 +59,7 @@ export function LeadDeskSubnav({
       kind: "link",
       href: "/admissions/imports",
       label: "Import leads",
-      show: canManageLeadOps,
+      show: canBulkImportLeads || canManageLeadOps,
     },
     {
       kind: "link",
