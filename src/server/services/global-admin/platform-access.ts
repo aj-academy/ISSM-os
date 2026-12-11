@@ -48,7 +48,12 @@ import {
   parseUserDirectoryCategory,
   type UserDirectoryCategory,
 } from "@/lib/super-admin/user-categories";
-import { applyInstitutionalUserScope, type DataClass } from "@/lib/identity/data-class";
+import {
+  applyInstitutionalUserScope,
+  dataClassColumnMissing,
+  resolveStoredDataClass,
+  type DataClass,
+} from "@/lib/identity/data-class";
 import {
   filterAuditLogsByDataClass,
   resolveInstitutionalUserScopeOptions,
@@ -79,6 +84,8 @@ export type PlatformUserDirectoryRow = {
   campus_id: string | null;
   campus_ids: string[];
   campus_name: string | null;
+  data_class: DataClass;
+  data_class_evidence: string | null;
   created_at: string | null;
 };
 
@@ -384,6 +391,7 @@ async function enrichDirectoryUsers(
     { data: roleRows },
     { data: admissionsRows },
     { data: institution },
+    { data: dataClassRows, error: dataClassError },
     inviteAudits,
     authProbes,
   ] = await Promise.all([
@@ -411,9 +419,31 @@ async function enrichDirectoryUsers(
       .eq("status", "ACTIVE")
       .in("user_id", userIds),
     supabase.from("institutions").select("id, name").eq("id", institutionId).maybeSingle(),
+    supabase
+      .from("users")
+      .select("id, data_class, data_class_evidence")
+      .eq("institution_id", institutionId)
+      .in("id", userIds),
     loadLatestPlatformInviteAudits(institutionId, userIds),
     loadBatchedAuthInvitationProbes(userIds),
   ]);
+
+  const dataClassByUser = new Map<string, { dataClass: DataClass; evidence: string | null }>();
+  if (!dataClassError) {
+    for (const row of dataClassRows ?? []) {
+      const uid = typeof row.id === "string" ? row.id : "";
+      if (!uid) continue;
+      dataClassByUser.set(uid, {
+        dataClass: resolveStoredDataClass((row as { data_class?: string | null }).data_class),
+        evidence:
+          typeof (row as { data_class_evidence?: unknown }).data_class_evidence === "string"
+            ? ((row as { data_class_evidence?: string }).data_class_evidence ?? null)
+            : null,
+      });
+    }
+  } else if (!dataClassColumnMissing(dataClassError)) {
+    logger.warn("Users directory data_class enrichment lookup failed", { code: dataClassError.code });
+  }
 
   const accessByUser = new Map<string, OsModule[]>();
   for (const row of accessRows ?? []) {
@@ -563,6 +593,8 @@ async function enrichDirectoryUsers(
       campus_id: campus?.id ?? null,
       campus_ids: campuses.map((item) => item.id),
       campus_name: campus?.name ?? null,
+      data_class: dataClassByUser.get(user.id)?.dataClass ?? "UNKNOWN",
+      data_class_evidence: dataClassByUser.get(user.id)?.evidence ?? null,
       created_at: user.created_at ?? null,
     };
   });
@@ -966,14 +998,23 @@ function applyDirectoryScope(
     storedDataClass: boolean;
     columnPresent?: boolean;
     actorDataClass?: DataClass | null;
+    dataClass?: string;
   },
 ): UsersDirectoryQuery {
   let next = query.eq("institution_id", input.institutionId);
-  next = applyInstitutionalUserScope(next, {
-    storedDataClass: input.storedDataClass,
-    columnPresent: input.columnPresent,
-    actorDataClass: input.actorDataClass,
-  });
+  const explicitDataClass =
+    input.dataClass && input.dataClass !== "ALL" ? input.dataClass.toUpperCase() : null;
+  if (explicitDataClass && input.columnPresent) {
+    // Explicit GSA filter respects Postgres RLS (`users_restrict_same_data_class`) while
+    // letting a REAL GSA filter directly for UNKNOWN or REAL accounts.
+    next = next.eq("data_class", explicitDataClass);
+  } else {
+    next = applyInstitutionalUserScope(next, {
+      storedDataClass: input.storedDataClass,
+      columnPresent: input.columnPresent,
+      actorDataClass: input.actorDataClass,
+    });
+  }
   if (input.ids) next = next.in("id", [...input.ids]);
   if (input.status && input.status !== "ALL") next = next.eq("status", input.status);
   if (input.searchOr) next = next.or(input.searchOr);
@@ -1004,6 +1045,7 @@ async function loadDirectoryWindow(
   input: {
     institutionId: string;
     status: string;
+    dataClass?: string;
     searchOr: string | null;
     sort: IssmDataTableSortState;
     page: number;
@@ -1032,6 +1074,7 @@ async function loadDirectoryWindow(
     return applyDirectoryScope(query, {
       institutionId: input.institutionId,
       status: input.status,
+      dataClass: input.dataClass,
       searchOr: input.searchOr,
       ids: input.ids,
       clauses,
@@ -1106,6 +1149,7 @@ async function countDirectoryClauses(
   input: {
     institutionId: string;
     status: string;
+    dataClass?: string;
     searchOr: string | null;
     clauses: readonly DirectoryRelationClause[];
     scopeOptions?: { storedDataClass: boolean; columnPresent: boolean; actorDataClass: DataClass | null };
@@ -1118,6 +1162,7 @@ async function countDirectoryClauses(
   const { count, error } = await applyDirectoryScope(openDirectoryQuery(supabase, prepared, "count"), {
     institutionId: input.institutionId,
     status: input.status,
+    dataClass: input.dataClass,
     searchOr: input.searchOr,
     clauses: prepared,
     storedDataClass,
@@ -1140,6 +1185,7 @@ async function sumDirectoryFilterCount(
   input: {
     institutionId: string;
     status: string;
+    dataClass?: string;
     searchOr: string | null;
     queries: readonly SignedDirectoryQuery[];
     scopeOptions?: { storedDataClass: boolean; columnPresent: boolean; actorDataClass: DataClass | null };
@@ -1189,6 +1235,7 @@ async function fetchDirectoryPrefix(
   input: {
     institutionId: string;
     status: string;
+    dataClass?: string;
     searchOr: string | null;
     sort: IssmDataTableSortState;
     clauses: readonly DirectoryRelationClause[];
@@ -1211,6 +1258,7 @@ async function fetchDirectoryPrefix(
     const { data, error } = await applyDirectoryScope(query, {
       institutionId: input.institutionId,
       status: input.status,
+      dataClass: input.dataClass,
       searchOr: input.searchOr,
       clauses: prepared,
       storedDataClass,
@@ -1313,6 +1361,7 @@ async function pageRelationshipDirectory(
     campusId: string | null;
     campusFilter: string | undefined;
     status: string;
+    dataClass: string;
     moduleFilter: string;
     roleFilter: string;
     search: string;
@@ -1323,17 +1372,20 @@ async function pageRelationshipDirectory(
   },
 ): Promise<PlatformUserPage> {
   const campusIds = directoryCampusIds(input.campusId, input.campusFilter);
-  const rpcPage = await pageDirectoryThroughRpc(supabase, {
-    institutionId: input.institutionId,
-    campusIds,
-    status: input.status,
-    moduleFilter: input.moduleFilter,
-    roleFilter: input.roleFilter,
-    search: input.search,
-    sort: input.sort,
-    requestedPage: input.requestedPage,
-    pageSize: input.pageSize,
-  });
+  const rpcPage =
+    input.dataClass === "ALL"
+      ? await pageDirectoryThroughRpc(supabase, {
+          institutionId: input.institutionId,
+          campusIds,
+          status: input.status,
+          moduleFilter: input.moduleFilter,
+          roleFilter: input.roleFilter,
+          search: input.search,
+          sort: input.sort,
+          requestedPage: input.requestedPage,
+          pageSize: input.pageSize,
+        })
+      : null;
   if (rpcPage) return rpcPage;
 
   const plan = planDirectoryFilter({
@@ -1361,6 +1413,7 @@ async function pageRelationshipDirectory(
     const window = await loadDirectoryWindow(supabase, {
       institutionId: input.institutionId,
       status: input.status,
+      dataClass: input.dataClass,
       searchOr: input.searchOr,
       sort: input.sort,
       page: input.requestedPage,
@@ -1374,6 +1427,7 @@ async function pageRelationshipDirectory(
   const counted = await sumDirectoryFilterCount(supabase, {
     institutionId: input.institutionId,
     status: input.status,
+    dataClass: input.dataClass,
     searchOr: input.searchOr,
     queries: plan.counts,
     scopeOptions,
@@ -1391,6 +1445,7 @@ async function pageRelationshipDirectory(
     fetchDirectoryPrefix(supabase, {
       institutionId: input.institutionId,
       status: input.status,
+      dataClass: input.dataClass,
       searchOr: input.searchOr,
       sort: input.sort,
       clauses,
@@ -1418,6 +1473,7 @@ export async function listOperationalPlatformUsers(input?: {
   pageSize?: number;
   q?: string;
   status?: string;
+  dataClass?: string;
   module?: string;
   role?: string;
   category?: string;
@@ -1436,6 +1492,7 @@ export async function listOperationalPlatformUsers(input?: {
     status: input?.status,
     module: input?.module,
     role: input?.role,
+    dataClass: input?.dataClass,
   });
   const pageSize = directoryQuery.pageSize;
   const requestedPage = directoryQuery.page;
@@ -1446,6 +1503,7 @@ export async function listOperationalPlatformUsers(input?: {
   const supabase = await createAuthenticatedServerClient();
   const campusId = await selectedOperationalCampusId();
   const status = directoryQuery.status;
+  const dataClass = directoryQuery.dataClass;
   const moduleFilter = directoryQuery.module;
   const roleFilter = directoryQuery.role;
   const campusFilter = input?.campusFilter?.trim();
@@ -1459,6 +1517,7 @@ export async function listOperationalPlatformUsers(input?: {
       campusId,
       campusFilter,
       status,
+      dataClass,
       moduleFilter,
       roleFilter,
       search: directoryQuery.search,
@@ -1570,6 +1629,7 @@ export async function listOperationalPlatformUsers(input?: {
     const window = await loadDirectoryWindow(supabase, {
       institutionId,
       status,
+      dataClass,
       searchOr,
       sort,
       page: requestedPage,
@@ -1593,14 +1653,15 @@ export async function listOperationalPlatformUsers(input?: {
   }> = [];
   for (let index = 0; index < ids.length; index += DIRECTORY_IN_CHUNK) {
     const chunk = ids.slice(index, index + DIRECTORY_IN_CHUNK);
-    let query = applyInstitutionalUserScope(
-      supabase
-        .from("users")
-        .select(DIRECTORY_USER_SELECT)
-        .eq("institution_id", institutionId)
-        .in("id", chunk),
-      userScopeOptions,
-    );
+    const baseQuery = supabase
+      .from("users")
+      .select(DIRECTORY_USER_SELECT)
+      .eq("institution_id", institutionId)
+      .in("id", chunk);
+    let query =
+      dataClass !== "ALL" && userScopeOptions.columnPresent
+        ? baseQuery.eq("data_class", dataClass)
+        : applyInstitutionalUserScope(baseQuery, userScopeOptions);
     if (status && status !== "ALL") query = query.eq("status", status);
     if (searchOr) query = query.or(searchOr);
     const { data, error } = await query;

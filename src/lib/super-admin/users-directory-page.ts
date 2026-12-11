@@ -9,6 +9,9 @@ import { buildIssmServerPageMeta, type IssmServerPageMeta } from "@/lib/datatabl
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, toPositiveInt } from "@/lib/pagination";
 import { isOsModule } from "@/lib/modules/catalog";
 
+export const USERS_DIRECTORY_DATA_CLASSES = ["ALL", "REAL", "TEST", "UNKNOWN"] as const;
+export type UsersDirectoryDataClassFilter = (typeof USERS_DIRECTORY_DATA_CLASSES)[number];
+
 /** Shared IssmDataTable sizes. 100 matches MAX_PAGE_SIZE and the table control. */
 export const USERS_DIRECTORY_PAGE_SIZES = [10, 20, 25, 50, 100] as const;
 
@@ -31,6 +34,7 @@ export type UsersDirectoryQuery = {
   status: string;
   module: string;
   role: string;
+  dataClass: UsersDirectoryDataClassFilter;
 };
 
 export type UsersDirectorySortRow = {
@@ -47,6 +51,7 @@ export type UsersDirectoryFixtureRow = UsersDirectorySortRow & {
   platform_roles: readonly string[];
   admissions_roles: readonly string[];
   module_roles: readonly { module: string; role: string }[];
+  data_class?: string | null;
 };
 
 function text(value: unknown) {
@@ -68,6 +73,7 @@ export function parseUsersDirectoryQuery(input: {
   status?: unknown;
   module?: unknown;
   role?: unknown;
+  dataClass?: unknown;
 }): UsersDirectoryQuery {
   const page = toPositiveInt(input.page, DEFAULT_PAGE);
   const pageSize = normalizeUsersDirectoryPageSize(input.pageSize);
@@ -83,6 +89,10 @@ export function parseUsersDirectoryQuery(input: {
   const moduleToken = text(input.module).toUpperCase() || "ALL";
   const moduleCode = moduleToken === "ALL" || isOsModule(moduleToken) ? moduleToken : "ALL";
   const role = text(input.role) || "ALL";
+  const dataClassToken = text(input.dataClass).toUpperCase() || "ALL";
+  const dataClass = (USERS_DIRECTORY_DATA_CLASSES as readonly string[]).includes(dataClassToken)
+    ? (dataClassToken as UsersDirectoryDataClassFilter)
+    : "ALL";
 
   return {
     page,
@@ -92,6 +102,7 @@ export function parseUsersDirectoryQuery(input: {
     status,
     module: moduleCode,
     role,
+    dataClass,
   };
 }
 
@@ -176,6 +187,7 @@ export function selectUsersDirectoryPage<T extends UsersDirectoryFixtureRow>(
     status?: string;
     module?: string;
     role?: string;
+    dataClass?: string;
     institutionId?: string;
   },
 ): { items: T[]; meta: IssmServerPageMeta } {
@@ -188,12 +200,18 @@ export function selectUsersDirectoryPage<T extends UsersDirectoryFixtureRow>(
     status: input.status,
     module: input.module,
     role: input.role,
+    dataClass: input.dataClass,
   });
   let next = rows.slice();
   if (input.institutionId) {
     next = next.filter((row) => row.institution_id === input.institutionId);
   }
   if (query.status !== "ALL") next = next.filter((row) => row.status === query.status);
+  if (query.dataClass !== "ALL") {
+    next = next.filter(
+      (row) => String(row.data_class ?? "UNKNOWN").toUpperCase() === query.dataClass,
+    );
+  }
   if (query.module !== "ALL") {
     next = next.filter((row) => row.module_access.includes(query.module));
   }
@@ -225,6 +243,7 @@ export function canonicalUsersDirectoryQuery(params: URLSearchParams): string {
       status: params.get("status"),
       module: params.get("module"),
       role: params.get("role"),
+      dataClass: params.get("dataClass"),
     }),
   );
 }
@@ -239,6 +258,7 @@ export function applyUsersDirectoryQueryToSearchParams(
     status?: string;
     module?: string;
     role?: string;
+    dataClass?: string;
     resetPage?: boolean;
   },
 ): URLSearchParams {
@@ -268,7 +288,7 @@ export function applyUsersDirectoryQueryToSearchParams(
     }
   }
 
-  for (const key of ["status", "module", "role"] as const) {
+  for (const key of ["status", "module", "role", "dataClass"] as const) {
     if (patch[key] === undefined) continue;
     const value = patch[key]?.trim() ?? "";
     if (!value || value === "ALL") next.delete(key);

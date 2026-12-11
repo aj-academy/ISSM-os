@@ -15,7 +15,7 @@ import {
 } from "@/types/people";
 import { cn } from "@/lib/utils";
 
-type Row = Record<string, string | number | null>;
+type Row = Record<string, unknown>;
 type Kind = "students" | "faculty";
 
 function statusTone(status: string): "success" | "neutral" | "warning" | "danger" {
@@ -97,38 +97,51 @@ export function PeopleDeskDataTable({
   }, []);
 
   const columns = useMemo<IssmDataTableColumn<Row>[]>(
-    () => [
-      {
-        key: "id_code",
-        label: kind === "students" ? "Register no." : "Employee ID",
-        getValue: (row) =>
-          String(kind === "students" ? row.register_number ?? "" : row.employee_id ?? ""),
-        className: "whitespace-nowrap",
-      },
-      {
-        key: "name",
-        label: "Name",
-        getValue: (row) => String(row.full_name ?? ""),
-      },
-      {
-        key: "email",
-        label: "Official email",
-        getValue: (row) => String(row.official_email ?? ""),
-      },
-      {
-        key: "status",
-        label: "Status",
-        getValue: (row) => String(row.status ?? ""),
-        className: "whitespace-nowrap",
-      },
-      {
-        key: "actions",
-        label: "Actions",
-        sortable: false,
-        getValue: () => "",
-        className: "academic-col-actions whitespace-nowrap",
-      },
-    ],
+    () => {
+      const baseCols: IssmDataTableColumn<Row>[] = [
+        {
+          key: "id_code",
+          label: kind === "students" ? "Register no." : "Employee ID",
+          getValue: (row) =>
+            String(kind === "students" ? row.register_number ?? "" : row.employee_id ?? ""),
+          className: "whitespace-nowrap",
+        },
+        {
+          key: "name",
+          label: "Name",
+          getValue: (row) => String(row.full_name ?? ""),
+        },
+      ];
+      if (kind === "faculty") {
+        baseCols.push({
+          key: "role_designation",
+          label: "Role / Designation",
+          getValue: (row) =>
+            String(row.primary_role_label ?? row.designation ?? ""),
+        });
+      }
+      baseCols.push(
+        {
+          key: "email",
+          label: "Official email",
+          getValue: (row) => String(row.official_email ?? ""),
+        },
+        {
+          key: "status",
+          label: "Status",
+          getValue: (row) => String(row.status ?? ""),
+          className: "whitespace-nowrap",
+        },
+        {
+          key: "actions",
+          label: "Actions",
+          sortable: false,
+          getValue: () => "",
+          className: "academic-col-actions whitespace-nowrap",
+        },
+      );
+      return baseCols;
+    },
     [kind],
   );
 
@@ -171,6 +184,13 @@ export function PeopleDeskDataTable({
           className: "w-[40px]",
           cell: (row) => {
             const id = String(row.id);
+            if (kind === "faculty" && row.has_teaching_profile === false) {
+              return (
+                <span className="inline-block w-4 text-center text-[var(--issm-muted)]" aria-hidden>
+                  —
+                </span>
+              );
+            }
             return (
               <input
                 type="checkbox"
@@ -208,13 +228,44 @@ export function PeopleDeskDataTable({
           );
           const email = String(row.official_email ?? "");
           const rowStatus = String(row.status ?? "");
+          const isTeachingProfile = kind === "students" || row.has_teaching_profile !== false;
+          const primaryRole = String(row.primary_role_label ?? row.designation ?? "Teaching Faculty");
+          const roleLabels = Array.isArray(row.role_labels)
+            ? (row.role_labels as unknown[]).map((label) => String(label))
+            : [];
           return (
             <>
               <td className="whitespace-nowrap font-medium text-[var(--issm-ink)]">{code || "—"}</td>
               <td>
                 <div className="font-semibold text-[var(--issm-ink)]">{name || "—"}</div>
-                <div className="text-[11px] text-[var(--issm-muted)]">{code || id}</div>
+                <div className="text-[11px] text-[var(--issm-muted)]">
+                  {kind === "faculty" && !isTeachingProfile
+                    ? "Directory only — not teaching-eligible"
+                    : code || id}
+                </div>
               </td>
+              {kind === "faculty" ? (
+                <td>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {roleLabels.length > 0 ? (
+                      roleLabels.map((roleLabel) => (
+                        <AdmissionsStatusBadge
+                          key={roleLabel}
+                          label={roleLabel}
+                          tone={roleLabel === "Teaching Faculty" ? "neutral" : "info"}
+                        />
+                      ))
+                    ) : (
+                      <AdmissionsStatusBadge label={primaryRole} tone="neutral" />
+                    )}
+                  </div>
+                  {row.designation && String(row.designation) !== primaryRole ? (
+                    <div className="mt-0.5 text-[11px] text-[var(--issm-muted)]">
+                      {String(row.designation)}
+                    </div>
+                  ) : null}
+                </td>
+              ) : null}
               <td className="max-w-[240px] truncate text-[var(--issm-muted)]">{email || "—"}</td>
               <td>
                 <AdmissionsStatusBadge
@@ -224,13 +275,15 @@ export function PeopleDeskDataTable({
               </td>
               <td className="academic-col-actions">
                 <AcademicIconActions>
-                  <AcademicIconAction
-                    label={`Edit ${name}`}
-                    icon="edit"
-                    data-action="EDIT"
-                    data-record-id={id}
-                    onClick={() => onEdit(row)}
-                  />
+                  {isTeachingProfile ? (
+                    <AcademicIconAction
+                      label={`Edit ${name}`}
+                      icon="edit"
+                      data-action="EDIT"
+                      data-record-id={id}
+                      onClick={() => onEdit(row)}
+                    />
+                  ) : null}
                   <AcademicIconAction
                     label={`View ${name}`}
                     icon="view"
@@ -256,16 +309,18 @@ export function PeopleDeskDataTable({
                       onClick={() => onDocuments(row)}
                     />
                   ) : null}
-                  {rowStatus === "ACTIVE" ? (
-                    <AcademicIconAction
-                      label={`Delete ${name}`}
-                      icon="delete"
-                      data-action="DELETE"
-                      data-record-id={id}
-                      onClick={() => onDelete(row)}
-                    />
-                  ) : renderInactiveAction ? (
-                    renderInactiveAction(row)
+                  {isTeachingProfile ? (
+                    rowStatus === "ACTIVE" ? (
+                      <AcademicIconAction
+                        label={`Delete ${name}`}
+                        icon="delete"
+                        data-action="DELETE"
+                        data-record-id={id}
+                        onClick={() => onDelete(row)}
+                      />
+                    ) : renderInactiveAction ? (
+                      renderInactiveAction(row)
+                    ) : null
                   ) : null}
                 </AcademicIconActions>
               </td>

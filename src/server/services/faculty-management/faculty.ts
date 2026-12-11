@@ -26,6 +26,15 @@ import {
   userStatusForFaculty,
 } from "@/server/services/user-provisioning/provision";
 import { isGlobalSuperAdminRole } from "@/types/roles";
+import {
+  buildAcademicStaffDirectory,
+  parseAcademicStaffView,
+  type AcademicStaffDirectoryCounts,
+  type AcademicStaffDirectoryRow,
+  type AcademicStaffFacultyProfileInput,
+  type AcademicStaffRoleUserInput,
+  type AcademicStaffView,
+} from "@/lib/academics/academic-staff-directory";
 import type { FacultyProfile } from "@/types/people";
 
 function requireConfigured() {
@@ -208,6 +217,198 @@ export async function listFaculty(
     throw new AppError("INTERNAL_ERROR");
   }
   return { items: (data ?? []) as FacultyProfile[], total: count ?? 0 };
+}
+
+/**
+ * Academic Staff Directory (Option A):
+ * Combines Teaching Faculty (`faculty_profiles`), Academic Leadership (`ACADEMICS MODULE_ADMIN`),
+ * and Program Coordinators (`FACULTY_COORDINATOR`) on the selected server-validated campus.
+ * Uses only the authenticated Supabase client under live RLS + REAL/TEST isolation,
+ * never synthesizes `faculty_profiles`, and deduplicates strictly by `user_id`.
+ */
+export async function listAcademicStaffDirectory(
+  query: ListQuery & { view?: AcademicStaffView | string },
+  options?: { expectedCampusId?: unknown },
+): Promise<{
+  items: AcademicStaffDirectoryRow[];
+  total: number;
+  counts: AcademicStaffDirectoryCounts;
+  view: AcademicStaffView;
+}> {
+  requireConfigured();
+  const session = await requireAcademicAdmin();
+  if (options?.expectedCampusId !== undefined && options?.expectedCampusId !== null) {
+    await assertExpectedSoftDeskCampusScope(session, options.expectedCampusId);
+  }
+  const view = parseAcademicStaffView(query.view);
+  const emptyCounts: AcademicStaffDirectoryCounts = {
+    allStaff: 0,
+    teachingFaculty: 0,
+    leadershipAndCoordinators: 0,
+  };
+
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+
+  let selectedCampusId: string | null = null;
+  if (isGlobalSuperAdminRole(session.roles)) {
+    const campusView = await loadSuperAdminCampusView();
+    selectedCampusId = campusView?.selected?.id ?? null;
+  } else if ((session.activeCampusIds?.length ?? 0) === 1) {
+    selectedCampusId = session.activeCampusIds?.[0] ?? null;
+  } else {
+    try {
+      selectedCampusId = await resolveActorCampusIdForSession(session);
+    } catch {
+      return { items: [], total: 0, counts: emptyCounts, view };
+    }
+  }
+
+  const [rolesRes, modulesRes, facultyRes] = await Promise.all([
+    supabase.from("roles").select("id, code").in("code", ["FACULTY_COORDINATOR", "MODULE_ADMIN"]),
+    supabase.from("modules").select("id, code").eq("code", "ACADEMICS").eq("status", "ACTIVE"),
+    supabase
+      .from("faculty_profiles")
+      .select(
+        "id, institution_id, user_id, employee_id, full_name, official_email, phone, department, designation, status, created_at, updated_at",
+      )
+      .eq("institution_id", institutionId),
+  ]);
+
+  if (facultyRes.error) {
+    logger.error("Academic staff faculty query failed", { code: facultyRes.error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const roleIdByCode = new Map<string, string>();
+  for (const row of rolesRes.data ?? []) {
+    if (row?.code && row?.id) roleIdByCode.set(String(row.code), String(row.id));
+  }
+  const coordinatorRoleId = roleIdByCode.get("FACULTY_COORDINATOR") ?? null;
+  const moduleAdminRoleId = roleIdByCode.get("MODULE_ADMIN") ?? null;
+  const academicsModuleId = (modulesRes.data ?? [])[0]?.id ? String((modulesRes.data ?? [])[0].id) : null;
+
+  const [coordinatorRolesRes, moduleAdminsRes] = await Promise.all([
+    coordinatorRoleId
+      ? supabase
+          .from("user_roles")
+          .select("user_id")
+          .eq("role_id", coordinatorRoleId)
+          .eq("status", "ACTIVE")
+      : Promise.resolve({ data: [] as Array<{ user_id: string }>, error: null }),
+    moduleAdminRoleId && academicsModuleId
+      ? supabase
+          .from("user_module_roles")
+          .select("user_id")
+          .eq("institution_id", institutionId)
+          .eq("module_id", academicsModuleId)
+          .eq("role_id", moduleAdminRoleId)
+          .eq("status", "ACTIVE")
+      : Promise.resolve({ data: [] as Array<{ user_id: string }>, error: null }),
+  ]);
+
+  const facultyUserIds = (facultyRes.data ?? []).map((row) => String(row.user_id)).filter(Boolean);
+  const coordinatorUserIds = new Set(
+    (coordinatorRolesRes.data ?? []).map((row) => String(row.user_id)).filter(Boolean),
+  );
+  const leaderUserIds = new Set(
+    (moduleAdminsRes.data ?? []).map((row) => String(row.user_id)).filter(Boolean),
+  );
+  const candidateUserIds = [
+    ...new Set([...facultyUserIds, ...coordinatorUserIds, ...leaderUserIds]),
+  ];
+
+  if (candidateUserIds.length === 0) {
+    return { items: [], total: 0, counts: emptyCounts, view };
+  }
+
+  // Chunk .in("user_id", ...) calls so large staff rosters never overflow PostgREST URL limits.
+  const IN_CHUNK = 100;
+  const effectiveCampusByUser = new Map<string, string[]>();
+  const nowMs = Date.now();
+  for (let i = 0; i < candidateUserIds.length; i += IN_CHUNK) {
+    const chunk = candidateUserIds.slice(i, i + IN_CHUNK);
+    let campusReq = supabase
+      .from("user_campus_access")
+      .select("user_id, campus_id, effective_from, effective_to")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .in("user_id", chunk);
+    if (selectedCampusId) {
+      campusReq = campusReq.eq("campus_id", selectedCampusId);
+    }
+    const campusRes = await campusReq;
+    if (campusRes.error) {
+      logger.error("Academic staff campus access query failed", { code: campusRes.error.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    for (const row of campusRes.data ?? []) {
+      if (
+        !isCampusMembershipCurrentlyEffective(
+          row as { effective_from?: string | null; effective_to?: string | null },
+          nowMs,
+        )
+      ) {
+        continue;
+      }
+      const uid = typeof row.user_id === "string" ? row.user_id : "";
+      const cid = typeof row.campus_id === "string" ? row.campus_id : "";
+      if (!uid || !cid) continue;
+      const list = effectiveCampusByUser.get(uid) ?? [];
+      if (!list.includes(cid)) list.push(cid);
+      effectiveCampusByUser.set(uid, list);
+    }
+  }
+
+  const campusRoleLookupIds = [...new Set([...coordinatorUserIds, ...leaderUserIds])].filter((uid) =>
+    effectiveCampusByUser.has(uid),
+  );
+
+  const userMetaById = new Map<string, AcademicStaffRoleUserInput>();
+  for (let i = 0; i < campusRoleLookupIds.length; i += IN_CHUNK) {
+    const chunk = campusRoleLookupIds.slice(i, i + IN_CHUNK);
+    const { data: userRows, error: userError } = await supabase
+      .from("users")
+      .select("id, full_name, email, phone, status")
+      .eq("institution_id", institutionId)
+      .in("id", chunk);
+    if (userError) {
+      logger.error("Academic staff users lookup failed", { code: userError.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    for (const user of userRows ?? []) {
+      userMetaById.set(String(user.id), {
+        user_id: String(user.id),
+        full_name: String(user.full_name ?? ""),
+        email: String(user.email ?? ""),
+        phone: typeof user.phone === "string" ? user.phone : null,
+        status: String(user.status ?? "ACTIVE"),
+      });
+    }
+  }
+
+  const leadershipUsers: AcademicStaffRoleUserInput[] = [];
+  for (const uid of leaderUserIds) {
+    const meta = userMetaById.get(uid);
+    if (meta) leadershipUsers.push(meta);
+  }
+  const coordinatorUsers: AcademicStaffRoleUserInput[] = [];
+  for (const uid of coordinatorUserIds) {
+    const meta = userMetaById.get(uid);
+    if (meta) coordinatorUsers.push(meta);
+  }
+
+  return buildAcademicStaffDirectory({
+    facultyProfiles: (facultyRes.data ?? []) as AcademicStaffFacultyProfileInput[],
+    leadershipUsers,
+    coordinatorUsers,
+    effectiveCampusByUser,
+    statusFilter: query.status,
+    view,
+    search: query.search,
+    page: query.page,
+    pageSize: query.pageSize,
+  });
 }
 
 export async function getOwnFacultyProfile() {
