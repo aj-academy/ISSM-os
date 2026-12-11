@@ -536,6 +536,12 @@ export function PeopleWorkspace({
         ]
       : [
           {
+            kind: "action",
+            label: "Add Faculty",
+            show: configured,
+            onClick: openCreate,
+          },
+          {
             kind: "link",
             href: "/academics/admin/faculty",
             label: "Academic Staff Directory",
