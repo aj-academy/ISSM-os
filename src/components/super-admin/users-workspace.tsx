@@ -31,7 +31,11 @@ import {
   userStatusLabel,
   DIRECTORY_ROLE_FILTERS,
 } from "@/lib/super-admin/role-labels";
-import { clearAllSoftDeskCaches } from "@/lib/academics/soft-desk-page-cache";
+import {
+  clearAllSoftDeskCaches,
+} from "@/lib/academics/soft-desk-page-cache";
+import { AdmissionsStatusBadge } from "@/components/admissions/ui";
+import { dataClassBadgeMeta } from "@/lib/identity/data-class";
 import { resolveUserCampusEditPolicy } from "@/lib/super-admin/campus-membership-policy";
 import {
   getPlatformUserDetailAction,
@@ -134,6 +138,7 @@ export function SuperAdminUsersWorkspace({
   const statusFilter = activeParams.get("status") ?? "ALL";
   const moduleFilter = activeParams.get("module") ?? "ALL";
   const roleFilter = activeParams.get("role") ?? "ALL";
+  const dataClassFilter = activeParams.get("dataClass") ?? "ALL";
   const pageRow = users.find((row) => row.id === selectedId) ?? null;
   const selected = pageRow ?? (selectedRow?.id === selectedId ? selectedRow : null);
   const editPolicy = selected ? resolveUserCampusEditPolicy(detail ?? selected) : null;
@@ -154,6 +159,12 @@ export function SuperAdminUsersWorkspace({
         key: "status",
         label: "Status",
         getValue: (row) => userStatusLabel(row.status),
+      },
+      {
+        key: "data_class",
+        label: "Classification",
+        sortable: false,
+        getValue: (row) => dataClassBadgeMeta(row.data_class).label,
       },
       {
         key: "platform_roles",
@@ -205,6 +216,7 @@ export function SuperAdminUsersWorkspace({
       status: patch.status,
       module: patch.module,
       role: patch.role,
+      dataClass: patch.dataClass,
       resetPage: true,
     });
   }
@@ -446,6 +458,20 @@ export function SuperAdminUsersWorkspace({
             ))}
           </select>
         </label>
+        <label className="text-sm md:col-span-3">
+          <span className="mb-1 block text-muted-foreground">Classification</span>
+          <select
+            value={dataClassFilter}
+            onChange={(event) => updateParams({ dataClass: event.target.value })}
+            className="h-9 w-full rounded-[2px] border border-[var(--issm-line)] bg-white px-3 text-sm"
+            aria-label="Classification"
+          >
+            <option value="ALL">All</option>
+            <option value="REAL">Real</option>
+            <option value="TEST">Test</option>
+            <option value="UNKNOWN">Unknown</option>
+          </select>
+        </label>
       </div>
 
       {!loadError ? (
@@ -477,6 +503,12 @@ export function SuperAdminUsersWorkspace({
                     {row.invitation_status_label}
                   </div>
                 ) : null}
+              </td>
+              <td className="px-3 py-2.5">
+                {(() => {
+                  const badge = dataClassBadgeMeta(row.data_class);
+                  return <AdmissionsStatusBadge label={badge.label} tone={badge.tone} />;
+                })()}
               </td>
               <td className="px-3 py-2.5 text-[var(--issm-ink)]">
                 {platformRolesSummary(row.platform_roles)}
@@ -711,6 +743,12 @@ export function SuperAdminUsersWorkspace({
                     <span className="text-muted-foreground">Institution</span>
                     <br />
                     {detail.institution_name ?? "—"}
+                  </p>
+                  <p>
+                    <span className="text-muted-foreground">Classification</span>
+                    <br />
+                    {dataClassBadgeMeta(detail.data_class).label}
+                    {detail.data_class_evidence ? ` (${detail.data_class_evidence})` : ""}
                   </p>
                   <p className="sm:col-span-2">
                     <span className="text-muted-foreground">Campuses</span>

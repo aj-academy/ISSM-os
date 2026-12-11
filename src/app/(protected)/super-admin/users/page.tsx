@@ -74,6 +74,7 @@ export default async function GlobalSuperAdminUsersPage({
     status: first(params.status),
     module: first(params.module),
     role: first(params.role),
+    dataClass: first(params.dataClass),
   });
 
   let usersPage: Awaited<ReturnType<typeof listOperationalPlatformUsers>> = {
@@ -94,6 +95,7 @@ export default async function GlobalSuperAdminUsersPage({
         status: query.status,
         module: query.module,
         role: query.role,
+        dataClass: query.dataClass,
         sortKey: query.sort?.key,
         sortDirection: query.sort?.direction,
       }),

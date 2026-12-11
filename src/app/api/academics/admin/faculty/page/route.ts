@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseAcademicStaffView } from "@/lib/academics/academic-staff-directory";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { parseListQuery } from "@/lib/pagination";
@@ -8,7 +9,8 @@ export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "no-store, private" };
 
 /**
- * Academics admin faculty page (JSON) — soft pagination/search without full RSC remount.
+ * Academics admin staff & faculty directory page (JSON) — soft pagination/search/view
+ * without full RSC remount.
  */
 export async function POST(request: Request) {
   try {
@@ -19,13 +21,21 @@ export async function POST(request: Request) {
       search: body.search,
       status: body.status,
     });
-    const { listFaculty } = await import("@/server/services/faculty-management/faculty");
-    const list = await listFaculty(query, { expectedCampusId: body.expectedCampusId });
+    const view = parseAcademicStaffView(body.view);
+    const { listAcademicStaffDirectory } = await import(
+      "@/server/services/faculty-management/faculty"
+    );
+    const list = await listAcademicStaffDirectory(
+      { ...query, view },
+      { expectedCampusId: body.expectedCampusId },
+    );
     return NextResponse.json(
       {
         ok: true as const,
         rows: list.items,
         total: list.total,
+        counts: list.counts,
+        view: list.view,
         totalExact: true,
         page: query.page,
         pageSize: query.pageSize,

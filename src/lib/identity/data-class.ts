@@ -55,6 +55,17 @@ export function resolveStoredDataClass(dataClass?: string | null): DataClass {
   return "UNKNOWN";
 }
 
+export function dataClassBadgeMeta(dataClass: string | null | undefined): {
+  value: DataClass;
+  label: string;
+  tone: "success" | "neutral" | "warning";
+} {
+  const value = resolveStoredDataClass(dataClass);
+  if (value === "REAL") return { value, label: "REAL", tone: "success" };
+  if (value === "TEST") return { value, label: "TEST", tone: "neutral" };
+  return { value, label: "UNKNOWN", tone: "warning" };
+}
+
 export function isAccountClassificationEvidence(
   value: string | null | undefined,
 ): value is AccountClassificationEvidence {
