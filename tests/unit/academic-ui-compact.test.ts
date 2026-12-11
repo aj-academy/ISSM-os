@@ -64,11 +64,16 @@ describe("Academics strict compact UI contracts", () => {
   });
 
   it("ACADEMIC-COMPACT-06 Duplicate Faculty inner heading removed", () => {
+    const staffInviteWizard = read("src/components/academic/academics-staff-invite-wizard.tsx");
     expect(people).not.toContain('<h2 className="academic-section-title">{title}</h2>');
     expect(people).toContain("Import Students");
     expect(people).toContain("Import Faculty");
     expect(people).toContain("Add Student");
-    expect(people).toContain("Add Faculty");
+    expect(people).toContain("Staff Invitations");
+    expect(people).not.toContain("Add Faculty");
+    expect(people).not.toContain("Program Coordinator");
+    expect(peopleTable).not.toContain("Directory only — not teaching-eligible");
+    expect(staffInviteWizard).toContain("Add User");
   });
 
   it("ACADEMIC-COMPACT-07 Duplicate Students inner heading removed", () => {

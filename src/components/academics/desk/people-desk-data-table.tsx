@@ -229,39 +229,27 @@ export function PeopleDeskDataTable({
           const email = String(row.official_email ?? "");
           const rowStatus = String(row.status ?? "");
           const isTeachingProfile = kind === "students" || row.has_teaching_profile !== false;
-          const primaryRole = String(row.primary_role_label ?? row.designation ?? "Teaching Faculty");
-          const roleLabels = Array.isArray(row.role_labels)
-            ? (row.role_labels as unknown[]).map((label) => String(label))
-            : [];
+          const primaryRole = String(row.primary_role_label ?? row.designation ?? "Faculty");
+          const designationText = row.designation ? String(row.designation).trim() : "";
+          const showSecondaryDesignation =
+            Boolean(designationText) &&
+            designationText !== primaryRole &&
+            !primaryRole.includes(designationText);
           return (
             <>
               <td className="whitespace-nowrap font-medium text-[var(--issm-ink)]">{code || "—"}</td>
               <td>
                 <div className="font-semibold text-[var(--issm-ink)]">{name || "—"}</div>
-                <div className="text-[11px] text-[var(--issm-muted)]">
-                  {kind === "faculty" && !isTeachingProfile
-                    ? "Directory only — not teaching-eligible"
-                    : code || id}
-                </div>
+                {kind === "faculty" && !isTeachingProfile ? null : (
+                  <div className="text-[11px] text-[var(--issm-muted)]">{code || id}</div>
+                )}
               </td>
               {kind === "faculty" ? (
                 <td>
-                  <div className="flex flex-wrap items-center gap-1">
-                    {roleLabels.length > 0 ? (
-                      roleLabels.map((roleLabel) => (
-                        <AdmissionsStatusBadge
-                          key={roleLabel}
-                          label={roleLabel}
-                          tone={roleLabel === "Teaching Faculty" ? "neutral" : "info"}
-                        />
-                      ))
-                    ) : (
-                      <AdmissionsStatusBadge label={primaryRole} tone="neutral" />
-                    )}
-                  </div>
-                  {row.designation && String(row.designation) !== primaryRole ? (
+                  <div className="text-[var(--issm-ink)]">{primaryRole}</div>
+                  {showSecondaryDesignation ? (
                     <div className="mt-0.5 text-[11px] text-[var(--issm-muted)]">
-                      {String(row.designation)}
+                      {designationText}
                     </div>
                   ) : null}
                 </td>

@@ -10,7 +10,10 @@ import { OS_MODULES, type OsModule } from "@/lib/modules/catalog";
 import type { CampusOption } from "@/lib/campus/view-context";
 import {
   canSubmitModuleAdminInvite,
+  INVITE_BOTH_CAMPUSES_VALUE,
+  moduleSupportsDualCampusInvite,
   resolveInviteCampus,
+  resolveInviteCampusIds,
 } from "@/lib/super-admin/invite-module-admin-form";
 import {
   moduleAdminOpenHref,
@@ -50,9 +53,11 @@ export function InviteUserWizard({
   const [submitted, setSubmitted] = useState(false);
 
   // Single active campus resolves automatically; multiple campuses require selection.
+  const canSelectBothCampuses =
+    campuses.length >= 2 && moduleSupportsDualCampusInvite(module);
   const campusResolution = useMemo(
-    () => resolveInviteCampus({ campuses, selectedCampusId: campusId }),
-    [campuses, campusId],
+    () => resolveInviteCampus({ campuses, selectedCampusId: campusId, module }),
+    [campuses, campusId, module],
   );
 
   const canSubmit = canSubmitModuleAdminInvite({
@@ -92,12 +97,18 @@ export function InviteUserWizard({
     setError(null);
     setSubmitted(true);
     startTransition(async () => {
+      const resolvedCampusIds = resolveInviteCampusIds({
+        campuses,
+        selectedCampusId: campusId,
+        module,
+      });
       const result = await inviteModuleAdminAction({
         fullName,
         email,
         phone,
         module,
-        campusId: campusResolution.campusId,
+        campusId: resolvedCampusIds[0] ?? campusResolution.campusId,
+        campusIds: resolvedCampusIds,
       });
       if (!result.ok) {
         setSubmitted(false);
@@ -246,7 +257,16 @@ export function InviteUserWizard({
               <select
                 aria-label="Assign Module Admin"
                 value={module}
-                onChange={(event) => setModule((event.target.value as OsModule | "") || "")}
+                onChange={(event) => {
+                  const nextModule = (event.target.value as OsModule | "") || "";
+                  setModule(nextModule);
+                  if (
+                    campusId === INVITE_BOTH_CAMPUSES_VALUE &&
+                    !moduleSupportsDualCampusInvite(nextModule)
+                  ) {
+                    setCampusId("");
+                  }
+                }}
                 className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-3 text-sm"
                 required
               >
@@ -282,6 +302,9 @@ export function InviteUserWizard({
                         {campus.name}
                       </option>
                     ))}
+                    {canSelectBothCampuses ? (
+                      <option value={INVITE_BOTH_CAMPUSES_VALUE}>Both Campuses</option>
+                    ) : null}
                   </select>
                 )}
               </label>

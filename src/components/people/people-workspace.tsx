@@ -492,7 +492,7 @@ export function PeopleWorkspace({
         key: "LEADERSHIP_COORDINATORS",
         label: "Leadership & Coordinators",
         value: staffCounts.leadershipAndCoordinators,
-        hint: "Academic Heads & Program Coordinators",
+        hint: "Academic Heads & Academic Coordinators",
         active: staffView === "leadership",
       },
     ];
@@ -535,12 +535,6 @@ export function PeopleWorkspace({
           },
         ]
       : [
-          {
-            kind: "action",
-            label: "Add Faculty",
-            show: configured,
-            onClick: openCreate,
-          },
           {
             kind: "link",
             href: "/academics/admin/faculty",
@@ -1389,11 +1383,13 @@ export function PeopleWorkspace({
             </div>
           ) : null}
 
-          <AcademicsDeskKpiChips
-            items={kpiItems}
-            unavailable={countsUnavailable}
-            ariaLabel={`${kind} summary counts`}
-          />
+          {kind === "students" ? (
+            <AcademicsDeskKpiChips
+              items={kpiItems}
+              unavailable={countsUnavailable}
+              ariaLabel={`${kind} summary counts`}
+            />
+          ) : null}
 
           {listWarning ? (
             <p className="rounded-md border border-amber-500/40 bg-amber-50 px-3 py-2 text-sm text-amber-950">
