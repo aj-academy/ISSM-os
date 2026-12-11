@@ -36,6 +36,7 @@ function seed(batchId: string, validRows: number): MemoryDb {
           lease_token: null,
           lease_expires_at: null,
           last_heartbeat_at: null,
+          scope_id: "scope-test-a",
         },
       ],
       admission_lead_import_rows: Array.from({ length: validRows }, (_, i) => ({
@@ -45,6 +46,7 @@ function seed(batchId: string, validRows: number): MemoryDb {
         row_number: i + 1,
         status: "VALID",
         created_lead_id: null,
+        scope_id: "scope-test-a",
         normalized_payload: {
           firstName: "Lead",
           lastName: String(i + 1),
@@ -53,6 +55,14 @@ function seed(batchId: string, validRows: number): MemoryDb {
         },
       })),
       admission_lead_assignment_events: [],
+      admission_leads: [],
+      data_scopes: [
+        {
+          id: "scope-test-a",
+          institution_id: INST_A,
+          kind: "TEST",
+        },
+      ],
     },
     rpc: {
       admissions_bulk_import_process_valid_chunk: (args) => {

@@ -60,6 +60,9 @@ beforeEach(() => {
     if (url.pathname.endsWith("/admissions_staff_memberships")) {
       return Response.json(staffRole ? [{ institution_id: INSTITUTION, user_id: ACTOR, status: "ACTIVE", role_code: staffRole }] : []);
     }
+    if (url.pathname.endsWith("/admission_staff_capability_overrides")) {
+      return Response.json(null);
+    }
     dataRequests.push({ url, body: init?.body as string | null | undefined });
     return handle(url);
   });

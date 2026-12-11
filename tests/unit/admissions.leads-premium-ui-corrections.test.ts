@@ -69,6 +69,8 @@ describe("leads premium UI corrections", () => {
     expect(workspace).not.toContain("· ${roleLabel}");
 
     expect(filters).toContain("AdmissionsFilterMultiSelect");
+    expect(filters).toContain('label="Source"');
+    expect(filters).toContain("LEAD_SOURCE_UNASSIGNED_FILTER");
     expect(filters).toContain("encodeFilterCsv");
     expect(service).toContain("assignedToUserIds");
     expect(service).toContain("statusValues");

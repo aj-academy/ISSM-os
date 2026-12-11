@@ -10,7 +10,11 @@ import {
   admissionsControlClassName,
   useFilterDraft,
 } from "@/components/admissions/ui";
-import { encodeFilterCsv, splitFilterCsv } from "@/lib/admissions/lead-filter-multi";
+import {
+  encodeFilterCsv,
+  LEAD_SOURCE_UNASSIGNED_FILTER,
+  splitFilterCsv,
+} from "@/lib/admissions/lead-filter-multi";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import {
   LEAD_CREATION_METHOD_CODES,
@@ -84,13 +88,15 @@ export function AdmissionsLeadsFilterPanel({
 }) {
   const [draft, setDraft] = useFilterDraft(applied, open);
 
-  const sourceOptions =
-    activeSources.length > 0
+  const sourceOptions = [
+    { value: LEAD_SOURCE_UNASSIGNED_FILTER, label: "Unassigned source" },
+    ...(activeSources.length > 0
       ? activeSources.map((source) => ({ value: source.code, label: source.name }))
       : ADMISSION_LEAD_SOURCES.map((code) => ({
           value: code,
           label: ADMISSION_LEAD_SOURCE_LABELS[code],
-        }));
+        }))),
+  ];
 
   const closingOptions = activeSources.map((source) => ({
     value: source.code,
@@ -145,7 +151,7 @@ export function AdmissionsLeadsFilterPanel({
           />
           <AdmissionsFilterMultiSelect
             id="lead-filter-source"
-            label="Lead source"
+            label="Source"
             values={sourceValues}
             onChange={(values) =>
               setDraft({

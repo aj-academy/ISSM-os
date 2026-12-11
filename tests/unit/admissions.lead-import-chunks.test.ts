@@ -99,6 +99,7 @@ function seed(validRows: number, batchOverrides: Record<string, unknown> = {}): 
           lease_token: null,
           lease_expires_at: null,
           last_heartbeat_at: null,
+          scope_id: "scope-test-a",
           ...batchOverrides,
         },
       ],
@@ -109,6 +110,7 @@ function seed(validRows: number, batchOverrides: Record<string, unknown> = {}): 
         row_number: i + 1,
         status: "VALID",
         created_lead_id: null,
+        scope_id: "scope-test-a",
         normalized_payload: {
           firstName: "Lead",
           lastName: String(i + 1),
@@ -117,6 +119,14 @@ function seed(validRows: number, batchOverrides: Record<string, unknown> = {}): 
         },
       })),
       admission_lead_assignment_events: [],
+      admission_leads: [],
+      data_scopes: [
+        {
+          id: "scope-test-a",
+          institution_id: INST_A,
+          kind: "TEST",
+        },
+      ],
     },
   };
   installBulkImportRpc(db);

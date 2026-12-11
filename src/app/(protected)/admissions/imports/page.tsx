@@ -83,6 +83,7 @@ async function LeadImportsStream() {
       staffOptions={staffOptions}
       sources={sources}
       canManageLeadOps={ctx.canManageLeadOps}
+      canBulkImportLeads={ctx.canBulkImportLeads}
       canAssignLeads={ctx.canAssignLeads}
       canDeleteHistory={canDeleteAdmissionsImportHistory(ctx)}
       configured={configured}

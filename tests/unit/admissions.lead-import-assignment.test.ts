@@ -85,8 +85,8 @@ describe("admissions lead import assignment strategy", () => {
     expect(access).toContain("canManageAdmissionsLeadOps");
   });
 
-  it("keeps import gated behind lead-ops manager path", () => {
-    expect(service).toContain("requireAdmissionsLeadOpsManager");
+  it("keeps import gated behind bulk importer / lead-ops path", () => {
+    expect(service).toContain("requireAdmissionsBulkLeadImporter");
     expect(action).toContain("previewLeadImport");
   });
 

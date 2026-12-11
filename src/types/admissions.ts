@@ -2633,6 +2633,11 @@ export type AdmissionLeadImportBatch = {
   uploaded_at: string;
   confirmed_at: string | null;
   confirmed_by: string | null;
+  /**
+   * Operational data scope (REAL/TEST). Nullable in schema; the chunk processor
+   * requires a non-null batch scope before creating leads.
+   */
+  scope_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -2668,6 +2673,8 @@ export type AdmissionLeadImportRow = {
   existing_lead_id: string | null;
   created_lead_id: string | null;
   assigned_to_user_id: string | null;
+  /** Operational data scope; must match parent batch when set. */
+  scope_id?: string | null;
   sanitized_payload: Record<string, string>;
   normalized_payload: Partial<AdmissionLeadImportRowNormalizedPayload>;
   created_at: string;

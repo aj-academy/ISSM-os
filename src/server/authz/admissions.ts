@@ -10,6 +10,7 @@ import {
   assertCanViewAdmissionsReports,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
+  assertCanBulkImportAdmissionsLeads,
   assertCanAssignLeads,
   assertCanReassignLeads,
   assertCanAccessAdmissionsDeletionRequests,
@@ -31,6 +32,7 @@ import {
   canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
+  canBulkImportAdmissionsLeads,
   canAssignOrReassignAdmissionsLeads,
   canManageAdmissionsLeadSources,
   canManageAdmissionsLeads,
@@ -83,6 +85,11 @@ export type AdmissionsAccessContext = {
   canManageOffers: boolean;
   canManageConfirmations: boolean;
   canManageLeadOps: boolean;
+  /**
+   * Bulk lead import workflow (upload/preview/confirm/history for own batches).
+   * True for Lead Ops managers, or staff with an allowed bulk_lead_import override.
+   */
+  canBulkImportLeads: boolean;
   /** Assign / reassign lead ownership — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN / ADMISSIONS_MANAGER. */
   canAssignLeads: boolean;
   canReassignLeads: boolean;
@@ -107,6 +114,7 @@ export {
   assertCanManageAdmissionsCrmOperations,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
+  assertCanBulkImportAdmissionsLeads,
   assertCanAssignLeads,
   assertCanReassignLeads,
   assertCanAccessAdmissionsDeletionRequests,
@@ -134,6 +142,7 @@ export {
   canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
+  canBulkImportAdmissionsLeads,
   canAssignOrReassignAdmissionsLeads,
   canManageAdmissionsLeadSources,
   canManageAdmissionsLeads,
@@ -174,6 +183,7 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageOffers: true,
     canManageConfirmations: true,
     canManageLeadOps: true,
+    canBulkImportLeads: true,
     canAssignLeads: true,
     canReassignLeads: true,
     canViewUnassignedLeads: true,
@@ -186,18 +196,45 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
   };
 }
 
-async function withStoredCommunicationOverrides(
+async function loadBulkImportCapabilityOverride(
+  institutionId: string,
+  staffUserId: string,
+): Promise<boolean> {
+  try {
+    const supabase = await createAuthenticatedServerClient();
+    const { data, error } = await supabase
+      .from("admission_staff_capability_overrides")
+      .select("allowed")
+      .eq("institution_id", institutionId)
+      .eq("staff_user_id", staffUserId)
+      .eq("capability", "bulk_lead_import")
+      .maybeSingle();
+    if (error || !data) return false;
+    return data.allowed === true;
+  } catch {
+    // Table may not exist until the capability migration is applied.
+    return false;
+  }
+}
+
+async function withStoredCapabilityOverrides(
   ctx: AdmissionsAccessContext,
 ): Promise<AdmissionsAccessContext> {
   const { loadStaffCommunicationOverrides } = await import(
     "@/server/services/admissions/communications/staff-communication-overrides"
   );
-  const overrides = await loadStaffCommunicationOverrides(
-    ctx.session.user.institution_id,
-    ctx.session.user.id,
-  );
+  const [overrides, hasBulkImportCapability] = await Promise.all([
+    loadStaffCommunicationOverrides(ctx.session.user.institution_id, ctx.session.user.id),
+    ctx.canManageLeadOps
+      ? Promise.resolve(false)
+      : loadBulkImportCapabilityOverride(ctx.session.user.institution_id, ctx.session.user.id),
+  ]);
   return {
     ...ctx,
+    canBulkImportLeads: canBulkImportAdmissionsLeads({
+      canManageLeadOps: ctx.canManageLeadOps,
+      hasBulkImportCapability,
+    }),
     studentCommunication: resolveStudentCommunicationCapabilities({
       canManageLeadOps: ctx.canManageLeadOps,
       overrides,
@@ -243,7 +280,7 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
     data!.institution_id === session.user.institution_id;
 
   if (!forceCounsellorLeadScope && isAdmissionsAdminRoles(session.roles, session.moduleRoles)) {
-    return withStoredCommunicationOverrides(adminContext(session, canManageTeam));
+    return withStoredCapabilityOverrides(adminContext(session, canManageTeam));
   }
 
   if (!data || data.status !== "ACTIVE") {
@@ -373,6 +410,7 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
       data.role_code,
     ),
     canManageLeadOps,
+    canBulkImportLeads: canManageLeadOps,
     canAssignLeads: canAssign,
     canReassignLeads: canAssign,
     canViewUnassignedLeads: canViewUnassigned,
@@ -401,7 +439,7 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
       isAdmissionsCounsellor: data.role_code === "COUNSELLOR",
     }),
   };
-  return withStoredCommunicationOverrides(staff);
+  return withStoredCapabilityOverrides(staff);
 });
 
 export async function requireAdmissionsRole(
@@ -516,6 +554,12 @@ export async function requireAdmissionsLeadOpsManager(
 ): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertCanManageAdmissionsLeadOps(ctx.canManageLeadOps, context);
+  return ctx;
+}
+
+export async function requireAdmissionsBulkLeadImporter(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanBulkImportAdmissionsLeads(ctx.canBulkImportLeads);
   return ctx;
 }
 

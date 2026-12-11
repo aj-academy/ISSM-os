@@ -1,6 +1,14 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import {
+  isImportDuplicateScopeEligible,
+  type ImportDuplicateScopeKind,
+} from "@/lib/admissions/import-duplicate-scope";
+import {
+  canonicalIntakeMobile,
+  normalizeIntakeEmail,
+} from "@/lib/admissions/lead-intake-helpers";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -13,6 +21,160 @@ import type {
 } from "@/types/admissions";
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
+
+const OPEN_LEAD_STATUS_EXCLUSIONS = ["CLOSED", "NOT_INTERESTED"] as const;
+
+async function resolveBatchScopeKind(
+  service: ServiceClient,
+  batch: AdmissionLeadImportBatch,
+): Promise<ImportDuplicateScopeKind> {
+  if (!batch.scope_id) {
+    throw new AppError("VALIDATION_ERROR", "Import batch is missing operational scope.");
+  }
+  const { data, error } = await service
+    .from("data_scopes")
+    .select("kind")
+    .eq("id", batch.scope_id)
+    .eq("institution_id", batch.institution_id)
+    .maybeSingle();
+  const kind = data?.kind;
+  if (error || (kind !== "REAL" && kind !== "TEST")) {
+    throw new AppError("VALIDATION_ERROR", "Import batch scope is invalid for institution.");
+  }
+  return kind;
+}
+
+/**
+ * Scope-aware open-lead duplicate probe for the row fallback processor.
+ * Mirrors admissions_bulk_import_process_valid_chunk eligibility:
+ * REAL → same scope or legacy NULL; TEST → exact scope only.
+ * Selects id/scope only (no owner PII).
+ */
+async function findEligibleOpenDuplicateLead(
+  service: ServiceClient,
+  input: {
+    institutionId: string;
+    batchScopeId: string;
+    batchScopeKind: ImportDuplicateScopeKind;
+    mobileCanonical: string;
+    emailNormalized: string | null;
+  },
+): Promise<{ id: string; reason: string } | null> {
+  const base = () =>
+    service
+      .from("admission_leads")
+      .select("id, scope_id, mobile_canonical, email_normalized, created_at")
+      .eq("institution_id", input.institutionId)
+      .is("deleted_at", null)
+      .not("status", "in", `(${OPEN_LEAD_STATUS_EXCLUSIONS.join(",")})`)
+      .order("created_at", { ascending: true })
+      .limit(25);
+
+  const { data: byMobile, error: mobileErr } = await base().eq(
+    "mobile_canonical",
+    input.mobileCanonical,
+  );
+  if (mobileErr) {
+    throw new AppError("INTERNAL_ERROR", "Import duplicate lookup failed.");
+  }
+  const mobileEligible = (byMobile ?? []).find((lead) =>
+    isImportDuplicateScopeEligible({
+      batchScopeId: input.batchScopeId,
+      batchScopeKind: input.batchScopeKind,
+      leadScopeId: lead.scope_id as string | null,
+    }),
+  );
+  if (mobileEligible?.id) {
+    return { id: mobileEligible.id as string, reason: "DUPLICATE_MOBILE" };
+  }
+
+  if (!input.emailNormalized) return null;
+
+  const { data: byEmail, error: emailErr } = await base().eq(
+    "email_normalized",
+    input.emailNormalized,
+  );
+  if (emailErr) {
+    throw new AppError("INTERNAL_ERROR", "Import duplicate lookup failed.");
+  }
+  const emailEligible = (byEmail ?? []).find((lead) =>
+    isImportDuplicateScopeEligible({
+      batchScopeId: input.batchScopeId,
+      batchScopeKind: input.batchScopeKind,
+      leadScopeId: lead.scope_id as string | null,
+    }),
+  );
+  if (emailEligible?.id) {
+    return { id: emailEligible.id as string, reason: "DUPLICATE_EMAIL" };
+  }
+  return null;
+}
+
+async function createScopedImportLeadFallback(
+  service: ServiceClient,
+  input: {
+    batch: AdmissionLeadImportBatch;
+    firstName: string;
+    middleName: string | null;
+    lastName: string;
+    mobileCanonical: string;
+    emailNormalized: string | null;
+    source: string;
+    programmeId: string | null;
+    admissionProgramOfferingId: string | null;
+    enquirySummary: string | null;
+    preferredAssigneeId: string | null;
+    forceUnassigned: boolean;
+    externalLeadId: string;
+  },
+): Promise<{ leadId: string; assignedToUserId: string | null }> {
+  const { data: numberRows, error: numberErr } = await service.rpc(
+    "admissions_allocate_lead_numbers",
+    {
+      p_institution_id: input.batch.institution_id,
+      p_count: 1,
+    },
+  );
+  const leadNumber = Array.isArray(numberRows) ? (numberRows[0] as string | undefined) : undefined;
+  if (numberErr || !leadNumber) {
+    throw new AppError("INTERNAL_ERROR", "Lead number allocation failed during import fallback.");
+  }
+
+  const assignedToUserId = input.forceUnassigned ? null : input.preferredAssigneeId;
+  const { data: created, error: createErr } = await service
+    .from("admission_leads")
+    .insert({
+      institution_id: input.batch.institution_id,
+      lead_number: leadNumber,
+      first_name: input.firstName,
+      middle_name: input.middleName,
+      last_name: input.lastName,
+      email: input.emailNormalized,
+      mobile: input.mobileCanonical,
+      programme_id: input.programmeId,
+      admission_program_offering_id: input.admissionProgramOfferingId,
+      source: input.source,
+      status: "NEW",
+      assigned_to_user_id: assignedToUserId,
+      enquiry_summary: input.enquirySummary,
+      external_provider: "MANUAL_IMPORT",
+      external_lead_id: input.externalLeadId,
+      external_form_or_campaign: input.batch.source_filename,
+      intake_received_at: new Date().toISOString(),
+      created_by: input.batch.uploaded_by,
+      updated_by: input.batch.uploaded_by,
+      scope_id: input.batch.scope_id,
+    })
+    .select("id, assigned_to_user_id")
+    .single();
+  if (createErr || !created?.id) {
+    throw new AppError("INTERNAL_ERROR", "Import lead could not be created in fallback path.");
+  }
+  return {
+    leadId: created.id as string,
+    assignedToUserId: (created.assigned_to_user_id as string | null) ?? null,
+  };
+}
 
 export const LEAD_IMPORT_CHUNK_SIZE = 2000;
 export const LEAD_IMPORT_ADAPTIVE_CHUNK_SIZES = [2000, 1000, 500, 250] as const;
@@ -274,7 +436,14 @@ async function processRow(
     if (!firstName || !mobile) {
       throw new AppError("VALIDATION_ERROR", "Row is missing required fields.");
     }
-    const { processAdmissionLeadIntake } = await import("@/server/services/admissions/lead-intake");
+    const batchScopeKind = await resolveBatchScopeKind(service, batch);
+    const batchScopeId = batch.scope_id as string;
+    const mobileCanonical = canonicalIntakeMobile(mobile);
+    const emailNormalized = normalizeIntakeEmail(normalized.email ?? null);
+    if (mobileCanonical.length < 10 || mobileCanonical.length > 15) {
+      throw new AppError("VALIDATION_ERROR", "Row is missing required fields.");
+    }
+
     const mappingMeta = (batch as { column_mapping?: Record<string, unknown> }).column_mapping;
     const importAssignment =
       mappingMeta && typeof mappingMeta === "object" && mappingMeta.__importAssignment
@@ -293,11 +462,32 @@ async function processRow(
         : strategy === "COUNSELLOR_COLUMN"
           ? normalized.counsellorUserId ?? null
           : null;
+    const forceUnassigned = strategy === "UNASSIGNED";
+    const externalLeadId = `import:${batch.id}:${row.row_number}`;
+
+    // Prefer scope-eligible matches (REAL+legacy NULL / TEST exact) before unscoped intake.
+    const eligibleDup = await findEligibleOpenDuplicateLead(service, {
+      institutionId,
+      batchScopeId,
+      batchScopeKind,
+      mobileCanonical,
+      emailNormalized,
+    });
+    if (eligibleDup) {
+      await markRow(service, institutionId, row.id, {
+        status: "SKIPPED",
+        validation_reason: eligibleDup.reason,
+        created_lead_id: eligibleDup.id,
+      });
+      return;
+    }
+
+    const { processAdmissionLeadIntake } = await import("@/server/services/admissions/lead-intake");
     const intake = await processAdmissionLeadIntake({
       institutionId,
       provider: "MANUAL_IMPORT",
       idempotencyKey: `import:${batch.id}:${row.row_number}`,
-      externalLeadId: `import:${batch.id}:${row.row_number}`,
+      externalLeadId,
       formOrCampaign: batch.source_filename,
       importBatchId: batch.id,
       source,
@@ -310,15 +500,57 @@ async function processRow(
       admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
       enquirySummary: normalized.enquirySummary ?? null,
       preferredAssigneeId,
-      forceUnassigned: strategy === "UNASSIGNED",
+      forceUnassigned,
       receivedAt: new Date().toISOString(),
     });
 
-    if (intake.result === "DUPLICATE") {
+    if (intake.result === "DUPLICATE" || intake.result === "AMBIGUOUS_DUPLICATE") {
+      let existingScopeId: string | null | undefined = undefined;
+      if (intake.existingLeadId) {
+        const { data: existingLead } = await service
+          .from("admission_leads")
+          .select("id, scope_id")
+          .eq("id", intake.existingLeadId)
+          .eq("institution_id", institutionId)
+          .maybeSingle();
+        existingScopeId = (existingLead?.scope_id as string | null | undefined) ?? null;
+      }
+      const intakeEligible =
+        Boolean(intake.existingLeadId) &&
+        isImportDuplicateScopeEligible({
+          batchScopeId,
+          batchScopeKind,
+          leadScopeId: existingScopeId,
+        });
+      if (intakeEligible) {
+        await markRow(service, institutionId, row.id, {
+          status: "SKIPPED",
+          validation_reason: intake.reason ?? "DUPLICATE",
+          created_lead_id: intake.existingLeadId,
+        });
+        return;
+      }
+      // Unscoped intake matched a cross-scope lead (e.g. TEST vs legacy/REAL).
+      // Create inside the batch scope instead of attaching the foreign portfolio lead.
+      const created = await createScopedImportLeadFallback(service, {
+        batch,
+        firstName,
+        middleName: normalized.middleName ?? null,
+        lastName,
+        mobileCanonical,
+        emailNormalized,
+        source,
+        programmeId: normalized.programmeId ?? null,
+        admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
+        enquirySummary: normalized.enquirySummary ?? null,
+        preferredAssigneeId,
+        forceUnassigned,
+        externalLeadId: `${externalLeadId}:scoped`,
+      });
       await markRow(service, institutionId, row.id, {
-        status: "SKIPPED",
-        validation_reason: intake.reason ?? "DUPLICATE",
-        created_lead_id: intake.existingLeadId,
+        status: "ACCEPTED",
+        created_lead_id: created.leadId,
+        assigned_to_user_id: created.assignedToUserId,
       });
       return;
     }
@@ -334,14 +566,25 @@ async function processRow(
       });
       return;
     }
-    if (batch.uploaded_by) {
-      await service
+    const leadPatch: Record<string, unknown> = {};
+    if (batch.uploaded_by) leadPatch.created_by = batch.uploaded_by;
+    // Service-role intake bypasses operational scope assignment; stamp the
+    // validated parent-batch scope explicitly (never invent a REAL default).
+    if (batch.scope_id) leadPatch.scope_id = batch.scope_id;
+    if (Object.keys(leadPatch).length > 0) {
+      let leadUpdate = service
         .from("admission_leads")
-        .update({ created_by: batch.uploaded_by })
+        .update(leadPatch)
         .eq("id", intake.leadId)
         .eq("institution_id", institutionId)
-        .is("created_by", null)
         .is("deleted_at", null);
+      if (leadPatch.created_by) {
+        leadUpdate = leadUpdate.is("created_by", null);
+      }
+      if (leadPatch.scope_id) {
+        leadUpdate = leadUpdate.is("scope_id", null);
+      }
+      await leadUpdate;
     }
     await markRow(service, institutionId, row.id, {
       status: "ACCEPTED",

@@ -142,6 +142,7 @@ export function AdmissionsLeadImportsWorkspace({
   staffOptions = [],
   sources,
   canManageLeadOps,
+  canBulkImportLeads = false,
   canAssignLeads = false,
   canDeleteHistory,
   configured,
@@ -153,6 +154,8 @@ export function AdmissionsLeadImportsWorkspace({
   staffOptions?: Array<{ id: string; full_name: string; email: string }>;
   sources: readonly AdmissionLeadSource[] | readonly AdmissionLeadSourceOption[];
   canManageLeadOps: boolean;
+  /** Lead Ops or scoped bulk_lead_import capability. */
+  canBulkImportLeads?: boolean;
   /** FIXED_STAFF / COUNSELLOR_COLUMN — Admin / GSA only. */
   canAssignLeads?: boolean;
   canDeleteHistory: boolean;
@@ -378,7 +381,7 @@ export function AdmissionsLeadImportsWorkspace({
         <AdmissionsErrorState title="Unable to load import history" description={loadError} />
       ) : null}
 
-      {canManageLeadOps ? (
+      {canBulkImportLeads || canManageLeadOps ? (
         <AdmissionsSectionCard
           title="Import wizard"
           description="Upload → map columns → validate & preview. Confirm and results open on the batch page."
