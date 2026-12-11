@@ -20,7 +20,6 @@ import { buildIssmServerPageMeta } from "@/lib/datatable/server-page";
 import {
   mergeOperationalUserIds,
   operationalPageBounds,
-  operationalPersonIncluded,
   pageOperationalRows,
 } from "@/lib/super-admin/operational-campus";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
@@ -623,44 +622,6 @@ async function collectPagedIds(
 async function selectedOperationalCampusId() {
   const view = await loadSuperAdminCampusView();
   return view?.selected?.id ?? null;
-}
-
-async function personCampusFacts(institutionId: string, userId: string) {
-  const supabase = await createAuthenticatedServerClient();
-  const [{ data: grants, error: grantError }, { data: student, error: studentError }] = await Promise.all([
-    supabase
-      .from("user_campus_access")
-      .select("campus_id, effective_from, effective_to")
-      .eq("institution_id", institutionId)
-      .eq("user_id", userId)
-      .eq("status", "ACTIVE"),
-    supabase
-      .from("student_profiles")
-      .select("current_campus_id")
-      .eq("institution_id", institutionId)
-      .eq("user_id", userId)
-      .maybeSingle(),
-  ]);
-  if (grantError || studentError) {
-    logger.error("Failed to resolve operational campus for user", {
-      grants: grantError?.code,
-      student: studentError?.code,
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
-  const nowMs = Date.now();
-  return {
-    staffCampusIds: (grants ?? [])
-      .filter((row) =>
-        isCampusMembershipCurrentlyEffective(
-          row as { effective_from?: string | null; effective_to?: string | null },
-          nowMs,
-        ),
-      )
-      .map((row) => row.campus_id)
-      .filter(Boolean) as string[],
-    studentCurrentCampusId: student?.current_campus_id ?? null,
-  };
 }
 
 async function collectRoleCodeIds(
@@ -1478,7 +1439,6 @@ export async function listOperationalPlatformUsers(input?: {
   role?: string;
   category?: string;
   campusFilter?: string;
-  ignoreSidebarCampus?: boolean;
   sortKey?: string | null;
   sortDirection?: "asc" | "desc" | null;
 }): Promise<PlatformUserPage> {
@@ -1502,7 +1462,10 @@ export async function listOperationalPlatformUsers(input?: {
   const category = parseUserDirectoryCategory(input?.category);
 
   const supabase = await createAuthenticatedServerClient();
-  const campusId = input?.ignoreSidebarCampus ? null : await selectedOperationalCampusId();
+  // Validate campus catalog health (fail-closed) without inheriting sidebar campus scope.
+  // The GSA Users directory is controlled exclusively by its explicit table-level Campus filter.
+  await selectedOperationalCampusId();
+  const campusId: string | null = null;
   const status = directoryQuery.status;
   const dataClass = directoryQuery.dataClass;
   const moduleFilter = directoryQuery.module;
@@ -1782,16 +1745,6 @@ export async function listOperationalPlatformUsers(input?: {
 export async function getPlatformUserDetail(userId: string): Promise<PlatformUserDetail> {
   const session = await requireGlobalSuperAdmin();
   await assertSameInstitution(session.user.institution_id, userId);
-  const selectedCampusId = await selectedOperationalCampusId();
-  if (selectedCampusId) {
-    const facts = await personCampusFacts(session.user.institution_id, userId);
-    const included = operationalPersonIncluded({
-      staffCampusIds: facts.staffCampusIds,
-      studentCurrentCampusId: facts.studentCurrentCampusId,
-      selectedCampusId,
-    });
-    if (!included) throw new AppError("NOT_FOUND", "User not found.");
-  }
 
   const supabase = await createAuthenticatedServerClient();
   const { data: user, error } = await supabase

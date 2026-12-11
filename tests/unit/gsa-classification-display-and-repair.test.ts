@@ -154,7 +154,12 @@ describe("Global Super Admin classification display & filtering contracts", () =
     expect(usersUi).toContain("Clear Filters");
     expect(usersPage).toContain("campus: first(params.campus)");
     expect(usersPage).toContain("campusFilter:");
-    expect(usersPage).toContain("ignoreSidebarCampus: true");
+    expect(platformAccess).toContain("const campusId: string | null = null;");
+    const detailSection = platformAccess.slice(
+      platformAccess.indexOf("export async function getPlatformUserDetail"),
+      platformAccess.indexOf("export async function revokeModuleAccess"),
+    );
+    expect(detailSection).not.toContain("selectedOperationalCampusId()");
 
     // Internal classification & REAL/TEST isolation preserved in server layer
     expect(platformAccess).toContain("data_class: DataClass");

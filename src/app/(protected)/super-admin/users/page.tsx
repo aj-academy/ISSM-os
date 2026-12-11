@@ -96,7 +96,6 @@ export default async function GlobalSuperAdminUsersPage({
         module: query.module,
         role: query.role,
         campusFilter: query.campus !== "ALL" ? query.campus : undefined,
-        ignoreSidebarCampus: true,
         sortKey: query.sort?.key,
         sortDirection: query.sort?.direction,
       }),
