@@ -55,6 +55,14 @@ function seed(batchId: string, validRows: number): MemoryDb {
         },
       })),
       admission_lead_assignment_events: [],
+      admission_leads: [],
+      data_scopes: [
+        {
+          id: "scope-test-a",
+          institution_id: INST_A,
+          kind: "TEST",
+        },
+      ],
     },
     rpc: {
       admissions_bulk_import_process_valid_chunk: (args) => {

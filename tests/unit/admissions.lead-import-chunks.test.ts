@@ -119,6 +119,14 @@ function seed(validRows: number, batchOverrides: Record<string, unknown> = {}): 
         },
       })),
       admission_lead_assignment_events: [],
+      admission_leads: [],
+      data_scopes: [
+        {
+          id: "scope-test-a",
+          institution_id: INST_A,
+          kind: "TEST",
+        },
+      ],
     },
   };
   installBulkImportRpc(db);
