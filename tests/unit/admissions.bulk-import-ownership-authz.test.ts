@@ -41,11 +41,12 @@ function user(roles: string[] = []) {
   return { user: { id: ACTOR, institution_id: INSTITUTION }, roles, moduleRoles: [] };
 }
 
+const MIGRATION =
+  "supabase/migrations/20261211170000_admissions_bulk_lead_import_capability.sql";
+
 describe("bulk import ownership authorization (migration + service contract)", () => {
   it("migration enforces own-batch RLS, ownership guard, and removes broad reader select", () => {
-    const migration = read(
-      "supabase/migrations/20261211170000_admissions_bulk_lead_import_capability.sql",
-    );
+    const migration = read(MIGRATION);
 
     expect(migration).toContain("admissions_can_access_import_batch");
     expect(migration).toContain("guard_admission_lead_import_batch_ownership");
@@ -61,6 +62,49 @@ describe("bulk import ownership authorization (migration + service contract)", (
     expect(migration).not.toContain("is_admissions_leads_reader()");
     expect(migration).toContain("or b.uploaded_by = v_actor");
     expect(migration).toContain("operational_scope_visible(b.scope_id)");
+  });
+
+  it("blocks forged created_lead_id and unauthorized ACCEPTED/SKIPPED for authenticated clients", () => {
+    const migration = read(MIGRATION);
+
+    expect(migration).toContain("new.created_lead_id is not null");
+    expect(migration).toContain("new.created_lead_id is distinct from old.created_lead_id");
+    expect(migration).toContain("'VALID', 'DUPLICATE', 'NEEDS_REVIEW', 'INVALID'");
+    expect(migration).toContain("old.status = 'NEEDS_REVIEW' and new.status = 'VALID'");
+    expect(migration).toContain("new.status in ('ACCEPTED', 'SKIPPED')");
+  });
+
+  it("gates parent batch access on operational scope and non-archived state", () => {
+    const migration = read(MIGRATION);
+    const canAccessStart = migration.indexOf(
+      "create or replace function public.admissions_can_access_import_batch",
+    );
+    const canAccess = migration.slice(canAccessStart, canAccessStart + 900);
+
+    expect(canAccess).toContain("b.archived_at is null");
+    expect(canAccess).toContain("public.operational_scope_visible(b.scope_id)");
+    expect(canAccess).toContain("b.institution_id = (select public.current_app_user_institution_id())");
+    expect(migration).toContain("(select public.operational_scope_visible(scope_id))");
+  });
+
+  it("grants narrow service_role select/update for the actual chunk processor path", () => {
+    const migration = read(MIGRATION);
+    const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
+
+    expect(chunks).toContain("createServiceRoleClient");
+    expect(chunks).toContain('.from("admission_lead_import_batches")');
+    expect(chunks).toContain('.from("admission_lead_import_rows")');
+    expect(chunks).toContain('rpc("admissions_bulk_import_process_valid_chunk"');
+    expect(chunks).toContain("lease_token");
+    expect(migration).toContain(
+      "grant select, update on table public.admission_lead_import_batches to service_role;",
+    );
+    expect(migration).toContain(
+      "grant select, update on table public.admission_lead_import_rows to service_role;",
+    );
+    expect(migration).not.toMatch(
+      /grant\s+(all|insert|delete).*admission_lead_import_(batches|rows).*service_role/i,
+    );
   });
 
   it("service forces self-assignment and filters history for scoped importers", () => {

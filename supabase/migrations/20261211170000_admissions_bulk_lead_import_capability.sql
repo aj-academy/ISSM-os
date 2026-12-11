@@ -108,6 +108,7 @@ comment on function public.is_admissions_bulk_lead_importer() is
   'Lead Ops managers plus staff with an allowed bulk_lead_import capability override.';
 
 -- Own-batch access for scoped importers; Lead Ops retain institution-wide access.
+-- Always enforce parent-batch REAL/TEST scope visibility and non-archived state.
 create or replace function public.admissions_can_access_import_batch(p_batch_id uuid)
 returns boolean
 language sql
@@ -120,6 +121,8 @@ as $$
     from public.admission_lead_import_batches b
     where b.id = p_batch_id
       and b.institution_id = (select public.current_app_user_institution_id())
+      and b.archived_at is null
+      and public.operational_scope_visible(b.scope_id)
       and (
         (select public.is_admissions_lead_ops_manager())
         or (
@@ -196,9 +199,12 @@ create trigger guard_admission_lead_import_batch_ownership_biud
 before insert or update on public.admission_lead_import_batches
 for each row execute function public.guard_admission_lead_import_batch_ownership();
 
--- Block direct authenticated row mutations that reassign to another staff member
--- or attach existing_lead_id outside portfolio visibility. service_role / DEFINER
--- processors bypass (current_user <> authenticated).
+-- Block direct authenticated row mutations that:
+--   * forge processor-owned outcomes (created_lead_id, ACCEPTED/SKIPPED)
+--   * reassign to another staff member
+--   * attach existing_lead_id outside portfolio visibility
+-- Preview statuses and NEEDS_REVIEW → VALID (discard optionals) remain allowed.
+-- service_role / SECURITY DEFINER processors bypass (current_user <> authenticated).
 create or replace function public.guard_admission_lead_import_row_assignment()
 returns trigger
 language plpgsql
@@ -215,6 +221,27 @@ begin
   end if;
 
   if v_uid is null then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  -- Processor-owned fields: authenticated clients may never forge outcomes.
+  if new.created_lead_id is not null
+     and (tg_op = 'INSERT' or new.created_lead_id is distinct from old.created_lead_id) then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.status not in ('VALID', 'DUPLICATE', 'NEEDS_REVIEW', 'INVALID') then
+      raise exception 'forbidden' using errcode = '42501';
+    end if;
+  elsif new.status is distinct from old.status then
+    -- Legitimate authenticated transition: discard optionals (NEEDS_REVIEW → VALID).
+    if not (old.status = 'NEEDS_REVIEW' and new.status = 'VALID') then
+      raise exception 'forbidden' using errcode = '42501';
+    end if;
+  end if;
+
+  if new.status in ('ACCEPTED', 'SKIPPED') then
     raise exception 'forbidden' using errcode = '42501';
   end if;
 
@@ -263,12 +290,13 @@ before insert or update on public.admission_lead_import_rows
 for each row execute function public.guard_admission_lead_import_row_assignment();
 
 -- SELECT: Lead Ops see all institution batches; scoped importers see only own uploads.
--- Removes broad leads-reader visibility of import history.
+-- Removes broad leads-reader visibility of import history. Preserve REAL/TEST isolation.
 drop policy if exists admission_lead_import_batches_select on public.admission_lead_import_batches;
 create policy admission_lead_import_batches_select
   on public.admission_lead_import_batches for select to authenticated
   using (
     institution_id = (select public.current_app_user_institution_id())
+    and (select public.operational_scope_visible(scope_id))
     and (
       (select public.is_admissions_lead_ops_manager())
       or (
@@ -277,6 +305,14 @@ create policy admission_lead_import_batches_select
       )
     )
   );
+
+-- Processor path (lead-import-chunks.ts): service_role acquires leases, heartbeats,
+-- finalizes batches, attributes preview duplicates, and falls back to row updates
+-- when the set-based chunk RPC is unavailable. Keep privileges narrowly scoped to
+-- SELECT/UPDATE (no INSERT/DELETE). Chunk creation remains on
+-- admissions_bulk_import_process_valid_chunk (service_role EXECUTE only).
+grant select, update on table public.admission_lead_import_batches to service_role;
+grant select, update on table public.admission_lead_import_rows to service_role;
 
 drop policy if exists admission_lead_import_rows_select on public.admission_lead_import_rows;
 create policy admission_lead_import_rows_select
@@ -292,6 +328,7 @@ create policy admission_lead_import_batches_insert
   on public.admission_lead_import_batches for insert to authenticated
   with check (
     institution_id = (select public.current_app_user_institution_id())
+    and (select public.operational_scope_visible(scope_id))
     and (select public.is_admissions_bulk_lead_importer())
     and (
       (select public.is_admissions_lead_ops_manager())
@@ -308,6 +345,7 @@ create policy admission_lead_import_batches_update
   on public.admission_lead_import_batches for update to authenticated
   using (
     institution_id = (select public.current_app_user_institution_id())
+    and (select public.operational_scope_visible(scope_id))
     and (select public.is_admissions_bulk_lead_importer())
     and (
       (select public.is_admissions_lead_ops_manager())
@@ -316,6 +354,7 @@ create policy admission_lead_import_batches_update
   )
   with check (
     institution_id = (select public.current_app_user_institution_id())
+    and (select public.operational_scope_visible(scope_id))
     and (select public.is_admissions_bulk_lead_importer())
     and (
       (select public.is_admissions_lead_ops_manager())

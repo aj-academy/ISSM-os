@@ -48,6 +48,11 @@ describe("scoped bulk lead import capability", () => {
     expect(migration).toContain("guard_admission_lead_import_row_assignment");
     expect(migration).toContain("current_user <> 'authenticated'");
     expect(migration).toContain("uploaded_by = (select auth.uid())");
+    expect(migration).toContain("b.archived_at is null");
+    expect(migration).toContain("new.created_lead_id is not null");
+    expect(migration).toContain(
+      "grant select, update on table public.admission_lead_import_batches to service_role;",
+    );
     expect(migration).not.toContain("is_admissions_leads_reader()");
   });
 });
