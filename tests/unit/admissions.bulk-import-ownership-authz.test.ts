@@ -49,11 +49,15 @@ describe("bulk import ownership authorization (migration + service contract)", (
 
     expect(migration).toContain("admissions_can_access_import_batch");
     expect(migration).toContain("guard_admission_lead_import_batch_ownership");
+    expect(migration).toContain("guard_admission_lead_import_row_assignment");
+    expect(migration).toContain("current_user <> 'authenticated'");
     expect(migration).toContain("uploaded_by = (select auth.uid())");
     expect(migration).toContain("assignment_strategy = 'FIXED_STAFF'");
     expect(migration).toContain("fixed_assignee_user_id = (select auth.uid())");
     expect(migration).toContain("new.uploaded_by := v_uid");
     expect(migration).toContain("new.fixed_assignee_user_id := v_uid");
+    expect(migration).toContain("new.assigned_to_user_id is distinct from v_uid");
+    expect(migration).toContain("admissions_lead_row_visible(v_existing_assignee)");
     expect(migration).not.toContain("is_admissions_leads_reader()");
     expect(migration).toContain("or b.uploaded_by = v_actor");
     expect(migration).toContain("operational_scope_visible(b.scope_id)");

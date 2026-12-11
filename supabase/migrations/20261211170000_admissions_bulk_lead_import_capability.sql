@@ -7,6 +7,9 @@
 -- scoped importers is forced to FIXED_STAFF → self (no spoofing / reassignment).
 --
 -- Rollback (after app no longer reads these objects):
+--   drop trigger if exists guard_admission_lead_import_row_assignment_biud
+--     on public.admission_lead_import_rows;
+--   drop function if exists public.guard_admission_lead_import_row_assignment();
 --   drop trigger if exists guard_admission_lead_import_batch_ownership_biud
 --     on public.admission_lead_import_batches;
 --   drop function if exists public.guard_admission_lead_import_batch_ownership();
@@ -131,19 +134,28 @@ revoke all on function public.admissions_can_access_import_batch(uuid) from publ
 grant execute on function public.admissions_can_access_import_batch(uuid) to authenticated;
 
 -- Force ownership + self-assignment for non–Lead-Ops importers (blocks spoofing).
+-- Bypass non-authenticated roles so service_role / SECURITY DEFINER chunk processors
+-- can continue leasing and finalizing batches (same pattern as
+-- guard_admission_lead_import_batch_update).
 create or replace function public.guard_admission_lead_import_batch_ownership()
 returns trigger
 language plpgsql
-security definer
 set search_path = pg_catalog, public
 as $$
 declare
   v_uid uuid := auth.uid();
-  v_is_ops boolean := public.is_admissions_lead_ops_manager();
+  v_is_ops boolean;
 begin
+  -- Invoker trigger: current_user is service_role for chunk processors, authenticated for app writes.
+  if current_user <> 'authenticated' then
+    return new;
+  end if;
+
   if v_uid is null then
     raise exception 'forbidden' using errcode = '42501';
   end if;
+
+  v_is_ops := public.is_admissions_lead_ops_manager();
 
   if not v_is_ops then
     if not public.has_admissions_staff_capability('bulk_lead_import') then
@@ -183,6 +195,72 @@ drop trigger if exists guard_admission_lead_import_batch_ownership_biud
 create trigger guard_admission_lead_import_batch_ownership_biud
 before insert or update on public.admission_lead_import_batches
 for each row execute function public.guard_admission_lead_import_batch_ownership();
+
+-- Block direct authenticated row mutations that reassign to another staff member
+-- or attach existing_lead_id outside portfolio visibility. service_role / DEFINER
+-- processors bypass (current_user <> authenticated).
+create or replace function public.guard_admission_lead_import_row_assignment()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, public
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_is_ops boolean;
+  v_existing_assignee uuid;
+begin
+  -- Invoker trigger: service_role / DEFINER processors bypass; authenticated clients are gated.
+  if current_user <> 'authenticated' then
+    return new;
+  end if;
+
+  if v_uid is null then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  v_is_ops := public.is_admissions_lead_ops_manager();
+  if v_is_ops then
+    return new;
+  end if;
+
+  if not public.has_admissions_staff_capability('bulk_lead_import') then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  if new.assigned_to_user_id is not null
+     and new.assigned_to_user_id is distinct from v_uid then
+    raise exception 'forbidden' using errcode = '42501';
+  end if;
+
+  if new.existing_lead_id is not null then
+    select l.assigned_to_user_id
+      into v_existing_assignee
+    from public.admission_leads l
+    where l.id = new.existing_lead_id
+      and l.institution_id = new.institution_id
+      and l.deleted_at is null;
+
+    if not found then
+      raise exception 'forbidden' using errcode = '42501';
+    end if;
+
+    if not public.admissions_lead_row_visible(v_existing_assignee) then
+      raise exception 'forbidden' using errcode = '42501';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.guard_admission_lead_import_row_assignment()
+  from public, anon, authenticated;
+
+drop trigger if exists guard_admission_lead_import_row_assignment_biud
+  on public.admission_lead_import_rows;
+create trigger guard_admission_lead_import_row_assignment_biud
+before insert or update on public.admission_lead_import_rows
+for each row execute function public.guard_admission_lead_import_row_assignment();
 
 -- SELECT: Lead Ops see all institution batches; scoped importers see only own uploads.
 -- Removes broad leads-reader visibility of import history.

@@ -164,6 +164,30 @@ if (counsellorPassword) {
   report.checks.granted_importer_ok = "SKIPPED_NO_PASSWORD";
 }
 
+// Lead Ops admin path still works (uses DEV_ADMISSIONS_ADMIN_* from identities).
+if (adminPassword) {
+  try {
+    const adminClient = await signIn(adminEmail, adminPassword);
+    const importer = await rpcBool(adminClient, "is_admissions_bulk_lead_importer");
+    const leadOps = await rpcBool(adminClient, "is_admissions_lead_ops_manager");
+    report.checks.admin_lead_ops = {
+      email: adminEmail,
+      importer,
+      leadOps,
+      ok: importer.data === true && leadOps.data === true,
+    };
+    await pub.auth.signOut().catch(() => undefined);
+  } catch (error) {
+    report.checks.admin_lead_ops = {
+      email: adminEmail,
+      ok: false,
+      error: error instanceof Error ? error.message : "sign_in_failed",
+    };
+  }
+} else {
+  report.checks.admin_lead_ops = { email: adminEmail, skipped: true, reason: "no_admin_password" };
+}
+
 // Unauthorized counsellor/officer denial
 let denied = null;
 for (const email of DENIED_EMAIL_CANDIDATES) {

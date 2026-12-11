@@ -45,6 +45,8 @@ describe("scoped bulk lead import capability", () => {
     expect(migration).toContain("admission_staff_capability_overrides");
     expect(migration).toContain("admissions_can_access_import_batch");
     expect(migration).toContain("guard_admission_lead_import_batch_ownership");
+    expect(migration).toContain("guard_admission_lead_import_row_assignment");
+    expect(migration).toContain("current_user <> 'authenticated'");
     expect(migration).toContain("uploaded_by = (select auth.uid())");
     expect(migration).not.toContain("is_admissions_leads_reader()");
   });
