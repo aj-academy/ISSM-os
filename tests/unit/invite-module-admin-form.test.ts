@@ -93,6 +93,9 @@ describe("Module Admin invite form helpers", () => {
     expect(ui).toContain("inviteModuleAdminAction");
     expect(ui).toContain('data-action="CREATE_AND_INVITE"');
     expect(ui).toContain("Create & Invite");
+    expect(ui).toContain(">All Campuses</option>");
+    expect(ui).toContain("INVITE_BOTH_CAMPUSES_VALUE");
+    expect(ui).not.toContain(">Both Campuses</option>");
     expect(ui).not.toContain("type: Step");
     expect(ui).not.toContain("Review & invite");
     expect(ui).not.toContain("Module access only");

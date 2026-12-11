@@ -61,7 +61,9 @@ export function AdminDashboardDesk({
   const baseCampusId = selectedCampusId ?? null;
   const [campusOverride, setCampusOverride] = useState<{ base: string | null; value: string } | null>(null);
   const activeCampusId =
-    campusOverride && campusOverride.base === baseCampusId ? campusOverride.value : baseCampusId;
+    campusOverride && campusOverride.base === baseCampusId
+      ? campusOverride.value || null
+      : baseCampusId;
   const [phase, setPhase] = useState<LoadPhase>("overview");
   const [error, setError] = useState<string | undefined>();
   const [overview, setOverview] = useState<OverviewPayload | null>(null);
@@ -81,9 +83,10 @@ export function AdminDashboardDesk({
 
   useEffect(() => {
     const onCampusChanged = (event: Event) => {
-      const detail = (event as CustomEvent<{ campusId?: string }>).detail;
-      if (detail?.campusId) {
-        setCampusOverride({ base: baseCampusId, value: detail.campusId });
+      const detail = (event as CustomEvent<{ campusId?: string | null }>).detail;
+      // Include All (null) so GSA/multi-campus SoftDesk does not keep the prior campus override.
+      if (detail && "campusId" in detail) {
+        setCampusOverride({ base: baseCampusId, value: detail.campusId ?? "" });
       }
     };
     window.addEventListener("issm:campus-changed", onCampusChanged);
