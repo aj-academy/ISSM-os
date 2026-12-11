@@ -1462,9 +1462,8 @@ export async function listOperationalPlatformUsers(input?: {
   const category = parseUserDirectoryCategory(input?.category);
 
   const supabase = await createAuthenticatedServerClient();
-  // Validate campus catalog health (fail-closed) without inheriting sidebar campus scope.
-  // The GSA Users directory is controlled exclusively by its explicit table-level Campus filter.
-  await selectedOperationalCampusId();
+  // GSA Users directory is institution-wide and independent of sidebar campus selection.
+  // Controlled exclusively by the explicit table-level Campus filter (no cookie inheritance).
   const campusId: string | null = null;
   const status = directoryQuery.status;
   const dataClass = directoryQuery.dataClass;

@@ -7,7 +7,15 @@ import {
   CAMPUS_QUERY_PARAM,
   type CampusView,
 } from "@/lib/campus/view-context";
+import { shouldSkipCampusRouterRefresh } from "@/lib/campus/campus-switch-refresh";
 import { clearAllSoftDeskCaches, softReplaceUrl } from "@/lib/academics/soft-desk-page-cache";
+
+function refreshAfterCampusSwitch(pathname: string, router: { refresh: () => void }, startTransition: (cb: () => void) => void) {
+  // SoftDesk / Users routes become data-ready via campus-changed listeners.
+  // Full RSC remount remains for cookie-scoped pages without a SoftDesk path.
+  if (shouldSkipCampusRouterRefresh(pathname)) return;
+  startTransition(() => router.refresh());
+}
 
 export const CAMPUS_CHANGED_EVENT = "issm:campus-changed";
 
@@ -155,7 +163,7 @@ export function CampusSelector({ view }: { view: CampusView }) {
             detail: { campusId: result.campusId, campusName: result.campusName },
           }),
         );
-        startTransition(() => router.refresh());
+        refreshAfterCampusSwitch(pathname, router, startTransition);
       })
       .catch(() => {
         if (controller.signal.aborted || seq !== switchSeqRef.current) return;
@@ -201,7 +209,7 @@ export function CampusSelector({ view }: { view: CampusView }) {
             detail: { campusId: result.campusId, campusName: result.campusName },
           }),
         );
-        startTransition(() => router.refresh());
+        refreshAfterCampusSwitch(pathname, router, startTransition);
       })
       .catch(() => {
         if (controller.signal.aborted || seq !== switchSeqRef.current) return;
