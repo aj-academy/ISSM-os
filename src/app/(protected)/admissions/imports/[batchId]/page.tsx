@@ -56,6 +56,7 @@ export default async function AdmissionsLeadImportBatchDetailPage({
         detail={detail}
         staffNamesById={Object.fromEntries(staffById)}
         canManageLeadOps={ctx.canManageLeadOps}
+        canBulkImportLeads={ctx.canBulkImportLeads}
         canDeleteHistory={canDeleteAdmissionsImportHistory(ctx)}
         roleLabel={roleLabel}
       />
