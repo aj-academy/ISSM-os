@@ -148,6 +148,7 @@ export function AdmissionsLeadImportsWorkspace({
   configured,
   loadError,
   roleLabel,
+  currentUserName = null,
 }: {
   batches: AdmissionLeadImportBatch[];
   staffNamesById: Record<string, string>;
@@ -162,6 +163,8 @@ export function AdmissionsLeadImportsWorkspace({
   configured: boolean;
   loadError?: string;
   roleLabel: string;
+  /** Display name for scoped counsellor importers (forced self-assign). */
+  currentUserName?: string | null;
 }) {
   const sourceOptions = sources.map((source) =>
     typeof source === "string"
@@ -215,10 +218,15 @@ export function AdmissionsLeadImportsWorkspace({
   const requiredMapped =
     usedTargets.has("student_name") || usedTargets.has("first_name");
   const mobileMapped = usedTargets.has("mobile");
+  // Capability-only importers (counsellors) never choose assignment — server forces self.
+  const scopedSelfAssignImporter = canBulkImportLeads && !canAssignLeads;
   const assignmentReady =
-    assignmentStrategy !== "FIXED_STAFF" || Boolean(fixedAssigneeUserId);
+    scopedSelfAssignImporter ||
+    assignmentStrategy !== "FIXED_STAFF" ||
+    Boolean(fixedAssigneeUserId);
   const selectedAssigneeName =
     staffOptions.find((staff) => staff.id === fixedAssigneeUserId)?.full_name ?? null;
+  const selfAssignLabel = currentUserName?.trim() || "you";
   const mappedCount = [...usedTargets].filter((value) => value !== "ignore").length;
 
   function acceptFile(next: File | null) {
@@ -297,8 +305,14 @@ export function AdmissionsLeadImportsWorkspace({
             fileName: file.name,
             contentType: file.type || null,
             columnMapping: mapping,
-            assignmentStrategy,
-            fixedAssigneeUserId: assignmentStrategy === "FIXED_STAFF" ? fixedAssigneeUserId : "",
+            // Server forces FIXED_STAFF→self for scoped counsellor importers.
+            assignmentStrategy: scopedSelfAssignImporter ? "FIXED_STAFF" : assignmentStrategy,
+            fixedAssigneeUserId:
+              scopedSelfAssignImporter
+                ? ""
+                : assignmentStrategy === "FIXED_STAFF"
+                  ? fixedAssigneeUserId
+                  : "",
             fixedSource: fixedSource || null,
           }),
         });
@@ -306,10 +320,17 @@ export function AdmissionsLeadImportsWorkspace({
         const formData = new FormData();
         formData.set("file", file);
         formData.set("columnMappingJson", JSON.stringify(mapping));
-        formData.set("assignmentStrategy", assignmentStrategy);
+        formData.set(
+          "assignmentStrategy",
+          scopedSelfAssignImporter ? "FIXED_STAFF" : assignmentStrategy,
+        );
         formData.set(
           "fixedAssigneeUserId",
-          assignmentStrategy === "FIXED_STAFF" ? fixedAssigneeUserId : "",
+          scopedSelfAssignImporter
+            ? ""
+            : assignmentStrategy === "FIXED_STAFF"
+              ? fixedAssigneeUserId
+              : "",
         );
         if (fixedSource) formData.set("fixedSource", fixedSource);
 
@@ -653,42 +674,57 @@ export function AdmissionsLeadImportsWorkspace({
                     ))}
                   </select>
                 </AdmissionsField>
-                <AdmissionsField
-                  id="assignmentStrategy"
-                  label="Assign imported leads"
-                  help="Only one strategy applies. Affects newly created leads only — never existing owners."
-                >
-                  <fieldset className="m-0 space-y-2 rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
-                    <legend className="sr-only">Assignment strategy</legend>
-                    {(canAssignLeads
-                      ? ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES
-                      : (["UNASSIGNED"] as const)
-                    ).map((strategy) => (
-                      <label
-                        key={strategy}
-                        className={cn(
-                          "flex cursor-pointer items-start gap-2.5 rounded-[8px] px-2 py-2 text-sm text-[var(--issm-ink)]",
-                          assignmentStrategy === strategy && "bg-[var(--issm-brand-soft)]",
-                        )}
-                      >
-                        <input
-                          type="radio"
-                          name="assignmentStrategyChoice"
-                          className="mt-1"
-                          checked={assignmentStrategy === strategy}
-                          onChange={() => {
-                            setAssignmentStrategy(strategy);
-                            if (strategy !== "FIXED_STAFF") setFixedAssigneeUserId("");
-                          }}
-                        />
-                        <span>{ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS[strategy]}</span>
-                      </label>
-                    ))}
-                  </fieldset>
-                </AdmissionsField>
+                {scopedSelfAssignImporter ? (
+                  <AdmissionsField
+                    id="assignmentStrategy"
+                    label="Assignment"
+                    help="New leads from your import are assigned to you. Admins can still see them."
+                  >
+                    <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-brand-soft)] px-3 py-3 text-sm text-[var(--issm-ink)]">
+                      Assigned to <strong>{selfAssignLabel}</strong>
+                      <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
+                        Leave unassigned / reassign options are only available to Admissions Admin and Manager.
+                      </p>
+                    </div>
+                  </AdmissionsField>
+                ) : (
+                  <AdmissionsField
+                    id="assignmentStrategy"
+                    label="Assign imported leads"
+                    help="Only one strategy applies. Affects newly created leads only — never existing owners."
+                  >
+                    <fieldset className="m-0 space-y-2 rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
+                      <legend className="sr-only">Assignment strategy</legend>
+                      {(canAssignLeads
+                        ? ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES
+                        : (["UNASSIGNED"] as const)
+                      ).map((strategy) => (
+                        <label
+                          key={strategy}
+                          className={cn(
+                            "flex cursor-pointer items-start gap-2.5 rounded-[8px] px-2 py-2 text-sm text-[var(--issm-ink)]",
+                            assignmentStrategy === strategy && "bg-[var(--issm-brand-soft)]",
+                          )}
+                        >
+                          <input
+                            type="radio"
+                            name="assignmentStrategyChoice"
+                            className="mt-1"
+                            checked={assignmentStrategy === strategy}
+                            onChange={() => {
+                              setAssignmentStrategy(strategy);
+                              if (strategy !== "FIXED_STAFF") setFixedAssigneeUserId("");
+                            }}
+                          />
+                          <span>{ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS[strategy]}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  </AdmissionsField>
+                )}
               </div>
 
-              {assignmentStrategy === "FIXED_STAFF" ? (
+              {scopedSelfAssignImporter ? null : assignmentStrategy === "FIXED_STAFF" ? (
                 <div className="space-y-2 rounded-[12px] border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
                   <AdmissionsField id="staffSearch" label="Assign all valid leads to">
                     <input
