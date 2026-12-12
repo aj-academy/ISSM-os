@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
  * Prefer this over raw shadcn Card for page chrome (Group A / dual-chrome reduction).
  */
 export function AdmissionsSectionCard({
+  id,
   title,
   description,
   actions,
@@ -14,6 +15,7 @@ export function AdmissionsSectionCard({
   className,
   inset = false,
 }: {
+  id?: string;
   title?: string;
   description?: ReactNode;
   actions?: ReactNode;
@@ -26,6 +28,7 @@ export function AdmissionsSectionCard({
 }) {
   return (
     <section
+      id={id}
       className={cn(
         inset
           ? "rounded-[12px] border border-[var(--issm-line)] bg-[var(--issm-surface-muted)]/60"

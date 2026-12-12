@@ -14,10 +14,14 @@ type LeadDeskSubnavProps = {
 };
 
 function isActivePath(pathname: string, href: string) {
-  if (href === "/admissions/leads") {
+  const pathOnly = href.split("#")[0] || href;
+  if (pathOnly === "/admissions/leads") {
     return pathname === "/admissions/leads" || pathname === "/admissions/leads/";
   }
-  return pathname === href || pathname.startsWith(`${href}/`);
+  if (pathOnly === "/admissions/imports") {
+    return pathname === "/admissions/imports" || pathname.startsWith("/admissions/imports/");
+  }
+  return pathname === pathOnly || pathname.startsWith(`${pathOnly}/`);
 }
 
 const itemClass =
@@ -59,6 +63,12 @@ export function LeadDeskSubnav({
       kind: "link",
       href: "/admissions/imports",
       label: "Import leads",
+      show: canBulkImportLeads || canManageLeadOps,
+    },
+    {
+      kind: "link",
+      href: "/admissions/imports#import-history",
+      label: "Import history",
       show: canBulkImportLeads || canManageLeadOps,
     },
     {

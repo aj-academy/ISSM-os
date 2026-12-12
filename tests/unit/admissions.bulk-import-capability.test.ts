@@ -42,8 +42,14 @@ describe("scoped bulk lead import capability", () => {
     expect(authz).toContain("requireAdmissionsBulkLeadImporter");
     expect(authz).toContain("bulk_lead_import");
     expect(subnav).toContain("canBulkImportLeads");
+    expect(subnav).toContain("Import history");
+    expect(subnav).toContain("#import-history");
+    const nav = read("src/lib/navigation/module-links.ts");
+    expect(nav).toContain("showImports");
+    expect(nav).toContain("canBulkImportLeads");
     expect(wizard).toContain("scopedSelfAssignImporter");
     expect(wizard).toContain("Assigned to");
+    expect(wizard).toContain('id="import-history"');
     expect(batchDetail).toContain("canBulkImportLeads");
     expect(batchDetail).toContain("canRunImportActions");
     expect(chunks).toContain("recordDuplicateSubmission");
