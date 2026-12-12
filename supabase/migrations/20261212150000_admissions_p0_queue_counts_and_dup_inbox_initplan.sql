@@ -139,6 +139,10 @@ GRANT EXECUTE ON FUNCTION public.count_admission_lead_queues_scoped(
 
 -- ---------------------------------------------------------------------------
 -- 3. Duplicate Inbox SELECT InitPlan (PR #357 pattern)
+-- Preserves the Production/QA authorization contract from
+-- 20261003210000_admissions_closing_source_duplicate_inbox.sql:
+-- ops managers OR source managers only. No recorded_by (column absent in QA/Prod).
+-- Does not expand counsellor / generic leads-reader SELECT access.
 -- ---------------------------------------------------------------------------
 DROP POLICY IF EXISTS admission_lead_duplicate_submissions_select
   ON public.admission_lead_duplicate_submissions;
@@ -148,10 +152,8 @@ CREATE POLICY admission_lead_duplicate_submissions_select
   USING (
     institution_id = (SELECT public.current_app_user_institution_id())
     AND (
+      (SELECT public.is_admissions_lead_ops_manager())
+      OR
       (SELECT public.is_admissions_lead_source_manager())
-      OR (
-        (SELECT public.is_admissions_leads_reader())
-        AND recorded_by = (SELECT auth.uid())
-      )
     )
   );

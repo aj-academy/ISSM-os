@@ -116,7 +116,10 @@ try {
       indexPresent: idx.rowCount > 0,
       duplicateInboxInitPlan:
         usingExpr.includes("current_app_user_institution_id") &&
-        /\(SELECT\s+.*is_admissions_lead_source_manager/i.test(usingExpr),
+        /\(SELECT\s+.*is_admissions_lead_ops_manager/i.test(usingExpr) &&
+        /\(SELECT\s+.*is_admissions_lead_source_manager/i.test(usingExpr) &&
+        !/recorded_by/i.test(usingExpr) &&
+        !/is_admissions_leads_reader/i.test(usingExpr),
     }),
   );
 } catch (error) {

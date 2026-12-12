@@ -42,12 +42,36 @@ describe("count_admission_lead_queues_scoped migration contracts", () => {
     expect(sql).toContain("l.deleted_at IS NULL");
   });
 
-  it("InitPlan-wraps Duplicate Inbox SELECT helpers", () => {
+  it("InitPlan-wraps Duplicate Inbox SELECT with ops/source-manager authz only", () => {
     expect(sql).toContain("admission_lead_duplicate_submissions_select");
-    expect(sql).toContain("(SELECT public.current_app_user_institution_id())");
-    expect(sql).toContain("(SELECT public.is_admissions_lead_source_manager())");
-    expect(sql).toContain("(SELECT public.is_admissions_leads_reader())");
-    expect(sql).toContain("(SELECT auth.uid())");
+    const policyStart = sql.indexOf("CREATE POLICY admission_lead_duplicate_submissions_select");
+    expect(policyStart).toBeGreaterThanOrEqual(0);
+    const policyBody = sql.slice(policyStart, sql.indexOf(";", policyStart) + 1);
+    expect(policyBody).toContain(
+      "institution_id = (SELECT public.current_app_user_institution_id())",
+    );
+    expect(policyBody).toContain("(SELECT public.is_admissions_lead_ops_manager())");
+    expect(policyBody).toContain("(SELECT public.is_admissions_lead_source_manager())");
+    // Exact QA/Prod contract: no recorded_by column and no counsellor/leads-reader expansion.
+    expect(policyBody).not.toContain("recorded_by");
+    expect(policyBody).not.toContain("is_admissions_leads_reader");
+    expect(policyBody).not.toContain("auth.uid()");
+  });
+
+  it("queue RPC stays service_role-only after app authz (no authenticated execute)", () => {
+    expect(sql).toMatch(
+      /REVOKE ALL ON FUNCTION public\.count_admission_lead_queues_scoped[\s\S]*FROM PUBLIC, anon, authenticated;/,
+    );
+    const grantStart = sql.indexOf(
+      "GRANT EXECUTE ON FUNCTION public.count_admission_lead_queues_scoped",
+    );
+    const grantBlock = sql.slice(grantStart, sql.indexOf(";", grantStart) + 1);
+    expect(grantBlock).toContain("TO service_role;");
+    expect(grantBlock).not.toContain("authenticated");
+    // Caller must supply actor + assignee clamp + REAL/TEST scope filters.
+    expect(sql).toContain("p_actor_user_id IS NULL");
+    expect(sql).toContain("p_assigned_to_user_id IS NULL");
+    expect(sql).toContain("p_include_unscoped");
   });
 
   it("adds assignee follow-up covering index", () => {
@@ -74,6 +98,22 @@ describe("admissions app wiring for scoped queue RPC + embed-free Lead Detail", 
     expect(getLeadBody).toContain("LEAD_DESK_PAGE_SELECT");
     expect(getLeadBody).not.toContain("LEAD_LIST_SELECT");
     expect(getLeadBody).toContain("loadServiceLeadReadAccess");
+  });
+
+  it("scoped queue RPC is invoked only after loadServiceLeadReadAccess authz", () => {
+    const leads = read("src/server/services/admissions/leads.ts");
+    const fn = leads.slice(leads.indexOf("async function countLeadQueuesByIndexedHeadCounts"));
+    const body = fn.slice(0, fn.indexOf("export type CountLeadQueuesOptions"));
+    const authzAt = body.indexOf("loadServiceLeadReadAccess");
+    const rpcAt = body.indexOf('rpc(\n      "count_admission_lead_queues_scoped"');
+    const rpcAtAlt = body.indexOf('rpc("count_admission_lead_queues_scoped"');
+    const rpcIndex = rpcAt >= 0 ? rpcAt : rpcAtAlt;
+    expect(authzAt).toBeGreaterThanOrEqual(0);
+    expect(rpcIndex).toBeGreaterThan(authzAt);
+    expect(body).toContain("p_assigned_to_user_id: access.assignedToUserId");
+    expect(body).toContain("p_scope_ids: access.scopeIds");
+    expect(body).toContain("p_include_unscoped: access.includeUnscoped");
+    expect(body).toContain("p_actor_user_id: userId");
   });
 
   it("Duplicate Inbox queue-counts use service-role after authz", () => {
