@@ -74,6 +74,7 @@ export function getAdmissionsNavLinks(
   canManageTeam: boolean,
   canManageSetup = canManageTeam,
   roleLabel?: string,
+  options?: { canBulkImportLeads?: boolean },
 ): NavLink[] {
   const profile = roleLabel
     ? resolveAdmissionsNavProfile(roleLabel)
@@ -99,6 +100,8 @@ export function getAdmissionsNavLinks(
     profile === "admin" || profile === "manager" || profile === "coordinator";
   // Integrations / Automation pages serve lead-ops managers (Admin + Manager).
   const showIntegrations = profile === "admin" || profile === "manager";
+  // Scoped counsellor bulk-import grant: Imports nav only (no Automation/Vendors).
+  const showImports = showIntegrations || Boolean(options?.canBulkImportLeads);
   // Vendor master + portal login: Admissions Head / Admin only (not Manager).
   const showVendorsAdmin = profile === "admin" || canManageTeam;
   const showAutomation = profile === "admin" || profile === "manager";
@@ -422,9 +425,10 @@ export function getAdmissionsNavLinks(
       label: "Imports",
       key: "imports",
       icon: "Upload",
-      group: "Operations",
+      // Capability-only counsellors keep Imports under CRM (Operations stays empty for them).
+      group: showIntegrations ? "Operations" : "CRM",
     },
-    showIntegrations,
+    showImports,
   );
   push(
     links,

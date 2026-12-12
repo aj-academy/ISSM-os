@@ -824,14 +824,19 @@ export function AdmissionsLeadImportsWorkspace({
         </AdmissionsSectionCard>
       ) : (
         <AdmissionsEmptyState
-          title="Import requires lead-ops access"
-          description="Only Admissions Admin or Manager can upload bulk lead files."
+          title="Import requires bulk-import access"
+          description="Ask an Admissions Admin to grant bulk lead import, or sign in as Admin / Manager."
         />
       )}
 
       <AdmissionsSectionCard
+        id="import-history"
         title="Import history"
-        description="Recent bulk intake batches"
+        description={
+          canManageLeadOps
+            ? "Recent bulk intake batches"
+            : "Your recent uploads (last 50). Open a batch to continue or review results."
+        }
         actions={eligibleIds.length > 0 ? (
           <Button
             type="button" size="sm" variant="destructive"

@@ -38,7 +38,9 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
   const institutionLabel = context?.institutionName;
   const institutionShortName = context?.institutionShortName;
 
-  const sidebarLinks = resolveSidebarLinks(roleLabel, "ADMISSIONS");
+  const sidebarLinks = resolveSidebarLinks(roleLabel, "ADMISSIONS", {
+    canBulkImportLeads: ctx.canBulkImportLeads,
+  });
   const modules = await listAuthorizedModules(ctx.session.user.id).catch(
     () => [] as Awaited<ReturnType<typeof listAuthorizedModules>>,
   );
