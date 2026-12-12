@@ -114,6 +114,9 @@ describe("admissions app wiring for scoped queue RPC + embed-free Lead Detail", 
     expect(body).toContain("p_scope_ids: access.scopeIds");
     expect(body).toContain("p_include_unscoped: access.includeUnscoped");
     expect(body).toContain("p_actor_user_id: userId");
+    expect(body).toContain("p_counsellor_scoped: counsellorScopedInput");
+    expect(body).toContain("p_exclude_unassigned: excludeUnassigned");
+    expect(body).toContain("buildLeadQueueCountCacheKeyParts");
   });
 
   it("Duplicate Inbox queue-counts use service-role after authz", () => {

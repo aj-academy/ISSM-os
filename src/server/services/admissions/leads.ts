@@ -66,6 +66,7 @@ import {
   applyLeadReadAccess,
   loadServiceLeadReadAccess,
 } from "@/server/services/admissions/lead-read-access";
+import { buildLeadQueueCountCacheKeyParts } from "@/lib/admissions/lead-queue-count-parity";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
   ACTIVE_WORKLOAD_STATUSES,
@@ -1562,26 +1563,32 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
 
   const access = await loadServiceLeadReadAccess(input.institutionId, userId);
   if (access.empty) return empty;
-  const counsellorScoped = input.counsellorScoped || access.assignedToUserId !== null;
+  // Validated server context only — never trust client-supplied authz flags.
+  const counsellorScopedInput = Boolean(input.counsellorScoped);
+  const counsellorScoped = counsellorScopedInput || access.assignedToUserId !== null;
+  const canViewUnassigned = Boolean(input.ctx.canViewUnassignedLeads);
+  const excludeUnassigned = !canViewUnassigned;
   const hasDeskFilters = Boolean(input.filters);
   const queueCacheKey =
     (input.leadIds !== null && input.leadIds.length > 0) || hasDeskFilters
       ? null
-      : [
-          input.institutionId,
-          userId,
+      : buildLeadQueueCountCacheKeyParts({
+          institutionId: input.institutionId,
+          actorUserId: userId,
           profile,
-          access.assignedToUserId ?? "",
-          input.counsellorScoped ? "c1" : "c0",
-          access.includeUnscoped ? "1" : "0",
-          [...access.scopeIds].sort().join(","),
-        ].join("|");
+          assignedToUserId: access.assignedToUserId,
+          counsellorScoped: counsellorScopedInput,
+          excludeUnassigned,
+          includeUnscoped: access.includeUnscoped,
+          scopeIds: access.scopeIds,
+          todayStart: input.todayStart,
+          todayEnd: input.todayEnd,
+        }).join("|");
   if (queueCacheKey) {
     const cached = readQueueCountCache(queueCacheKey);
     if (cached) return cached;
   }
 
-  const canViewUnassigned = Boolean(input.ctx.canViewUnassignedLeads);
   const filterPlan = input.filters
     ? await buildLeadDeskQueueBadgeFilterPlan({
         institutionId: input.institutionId,
@@ -1610,7 +1617,9 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
         p_today_start: input.todayStart,
         p_today_end: input.todayEnd,
         p_lead_ids: input.leadIds,
-        p_counsellor_scoped: counsellorScoped || !canViewUnassigned,
+        // Pass discrete flags — do not OR excludeUnassigned into counsellorScoped.
+        p_counsellor_scoped: counsellorScopedInput,
+        p_exclude_unassigned: excludeUnassigned,
         p_profile: profile,
       },
     );
@@ -1660,7 +1669,7 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   };
 
   const zeroResult = { count: 0, error: null as { code?: string; message?: string } | null };
-  const hideUnassigned = input.counsellorScoped || !canViewUnassigned;
+  const hideUnassigned = counsellorScopedInput || excludeUnassigned;
   type HeadResult = {
     count?: number | null;
     error?: { code?: string; message?: string } | null;

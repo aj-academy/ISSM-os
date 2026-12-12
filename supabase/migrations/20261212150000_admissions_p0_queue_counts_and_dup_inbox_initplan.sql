@@ -31,6 +31,11 @@ COMMENT ON INDEX public.admission_leads_active_assignee_followup_idx IS
 -- ---------------------------------------------------------------------------
 -- 2. Single-pass scoped queue counts (service_role only)
 -- ---------------------------------------------------------------------------
+-- Drop prior arity if this migration is re-applied during review (arg list changed).
+DROP FUNCTION IF EXISTS public.count_admission_lead_queues_scoped(
+  uuid, uuid, uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], boolean, text
+);
+
 CREATE OR REPLACE FUNCTION public.count_admission_lead_queues_scoped(
   p_institution_id uuid,
   p_actor_user_id uuid,
@@ -41,6 +46,7 @@ CREATE OR REPLACE FUNCTION public.count_admission_lead_queues_scoped(
   p_today_end timestamptz,
   p_lead_ids uuid[] DEFAULT NULL,
   p_counsellor_scoped boolean DEFAULT false,
+  p_exclude_unassigned boolean DEFAULT false,
   p_profile text DEFAULT 'full'
 )
 RETURNS jsonb
@@ -51,33 +57,39 @@ SET search_path = public
 AS $$
 DECLARE
   v_profile text := lower(coalesce(p_profile, 'full'));
+  v_counsellor_scoped boolean := coalesce(p_counsellor_scoped, false);
+  v_exclude_unassigned boolean := coalesce(p_exclude_unassigned, false);
+  -- Matches TS: counsellorScoped || assignedToUserId !== null
+  v_suppress_assigned boolean := v_counsellor_scoped OR (p_assigned_to_user_id IS NOT NULL);
+  -- Matches TS hideUnassigned: input.counsellorScoped || !canViewUnassigned
+  v_suppress_unassigned boolean := v_counsellor_scoped OR v_exclude_unassigned;
   v_result jsonb;
 BEGIN
   IF p_institution_id IS NULL OR p_actor_user_id IS NULL THEN
     RAISE EXCEPTION 'Forbidden: institution and actor required' USING ERRCODE = '42501';
   END IF;
 
-  -- Scope filter mirrors applyLeadReadAccess:
-  --   TEST actors: scope_id IN p_scope_ids
-  --   REAL/UNKNOWN: scope_id IS NULL OR scope_id IN p_scope_ids
-  -- p_assigned_to_user_id clamps counsellors to their portfolio; managers pass NULL.
-  -- MY always uses p_actor_user_id (manager "my leads" vs institution ALL).
+  -- Base-row assignee restrictions mirror indexed-head base() + applyLeadReadAccess:
+  --   1) counsellorScoped && assignedToUserId IS NULL → clamp to actor
+  --   2) else if excludeUnassigned → exclude NULL assignees (not merely zero UNASSIGNED)
+  --   3) assignedToUserId IS NOT NULL → clamp to that assignee
+  -- Scope filter mirrors applyLeadReadAccess REAL/TEST rules.
+  -- MY always counts rows assigned to p_actor_user_id (never inferred from ALL).
   SELECT jsonb_build_object(
     'ALL', count(*)::int,
     'MY', CASE
       WHEN v_profile = 'dashboard' THEN 0
-      WHEN p_assigned_to_user_id IS NOT NULL THEN count(*)::int
       ELSE count(*) FILTER (WHERE l.assigned_to_user_id = p_actor_user_id)::int
     END,
     'UNASSIGNED', CASE
-      WHEN coalesce(p_counsellor_scoped, false) OR p_assigned_to_user_id IS NOT NULL THEN 0
+      WHEN v_suppress_unassigned THEN 0
       ELSE count(*) FILTER (
         WHERE l.assigned_to_user_id IS NULL
           AND l.status IN ('NEW', 'CONTACTED', 'FOLLOW_UP', 'QUALIFIED')
       )::int
     END,
     'ASSIGNED', CASE
-      WHEN v_profile = 'dashboard' OR coalesce(p_counsellor_scoped, false) OR p_assigned_to_user_id IS NOT NULL THEN 0
+      WHEN v_profile = 'dashboard' OR v_suppress_assigned THEN 0
       ELSE count(*) FILTER (WHERE l.assigned_to_user_id IS NOT NULL)::int
     END,
     'QUALIFIED', CASE
@@ -106,6 +118,15 @@ BEGIN
     AND l.deleted_at IS NULL
     AND (p_lead_ids IS NULL OR l.id = ANY (p_lead_ids))
     AND (
+      CASE
+        WHEN v_counsellor_scoped AND p_assigned_to_user_id IS NULL THEN
+          l.assigned_to_user_id = p_actor_user_id
+        WHEN v_exclude_unassigned THEN
+          l.assigned_to_user_id IS NOT NULL
+        ELSE TRUE
+      END
+    )
+    AND (
       p_assigned_to_user_id IS NULL
       OR l.assigned_to_user_id = p_assigned_to_user_id
     )
@@ -125,16 +146,16 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.count_admission_lead_queues_scoped(
-  uuid, uuid, uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], boolean, text
+  uuid, uuid, uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], boolean, boolean, text
 ) IS
-  'Single-pass Lead Desk / dashboard KPI counts. SECURITY DEFINER for service_role after app authz (actor, institution, assignee, REAL/TEST scope). Never grant to authenticated/anon.';
+  'Single-pass Lead Desk / dashboard KPI counts. SECURITY DEFINER for service_role after app authz. Parity with indexed-head base clamps (counsellor actor clamp, exclude-unassigned, assignee, REAL/TEST scope). Never grant to authenticated/anon.';
 
 REVOKE ALL ON FUNCTION public.count_admission_lead_queues_scoped(
-  uuid, uuid, uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], boolean, text
+  uuid, uuid, uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], boolean, boolean, text
 ) FROM PUBLIC, anon, authenticated;
 
 GRANT EXECUTE ON FUNCTION public.count_admission_lead_queues_scoped(
-  uuid, uuid, uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], boolean, text
+  uuid, uuid, uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], boolean, boolean, text
 ) TO service_role;
 
 -- ---------------------------------------------------------------------------
