@@ -89,6 +89,7 @@ async function LeadImportsStream() {
       configured={configured}
       loadError={loadError}
       roleLabel={roleLabel}
+      currentUserName={ctx.session.user.full_name ?? ctx.session.user.email ?? null}
     />
   );
 }

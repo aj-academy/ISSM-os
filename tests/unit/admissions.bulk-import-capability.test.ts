@@ -30,6 +30,9 @@ describe("scoped bulk lead import capability", () => {
   it("wires authz, UI, service, and migration", () => {
     const authz = read("src/server/authz/admissions.ts");
     const subnav = read("src/components/admissions/lead-desk-subnav.tsx");
+    const wizard = read("src/components/admissions/lead-imports-workspace.tsx");
+    const batchDetail = read("src/components/admissions/lead-import-batch-detail.tsx");
+    const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
     const service = read("src/server/services/admissions/lead-import.ts");
     const migration = read(
       "supabase/migrations/20261211170000_admissions_bulk_lead_import_capability.sql",
@@ -39,6 +42,12 @@ describe("scoped bulk lead import capability", () => {
     expect(authz).toContain("requireAdmissionsBulkLeadImporter");
     expect(authz).toContain("bulk_lead_import");
     expect(subnav).toContain("canBulkImportLeads");
+    expect(wizard).toContain("scopedSelfAssignImporter");
+    expect(wizard).toContain("Assigned to");
+    expect(batchDetail).toContain("canBulkImportLeads");
+    expect(batchDetail).toContain("canRunImportActions");
+    expect(chunks).toContain("recordDuplicateSubmission");
+    expect(chunks).toContain("actorUserId: batch.uploaded_by");
     expect(service).toContain("requireAdmissionsBulkLeadImporter");
     expect(service).toContain("forcedSelfAssign");
     expect(migration).toContain("is_admissions_bulk_lead_importer");

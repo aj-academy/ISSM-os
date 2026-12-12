@@ -137,15 +137,19 @@ export function AdmissionsLeadImportBatchDetail({
   detail,
   staffNamesById,
   canManageLeadOps,
+  canBulkImportLeads = false,
   canDeleteHistory,
   roleLabel,
 }: {
   detail: AdmissionLeadImportPage;
   staffNamesById: Record<string, string>;
   canManageLeadOps: boolean;
+  /** Lead Ops or scoped bulk_lead_import capability — required to confirm / continue. */
+  canBulkImportLeads?: boolean;
   canDeleteHistory: boolean;
   roleLabel: string;
 }) {
+  const canRunImportActions = canBulkImportLeads || canManageLeadOps;
   const { batch, rows, counts, page, pageSize, totalPages } = detail;
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
@@ -192,7 +196,7 @@ export function AdmissionsLeadImportBatchDetail({
   }, [continuePending]);
 
   useEffect(() => {
-    if (!canManageLeadOps || batch.status !== "IMPORTING") return;
+    if (!canRunImportActions || batch.status !== "IMPORTING") return;
     let cancelled = false;
     let timerId: number | null = null;
     let consecutiveFailures = 0;
@@ -255,7 +259,7 @@ export function AdmissionsLeadImportBatchDetail({
       if (timerId !== null) window.clearTimeout(timerId);
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [batch.id, batch.status, canManageLeadOps, router]);
+  }, [batch.id, batch.status, canRunImportActions, router]);
 
   const [resumeResult, resumeAction, resumePending] = useActionState(
     async (_prev: AdmissionsCommunicationsActionResult | null, formData: FormData) => {
@@ -413,6 +417,22 @@ export function AdmissionsLeadImportBatchDetail({
         </AdmissionsSectionCard>
       ) : null}
 
+      {batch.status === "PREVIEWED" && duplicates > 0 ? (
+        <AdmissionsSectionCard
+          title="Duplicates found"
+          description={`${duplicates} row(s) match existing CRM leads. Confirming records them in Duplicate Inbox and notifies Admin plus the current lead owner. Existing leads are not overwritten.`}
+          actions={
+            <Button asChild size="sm" variant="outline">
+              <Link href="/admissions/duplicates">Open Duplicate Inbox</Link>
+            </Button>
+          }
+        >
+          <p className="m-0 text-sm text-[var(--issm-muted)]">
+            Use <strong className="text-[var(--issm-ink)]">Import</strong> below to push ready rows into Lead Desk and record these duplicates.
+          </p>
+        </AdmissionsSectionCard>
+      ) : null}
+
       {batch.status === "PREVIEWED" ? (
         <AdmissionsSectionCard
           title={onlyExisting ? "Preview complete" : canConfirm ? "Ready to import" : "Resolve issues to continue"}
@@ -491,7 +511,7 @@ export function AdmissionsLeadImportBatchDetail({
                 <a href={`${batchUrl}/export?kind=duplicates`}>Download Duplicate Rows ({duplicates})</a>
               </Button>
             ) : null}
-            {canManageLeadOps && batch.status === "PREVIEWED" && needsReview > 0 ? (
+            {canRunImportActions && batch.status === "PREVIEWED" && needsReview > 0 ? (
               <form data-issm-confirm="save" action={discardAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" variant="outline" disabled={discardPending}>
@@ -501,7 +521,7 @@ export function AdmissionsLeadImportBatchDetail({
                 </Button>
               </form>
             ) : null}
-            {canManageLeadOps && batch.status === "PREVIEWED" ? (
+            {canRunImportActions && batch.status === "PREVIEWED" ? (
               <form data-issm-confirm="save" action={confirmAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button type="submit" disabled={confirmPending || !canConfirm}>
@@ -515,7 +535,7 @@ export function AdmissionsLeadImportBatchDetail({
                 </Button>
               </form>
             ) : null}
-            {canManageLeadOps && batch.status === "IMPORTING" ? (
+            {canRunImportActions && batch.status === "IMPORTING" ? (
               <form action={continueAction}>
                 <input type="hidden" name="batchId" value={batch.id} />
                 <Button
@@ -528,7 +548,7 @@ export function AdmissionsLeadImportBatchDetail({
                 </Button>
               </form>
             ) : null}
-            {canManageLeadOps &&
+            {canRunImportActions &&
             batch.status === "FAILED" &&
             batch.failure_message === "STALE_IMPORTING" ? (
               <form data-issm-confirm="save" action={resumeAction}>

@@ -352,28 +352,36 @@ async function processPreviewDuplicateRows(
       }
     }
 
-    const { error: inboxError } = await service.from("admission_lead_duplicate_submissions").insert({
-      institution_id: batch.institution_id,
-      status: "AUTO_MATCHED",
-      duplicate_type: "IMPORT",
-      match_reason:
-        (row.match_reason as string | null) ?? "Existing lead matched at import preview.",
-      incoming_first_name: normalized.firstName ?? null,
-      incoming_last_name: normalized.lastName ?? null,
-      incoming_mobile: normalized.mobile ?? null,
-      incoming_email: normalized.email ?? null,
-      source_code: normalized.source ?? null,
-      source_id: sourceId,
-      vendor_label: batch.source_filename,
-      import_batch_id: batch.id,
-      import_row_id: row.id,
-      existing_lead_id: existingLeadId,
-      attribution_id: attributionId,
-      received_at: new Date().toISOString(),
-    });
-    if (inboxError && inboxError.code !== "23505") {
+    // Prefer shared helper so recorded_by scopes Duplicate Inbox for the importer
+    // and batch-finalize still owns admin + owner notifications.
+    try {
+      const { recordDuplicateSubmission } = await import(
+        "@/server/services/admissions/lead-duplicate-inbox"
+      );
+      await recordDuplicateSubmission({
+        institutionId: batch.institution_id,
+        status: "AUTO_MATCHED",
+        duplicateType: "IMPORT",
+        matchReason:
+          (row.match_reason as string | null) ?? "Existing lead matched at import preview.",
+        incomingFirstName: normalized.firstName ?? null,
+        incomingLastName: normalized.lastName ?? null,
+        incomingMobile: normalized.mobile ?? null,
+        incomingEmail: normalized.email ?? null,
+        sourceCode: normalized.source ?? null,
+        sourceId,
+        vendorLabel: batch.source_filename,
+        importBatchId: batch.id,
+        importRowId: row.id as string,
+        existingLeadId,
+        attributionId,
+        actorUserId: batch.uploaded_by ?? batch.confirmed_by ?? null,
+        origin: "IMPORT",
+        suppressNotification: true,
+      });
+    } catch (error) {
       logger.error("Duplicate inbox insert failed for preview row", {
-        code: inboxError.code,
+        code: error instanceof Error ? error.message : "unknown",
         batchId: batch.id,
         rowId: row.id,
       });
