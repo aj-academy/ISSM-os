@@ -1,6 +1,11 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import {
+  accessTokenStillFresh,
+  isSessionCookieWriteFresher,
+  readAccessTokenClaimsFromCookies,
+} from "@/lib/auth/access-token-claims";
+import {
   hasSupabaseAuthCookieName,
   requestHasSupabaseAuthCookie,
   resolveAuthProbe,
@@ -62,6 +67,20 @@ export async function refreshSession(request: NextRequest) {
     return { response: forward(), user: null, cookiesToSet: [], authProbe: "missing" as AuthProbeResult };
   }
 
+  // Local JWT still fresh → skip Auth getUser/refresh. Cuts multi-tab + notification
+  // refresh storms that produced HTTP 409 concurrent refresh conflicts in Production.
+  const localClaims = readAccessTokenClaimsFromCookies(incomingCookies);
+  if (accessTokenStillFresh(localClaims) && localClaims) {
+    return {
+      response: forward(),
+      // Proxy only gates on presence; route handlers still call getUser/requireAuthenticatedUser.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- minimal routing identity
+      user: { id: localClaims.sub } as any,
+      cookiesToSet: [],
+      authProbe: "ok" as AuthProbeResult,
+    };
+  }
+
   assertPublicSupabaseDeploymentIsolationFromEnv();
 
   const env = getPublicEnv();
@@ -77,6 +96,17 @@ export async function refreshSession(request: NextRequest) {
         },
         setAll(nextCookies) {
           for (const cookie of nextCookies) {
+            const incoming = storage.get(cookie.name)?.value;
+            // Never let a slower concurrent refresh overwrite a newer rotated cookie.
+            if (
+              cookie.value &&
+              cookie.options?.maxAge !== 0 &&
+              hasSupabaseAuthCookieName(cookie.name) &&
+              incoming &&
+              !isSessionCookieWriteFresher(incoming, cookie.value)
+            ) {
+              continue;
+            }
             pending.set(cookie.name, cookie);
             if (cookie.options?.maxAge === 0) storage.delete(cookie.name);
             else storage.set(cookie.name, { name: cookie.name, value: cookie.value });

@@ -8,7 +8,10 @@ import { AppError } from "@/lib/errors/app-error";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  createServiceRoleClient,
+  isServiceRoleConfigured,
+} from "@/server/db/service-role-client";
 import {
   requireAdmissionsUser,
   type AdmissionsAccessContext,
@@ -528,7 +531,11 @@ export async function countDuplicateInboxQueues() {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertCanViewDuplicateInbox(ctx);
-  const supabase = await createAuthenticatedServerClient();
+  // Authz first, then scoped service-role heads when available — avoids nested RLS
+  // helper cost on admission_lead_duplicate_submissions SELECT under load.
+  const supabase = isServiceRoleConfigured()
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
   const startToday = new Date();
   startToday.setUTCHours(0, 0, 0, 0);
@@ -562,14 +569,16 @@ export async function countDuplicateInboxQueues() {
   };
 
   // KPI cards are directional; estimated counts avoid 6× exact COUNT under load.
-  const [all, today, vendor, importDup, integration, needsReview] = await Promise.all([
-    base(),
-    base().gte("received_at", startToday.toISOString()),
-    base().eq("duplicate_type", "VENDOR"),
-    base().eq("duplicate_type", "IMPORT"),
-    base().eq("duplicate_type", "INTEGRATION"),
-    base().eq("status", "NEEDS_REVIEW"),
-  ]);
+  // Serialize to keep pool pressure low when Lead Desk COUNT storms are concurrent.
+  const all = await base();
+  if (all.error) throw new AppError("INTERNAL_ERROR");
+  const today = await base().gte("received_at", startToday.toISOString());
+  const vendor = await base().eq("duplicate_type", "VENDOR");
+  const importDup = await base().eq("duplicate_type", "IMPORT");
+  const integration = await base().eq("duplicate_type", "INTEGRATION");
+  const needsReview = await base().eq("status", "NEEDS_REVIEW");
+  const failed = [today, vendor, importDup, integration, needsReview].find((row) => row.error);
+  if (failed?.error) throw new AppError("INTERNAL_ERROR");
 
   return {
     TOTAL: all.count ?? 0,

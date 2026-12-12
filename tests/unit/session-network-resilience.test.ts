@@ -48,6 +48,16 @@ describe("MOCKED: session validation taxonomy", () => {
     expect(decision).toEqual({ action: "force_reauth", reason: "revoked" });
   });
 
+  it("3b. HTTP 409 concurrent refresh never requires reauth", () => {
+    const status = classifySessionProbeError({
+      status: 409,
+      message: "Too many concurrent token refresh requests on the same session or refresh token",
+    });
+    expect(status).toBe("transient");
+    expect(requiresSessionReauth(status)).toBe(false);
+    expect(decideSessionGuardAction({ status }).action).toBe("reconnect");
+  });
+
   it("4. verified session expiration requires reauth", () => {
     expect(requiresSessionReauth("expired")).toBe(true);
     expect(snapshotKindForStatus("expired")).toBe("expired");
