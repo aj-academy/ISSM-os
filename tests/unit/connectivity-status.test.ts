@@ -58,7 +58,10 @@ describe("connectivity status", () => {
     expect(matcher?.[1]).toBeTruthy();
     const pattern = new RegExp(`^${matcher![1]}$`);
     expect(pattern.test("/api/health")).toBe(false);
+    expect(pattern.test("/api/notifications")).toBe(false);
     expect(pattern.test("/login")).toBe(true);
     expect(pattern.test("/admissions/leads")).toBe(true);
+    expect(proxy).toContain('pathname === "/sw.js"');
+    expect(proxy).toContain("isAuthExemptPath");
   });
 });
