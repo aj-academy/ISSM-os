@@ -348,12 +348,16 @@ function applyContributionLabels(
   };
 }
 
+type LeadLabelHydrateClient = {
+  from: Awaited<ReturnType<typeof createAuthenticatedServerClient>>["from"];
+};
+
 /**
  * For page rows missing created_by, resolve import-batch uploader names in one batched query.
  * Never invents names; never N+1 per lead.
  */
 async function enrichLeadContributionAttribution(
-  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  supabase: LeadLabelHydrateClient,
   institutionId: string,
   rows: AdmissionLeadListItem[],
 ): Promise<AdmissionLeadListItem[]> {
@@ -428,7 +432,10 @@ async function enrichLeadContributionAttribution(
   });
 }
 
-/** Detail / single-lead select — embeds are fine for one row. */
+/**
+ * Legacy embed select — retained only for attribution lookups that still hydrate via embeds
+ * when service-role flat reads are unavailable. Prefer LEAD_DESK_PAGE_SELECT + hydrate.
+ */
 const LEAD_LIST_SELECT = `
   id, institution_id, lead_number, first_name, middle_name, last_name, email, mobile,
   alternate_mobile, programme_id, admission_program_offering_id, source, primary_source_id, status,
@@ -442,9 +449,9 @@ const LEAD_LIST_SELECT = `
 `;
 
 /**
- * Desk page window only — no PostgREST embeds.
- * Nested resource embeds under RLS were multi-second at 100–200 rows; labels hydrate
- * in three small `.in(id, …)` lookups after the page fetch.
+ * Desk page + Lead Detail — no PostgREST embeds.
+ * Nested resource embeds under RLS were multi-second (and timed out under COUNT storms);
+ * labels hydrate in small `.in(id, …)` lookups after the PK fetch.
  */
 const LEAD_DESK_PAGE_SELECT = `
   id, institution_id, lead_number, first_name, middle_name, last_name, email, mobile,
@@ -455,7 +462,7 @@ const LEAD_DESK_PAGE_SELECT = `
 `;
 
 async function hydrateLeadDeskPageRows(
-  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  supabase: LeadLabelHydrateClient,
   institutionId: string,
   rawRows: Record<string, unknown>[],
 ): Promise<AdmissionLeadListItem[]> {
@@ -1586,6 +1593,53 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
       })
     : null;
 
+  const startedAt = Date.now();
+
+  // Single-pass SECURITY DEFINER aggregation (service_role only) — avoids 4–8 exact
+  // COUNT heads that timed out at ~12–14s for 20k-lead counsellor portfolios.
+  // Desk list filters still use indexed heads below (filter predicates are dynamic).
+  if (!hasDeskFilters && typeof access.supabase.rpc === "function") {
+    const { data: rpcCounts, error: rpcError } = await access.supabase.rpc(
+      "count_admission_lead_queues_scoped",
+      {
+        p_institution_id: input.institutionId,
+        p_actor_user_id: userId,
+        p_assigned_to_user_id: access.assignedToUserId,
+        p_scope_ids: access.scopeIds,
+        p_include_unscoped: access.includeUnscoped,
+        p_today_start: input.todayStart,
+        p_today_end: input.todayEnd,
+        p_lead_ids: input.leadIds,
+        p_counsellor_scoped: counsellorScoped || !canViewUnassigned,
+        p_profile: profile,
+      },
+    );
+    if (!rpcError && rpcCounts && typeof rpcCounts === "object") {
+      const row = rpcCounts as Record<string, unknown>;
+      const counts = {
+        ALL: Number(row.ALL ?? 0),
+        MY: Number(row.MY ?? 0),
+        UNASSIGNED: Number(row.UNASSIGNED ?? 0),
+        ASSIGNED: Number(row.ASSIGNED ?? 0),
+        NEEDS_FOLLOW_UP: Number(row.NEEDS_FOLLOW_UP ?? 0),
+        OVERDUE: Number(row.OVERDUE ?? 0),
+        QUALIFIED: Number(row.QUALIFIED ?? 0),
+        CONVERTED: Number(row.CONVERTED ?? 0),
+      };
+      const ms = Date.now() - startedAt;
+      if (ms >= 1_000) {
+        logger.warn("Admissions lead queue scoped RPC slow", { ms, profile });
+      }
+      return queueCacheKey ? writeQueueCountCache(queueCacheKey, counts) : counts;
+    }
+    if (rpcError && rpcError.code !== "PGRST202" && rpcError.code !== "42883") {
+      // Missing function → fall through to indexed heads. Other errors: log and fall through.
+      logger.warn("Admissions lead queue scoped RPC unavailable", {
+        code: rpcError.code ?? "UNKNOWN",
+      });
+    }
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const base = (): any => {
     let q = access.supabase
@@ -1605,53 +1659,69 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     return applyLeadDeskQueueBadgeFilterPlan(q, filterPlan);
   };
 
-  const startedAt = Date.now();
-  const zero = Promise.resolve({ count: 0, error: null });
+  const zeroResult = { count: 0, error: null as { code?: string; message?: string } | null };
   const hideUnassigned = input.counsellorScoped || !canViewUnassigned;
-  const results = (await Promise.all(
-    profile === "dashboard"
-      ? [
-          base(),
-          zero,
-          hideUnassigned
-            ? zero
-            : base().is("assigned_to_user_id", null).in("status", openStatuses),
-          zero,
-          zero,
-          base()
-            .in("status", openStatuses)
-            .not("next_follow_up_at", "is", null)
-            .gte("next_follow_up_at", input.todayStart)
-            .lte("next_follow_up_at", input.todayEnd),
-          base()
-            .in("status", openStatuses)
-            .not("next_follow_up_at", "is", null)
-            .lt("next_follow_up_at", input.todayStart),
-          zero,
-        ]
-      : [
-          base(),
-          base().eq("assigned_to_user_id", userId),
-          hideUnassigned
-            ? zero
-            : base().is("assigned_to_user_id", null).in("status", openStatuses),
-          counsellorScoped ? zero : base().not("assigned_to_user_id", "is", null),
-          base().eq("status", "QUALIFIED"),
-          base()
-            .in("status", openStatuses)
-            .not("next_follow_up_at", "is", null)
-            .gte("next_follow_up_at", input.todayStart)
-            .lte("next_follow_up_at", input.todayEnd),
-          base()
-            .in("status", openStatuses)
-            .not("next_follow_up_at", "is", null)
-            .lt("next_follow_up_at", input.todayStart),
-          base().eq("status", "CONVERTED"),
-        ],
-  )) as Array<{
+  type HeadResult = {
     count?: number | null;
     error?: { code?: string; message?: string } | null;
-  }>;
+  };
+
+  // Serialize head counts (not Promise.all) so a hot 20k-portfolio desk does not
+  // open 4–8 concurrent exact COUNT statements against the same assignee slice.
+  const results: HeadResult[] = [];
+  if (profile === "dashboard") {
+    results.push((await base()) as HeadResult);
+    results.push(zeroResult);
+    results.push(
+      hideUnassigned
+        ? zeroResult
+        : ((await base().is("assigned_to_user_id", null).in("status", openStatuses)) as HeadResult),
+    );
+    results.push(zeroResult);
+    results.push(zeroResult);
+    results.push(
+      (await base()
+        .in("status", openStatuses)
+        .not("next_follow_up_at", "is", null)
+        .gte("next_follow_up_at", input.todayStart)
+        .lte("next_follow_up_at", input.todayEnd)) as HeadResult,
+    );
+    results.push(
+      (await base()
+        .in("status", openStatuses)
+        .not("next_follow_up_at", "is", null)
+        .lt("next_follow_up_at", input.todayStart)) as HeadResult,
+    );
+    results.push(zeroResult);
+  } else {
+    results.push((await base()) as HeadResult);
+    results.push((await base().eq("assigned_to_user_id", userId)) as HeadResult);
+    results.push(
+      hideUnassigned
+        ? zeroResult
+        : ((await base().is("assigned_to_user_id", null).in("status", openStatuses)) as HeadResult),
+    );
+    results.push(
+      counsellorScoped
+        ? zeroResult
+        : ((await base().not("assigned_to_user_id", "is", null)) as HeadResult),
+    );
+    results.push((await base().eq("status", "QUALIFIED")) as HeadResult);
+    results.push(
+      (await base()
+        .in("status", openStatuses)
+        .not("next_follow_up_at", "is", null)
+        .gte("next_follow_up_at", input.todayStart)
+        .lte("next_follow_up_at", input.todayEnd)) as HeadResult,
+    );
+    results.push(
+      (await base()
+        .in("status", openStatuses)
+        .not("next_follow_up_at", "is", null)
+        .lt("next_follow_up_at", input.todayStart)) as HeadResult,
+    );
+    results.push((await base().eq("status", "CONVERTED")) as HeadResult);
+  }
 
   const failed = results.find((result) => result.error);
   if (failed?.error) {
@@ -1721,7 +1791,7 @@ type LeadQueueCountTotals = {
   CONVERTED: number;
 };
 
-const QUEUE_COUNT_CACHE_MS = 20_000;
+const QUEUE_COUNT_CACHE_MS = 45_000;
 const queueCountCache = new Map<string, { at: number; counts: LeadQueueCountTotals }>();
 
 function readQueueCountCache(key: string): LeadQueueCountTotals | null {
@@ -1994,36 +2064,77 @@ export async function getLead(leadId: string) {
   ) {
     throw new AppError("VALIDATION_ERROR", "Select a valid lead.");
   }
-  const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
-  const readLead = (columns: string) => supabase
-    .from("admission_leads")
-    .select<string, Record<string, unknown>>(columns)
-    .eq("id", leadId)
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .maybeSingle();
-  let result = await readLead(`${LEAD_LIST_SELECT}, ${LEAD_CLOSING_SELECT}`);
-  // Support schemas that predate closing-source attribution.
-  if (result.error?.code === "42703" || result.error?.code === "PGRST204") {
-    result = await readLead(LEAD_LIST_SELECT);
+  const actorUserId = ctx.session.user.id;
+  const detailColumns = `${LEAD_DESK_PAGE_SELECT}, ${LEAD_CLOSING_SELECT}`;
+
+  type LeadReadClient =
+    | Awaited<ReturnType<typeof createAuthenticatedServerClient>>
+    | ReturnType<typeof createServiceRoleClient>;
+
+  let readClient: LeadReadClient;
+  let rawRow: Record<string, unknown> | null = null;
+
+  // Prefer scoped service-role PK read (PR #389 pattern) — avoids nested RLS embeds
+  // that timed out under Production COUNT storms for large counsellor portfolios.
+  if (isServiceRoleConfigured()) {
+    const access = await loadServiceLeadReadAccess(institutionId, actorUserId);
+    if (access.empty) throw new AppError("NOT_FOUND", "Lead was not found.");
+    readClient = access.supabase;
+    const readScoped = async (columns: string) => {
+      let q = access.supabase
+        .from("admission_leads")
+        .select<string, Record<string, unknown>>(columns)
+        .eq("id", leadId)
+        .eq("institution_id", institutionId)
+        .is("deleted_at", null);
+      q = applyLeadReadAccess(q, access);
+      return q.maybeSingle();
+    };
+    let result = await readScoped(detailColumns);
+    if (result.error?.code === "42703" || result.error?.code === "PGRST204") {
+      result = await readScoped(LEAD_DESK_PAGE_SELECT);
+    }
+    if (result.error) {
+      logger.error("Lead detail read failed", { code: result.error.code });
+      throw new AppError("INTERNAL_ERROR", "Lead details could not be loaded. Please retry.");
+    }
+    rawRow = result.data;
+  } else {
+    readClient = await createAuthenticatedServerClient();
+    const readLead = (columns: string) =>
+      readClient
+        .from("admission_leads")
+        .select<string, Record<string, unknown>>(columns)
+        .eq("id", leadId)
+        .eq("institution_id", institutionId)
+        .is("deleted_at", null)
+        .maybeSingle();
+    let result = await readLead(detailColumns);
+    if (result.error?.code === "42703" || result.error?.code === "PGRST204") {
+      result = await readLead(LEAD_DESK_PAGE_SELECT);
+    }
+    if (result.error) {
+      logger.error("Lead detail read failed", { code: result.error.code });
+      throw new AppError("INTERNAL_ERROR", "Lead details could not be loaded. Please retry.");
+    }
+    rawRow = result.data;
   }
-  const { data, error } = result;
-  if (error) {
-    logger.error("Lead detail read failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR", "Lead details could not be loaded. Please retry.");
-  }
-  if (!data) throw new AppError("NOT_FOUND", "Lead was not found.");
-  const leadRow = data;
+
+  if (!rawRow) throw new AppError("NOT_FOUND", "Lead was not found.");
   assertCanAccessAssignedLead(
     ctx,
-    (leadRow.assigned_to_user_id as string | null) ?? null,
+    (rawRow.assigned_to_user_id as string | null) ?? null,
   );
-  const mapped = mapLeadRow(leadRow);
+
+  const [hydrated] = await hydrateLeadDeskPageRows(readClient, institutionId, [rawRow]);
+  const mapped = hydrated ?? mapLeadRow(rawRow);
   const [[enriched], linkedApp] = await Promise.all([
-    enrichLeadContributionAttribution(supabase, institutionId, [mapped]),
+    enrichLeadContributionAttribution(readClient, institutionId, [mapped]),
     mapped.converted_application_id
-      ? supabase.from("admission_applications").select("status")
+      ? readClient
+          .from("admission_applications")
+          .select("status")
           .eq("id", mapped.converted_application_id)
           .eq("institution_id", institutionId)
           .maybeSingle()
@@ -2031,10 +2142,10 @@ export async function getLead(leadId: string) {
   ]);
   return {
     ...enriched,
-    closing_source_id: (leadRow.closing_source_id as string | null) ?? null,
-    closing_source_set_by: (leadRow.closing_source_set_by as string | null) ?? null,
-    closing_source_set_at: (leadRow.closing_source_set_at as string | null) ?? null,
-    closing_source_note: (leadRow.closing_source_note as string | null) ?? null,
+    closing_source_id: (rawRow.closing_source_id as string | null) ?? null,
+    closing_source_set_by: (rawRow.closing_source_set_by as string | null) ?? null,
+    closing_source_set_at: (rawRow.closing_source_set_at as string | null) ?? null,
+    closing_source_note: (rawRow.closing_source_note as string | null) ?? null,
     ...(mapped.converted_application_id && {
       linked_application_status:
         (linkedApp?.data?.status as AdmissionLeadListItem["linked_application_status"]) ?? null,

@@ -11,8 +11,7 @@ import {
   parseStoredActiveAuthUser,
   type ActiveAuthIdentityMessage,
 } from "@/lib/auth/active-identity-sync";
-import { isPublicSupabaseConfigured } from "@/lib/env/public";
-import { createBrowserSupabaseClient } from "@/lib/supabase/browser-client";
+import { refreshBrowserSessionOnce } from "@/lib/supabase/browser-client";
 import { getCurrentAuthUserIdAction } from "@/server/auth/actions";
 
 const FOCUS_PROBE_MIN_INTERVAL_MS = 60_000;
@@ -21,27 +20,10 @@ type StaleReason = "switched" | "signed_out";
 
 /**
  * One silent browser refresh before treating focus-probe UNAUTHENTICATED as logout.
- * Avoids false "signed out" redirects when the access token expired but refresh is valid.
+ * Shared in-flight promise avoids stacking refreshes with other tabs/callers.
  */
 async function trySilentSessionRefreshOnce(): Promise<"authenticated" | "unauthenticated" | "transient"> {
-  if (!isPublicSupabaseConfigured()) return "transient";
-  try {
-    const supabase = createBrowserSupabaseClient();
-    const { data, error } = await supabase.auth.refreshSession();
-    if (error) {
-      const code = String((error as { code?: string }).code ?? "").toLowerCase();
-      // Only a missing/revoked refresh token is a real sign-out. Timeouts and
-      // generic Auth wording must not bounce the user to login.
-      if (code === "refresh_token_not_found" || code === "session_not_found") {
-        return "unauthenticated";
-      }
-      return "transient";
-    }
-    if (data.session?.user?.id) return "authenticated";
-    return "transient";
-  } catch {
-    return "transient";
-  }
+  return refreshBrowserSessionOnce();
 }
 
 /**
