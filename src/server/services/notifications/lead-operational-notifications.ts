@@ -156,14 +156,6 @@ async function resolveAdmissionsStaffRecipientIds(
 
   // Include Admissions MODULE_ADMIN and Global Super Admin for external lead / ownership alerts.
   async function loadAdmissionsModuleAdmins(): Promise<Array<{ user_id: unknown }>> {
-    const direct = await service
-      .from("user_module_roles")
-      .select("user_id")
-      .eq("institution_id", institutionId)
-      .eq("module_code", "ADMISSIONS")
-      .eq("role_code", "MODULE_ADMIN")
-      .eq("status", "ACTIVE");
-    if (!direct.error) return (direct.data ?? []) as Array<{ user_id: unknown }>;
     const joined = await service
       .from("user_module_roles")
       .select("user_id, modules!inner(code), roles!inner(code)")
@@ -314,21 +306,26 @@ export async function resolveEligibleLeadOwnerRecipientId(
 
   // Also support Admissions Module Admin / Super Admin when explicitly assigned ownership.
   try {
-    const { data: modAdmin } = await service
+    const { data: modAdminRows } = await service
       .from("user_module_roles")
-      .select("user_id, module_code, role_code, status")
+      .select("user_id, modules!inner(code), roles!inner(code)")
       .eq("institution_id", institutionId)
       .eq("user_id", ownerUserId)
-      .eq("status", "ACTIVE")
-      .maybeSingle();
-    if (
-      modAdmin?.user_id &&
-      String((modAdmin as { module_code?: string }).module_code ?? "").toUpperCase() ===
-        "ADMISSIONS" &&
-      String((modAdmin as { role_code?: string }).role_code ?? "").toUpperCase() ===
-        "MODULE_ADMIN"
-    ) {
-      return String(modAdmin.user_id);
+      .eq("status", "ACTIVE");
+    for (const row of (modAdminRows ?? []) as Array<{
+      user_id?: unknown;
+      modules?: { code?: string } | Array<{ code?: string }> | null;
+      roles?: { code?: string } | Array<{ code?: string }> | null;
+    }>) {
+      const mod = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+      const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+      if (
+        row.user_id &&
+        String(mod?.code ?? "").toUpperCase() === "ADMISSIONS" &&
+        String(role?.code ?? "").toUpperCase() === "MODULE_ADMIN"
+      ) {
+        return String(row.user_id);
+      }
     }
   } catch {
     // Ignore optional schema/mock difference cleanly.

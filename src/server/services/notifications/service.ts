@@ -289,17 +289,6 @@ async function resolveActiveInstitutionRecipients(
   }
 
   async function loadAdmissionsModuleAdmins(): Promise<Array<{ user_id: unknown }>> {
-    const direct = await service
-      .from("user_module_roles")
-      .select("user_id")
-      .eq("institution_id", institutionId)
-      .eq("module_code", "ADMISSIONS")
-      .eq("role_code", "MODULE_ADMIN")
-      .eq("status", "ACTIVE")
-      .in("user_id", activeUserIds);
-    if (!direct.error) {
-      return (direct.data ?? []) as Array<{ user_id: unknown }>;
-    }
     const joined = await service
       .from("user_module_roles")
       .select("user_id, modules!inner(code), roles!inner(code)")

@@ -690,19 +690,27 @@ describe("Lead operational notifications (P0 unified)", () => {
           }
           if (table === "user_module_roles") {
             return {
-              select: () => ({
-                eq: () => ({
+              select: (cols: string) => {
+                expect(cols).not.toContain("module_code");
+                expect(cols).not.toContain("role_code");
+                expect(cols).toContain("modules!inner(code)");
+                expect(cols).toContain("roles!inner(code)");
+                return {
                   eq: () => ({
-                    eq: () => ({
-                      eq: () =>
-                        Promise.resolve({
-                          data: [{ user_id: MODULE_ADMIN_ID }],
-                          error: null,
-                        }),
-                    }),
+                    eq: () =>
+                      Promise.resolve({
+                        data: [
+                          {
+                            user_id: MODULE_ADMIN_ID,
+                            modules: { code: "ADMISSIONS" },
+                            roles: { code: "MODULE_ADMIN" },
+                          },
+                        ],
+                        error: null,
+                      }),
                   }),
-                }),
-              }),
+                };
+              },
             };
           }
           if (table === "user_roles") {
