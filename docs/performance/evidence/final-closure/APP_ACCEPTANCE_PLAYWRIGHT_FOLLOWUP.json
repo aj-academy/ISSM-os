@@ -1,0 +1,65 @@
+{
+  "campusSignals": 3,
+  "out": [
+    {
+      "route": "/academics/admin/academic",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/academic",
+      "housesSignals": 1,
+      "mentorsSignals": 1,
+      "notConfigured": false,
+      "empty": false,
+      "chars": 1710
+    },
+    {
+      "route": "/academics/admin/students",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/students",
+      "housesSignals": 0,
+      "mentorsSignals": 0,
+      "notConfigured": false,
+      "empty": false,
+      "chars": 5742
+    },
+    {
+      "route": "/academics/admin/documents",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/documents",
+      "housesSignals": 0,
+      "mentorsSignals": 0,
+      "notConfigured": false,
+      "empty": true,
+      "chars": 859
+    },
+    {
+      "route": "/academics/admin/reports",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/reports",
+      "housesSignals": 3,
+      "mentorsSignals": 2,
+      "notConfigured": false,
+      "empty": false,
+      "chars": 2169
+    },
+    {
+      "route": "/academics/admin/placement-data",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/placement-data",
+      "housesSignals": 0,
+      "mentorsSignals": 0,
+      "notConfigured": false,
+      "empty": false,
+      "chars": 670
+    },
+    {
+      "route": "/academics/admin/timetable",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/timetable",
+      "housesSignals": 0,
+      "mentorsSignals": 0,
+      "notConfigured": false,
+      "empty": false,
+      "chars": 2088
+    }
+  ]
+}

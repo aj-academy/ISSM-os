@@ -1,0 +1,147 @@
+{
+  "app": "http://localhost:3016",
+  "afterLogin": "http://localhost:3016/academics/admin",
+  "campusSwitchSignals": 3,
+  "findings": [
+    {
+      "route": "/academics/admin/students",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/students",
+      "ms": 5036,
+      "status": "ok",
+      "notes": [],
+      "hasMain": true,
+      "bodyChars": 5742
+    },
+    {
+      "route": "/academics/admin/faculty",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/faculty",
+      "ms": 5256,
+      "status": "ok",
+      "notes": [],
+      "hasMain": true,
+      "bodyChars": 895
+    },
+    {
+      "route": "/academics/admin/timetable",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/timetable",
+      "ms": 4000,
+      "status": "ok",
+      "notes": [],
+      "hasMain": false,
+      "bodyChars": 2088
+    },
+    {
+      "route": "/academics/admin/attendance",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/attendance",
+      "ms": 3193,
+      "status": "ok",
+      "notes": [],
+      "hasMain": false,
+      "bodyChars": 1089
+    },
+    {
+      "route": "/academics/admin/assessments",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/assessments",
+      "ms": 3106,
+      "status": "ok",
+      "notes": [],
+      "hasMain": false,
+      "bodyChars": 731
+    },
+    {
+      "route": "/academics/admin/documents",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/documents",
+      "ms": 5469,
+      "status": "ok",
+      "notes": [],
+      "hasMain": true,
+      "bodyChars": 859
+    },
+    {
+      "route": "/academics/admin/reports",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/reports",
+      "ms": 23198,
+      "status": "ok",
+      "notes": [],
+      "hasMain": false,
+      "bodyChars": 2169
+    },
+    {
+      "route": "/academics/admin/houses",
+      "http": 404,
+      "url": "http://localhost:3016/academics/admin/houses",
+      "ms": 1602,
+      "status": "ok",
+      "notes": [],
+      "hasMain": true,
+      "bodyChars": 163
+    },
+    {
+      "route": "/academics/admin/mentors",
+      "http": 404,
+      "url": "http://localhost:3016/academics/admin/mentors",
+      "ms": 1531,
+      "status": "ok",
+      "notes": [],
+      "hasMain": true,
+      "bodyChars": 163
+    },
+    {
+      "route": "/academics/admin/notifications",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/notifications",
+      "ms": 2966,
+      "status": "ok",
+      "notes": [],
+      "hasMain": false,
+      "bodyChars": 466
+    },
+    {
+      "route": "/academics/admin/delivery",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/delivery",
+      "ms": 3013,
+      "status": "ok",
+      "notes": [],
+      "hasMain": false,
+      "bodyChars": 619
+    },
+    {
+      "route": "/academics/admin/placement-data",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/placement-data",
+      "ms": 4538,
+      "status": "ok",
+      "notes": [],
+      "hasMain": false,
+      "bodyChars": 670
+    },
+    {
+      "route": "/academics/admin/students/add",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/students/add",
+      "ms": 2845,
+      "status": "ok",
+      "notes": [],
+      "hasMain": false,
+      "bodyChars": 430
+    },
+    {
+      "route": "/academics/admin/students/import",
+      "http": 200,
+      "url": "http://localhost:3016/academics/admin/students/import",
+      "ms": 2436,
+      "status": "ok",
+      "notes": [],
+      "hasMain": true,
+      "bodyChars": 1090
+    }
+  ]
+}
