@@ -194,13 +194,17 @@ function runStaticGate() {
  */
 async function runBuildGate() {
   const url = String(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim().replace(/\/+$/, "");
-  const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
+  const serviceKey = String(
+    process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || "",
+  ).trim();
   const isVercel = String(process.env.VERCEL ?? "").trim() === "1";
   const vercelEnv = String(process.env.VERCEL_ENV ?? "").trim().toLowerCase();
 
   if (!url || !serviceKey) {
     if (isVercel && vercelEnv === "production") {
-      console.error("BUILD_GATE_FAIL: Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in Production build.");
+      console.error(
+        "BUILD_GATE_FAIL: Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SECRET_KEY/SUPABASE_SERVICE_ROLE_KEY in Production build.",
+      );
       process.exit(1);
     }
     console.log(JSON.stringify({ mode: "build-gate", skipped: true, reason: "no_supabase_service_env" }));
@@ -209,7 +213,7 @@ async function runBuildGate() {
 
   const headers = {
     apikey: serviceKey,
-    Authorization: `Bearer ${serviceKey}`,
+    ...(serviceKey.startsWith("sb_secret_") ? {} : { Authorization: `Bearer ${serviceKey}` }),
     "Content-Type": "application/json",
   };
 
