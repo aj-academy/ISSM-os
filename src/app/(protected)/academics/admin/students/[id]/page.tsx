@@ -10,7 +10,6 @@ import {
   listTransferTargetCampuses,
   sessionMayInitiateAcademicCampusTransfer,
 } from "@/server/services/campuses/transfer";
-import { getStudentCurrentCampusLabel } from "@/server/services/campuses/transfer-display";
 import { loadStudentCompleteRecord } from "@/server/services/student-management/student-workspace";
 import type { TransferCampusTarget } from "@/components/academic/transfer-campus-modal";
 
@@ -33,12 +32,8 @@ export default async function StudentProfilePage({
   if (configured) {
     try {
       record = await loadStudentCompleteRecord(id);
+      // Completere record already resolves currentCampusLabel — skip a second campus round trip.
       currentCampusLabel = record.currentCampusLabel;
-      try {
-        currentCampusLabel = await getStudentCurrentCampusLabel(record.student.id);
-      } catch {
-        currentCampusLabel = record.currentCampusLabel;
-      }
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Student profile could not be loaded.";
     }

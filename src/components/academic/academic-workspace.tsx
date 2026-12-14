@@ -499,6 +499,7 @@ export function AcademicWorkspace({
   // Deferred single warm-prefetch for Semesters -> Sections transition (no stampede).
   useEffect(() => {
     if (!configured || loadError || serverSnap.tab !== "semesters") return;
+    if (loadedOptionTabsRef.current.has("sections")) return;
     const cache = pageCacheRef.current;
     const auth = { authKey: deskAuthKey, resource: "academics-setup-sections" };
     const secKey = buildSoftDeskPageKey(auth, {
@@ -784,7 +785,10 @@ export function AcademicWorkspace({
           return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
         });
       }
-      void validateSoftDeskAuthScope(useAuthKey, { force: true }).then((check) => {
+      void validateSoftDeskAuthScope(useAuthKey, {
+        force: Boolean(next.campusSwitch),
+        minIntervalMs: 30_000,
+      }).then((check) => {
         if (!check.ok && activeAuthRef.current === useAuthKey) {
           unauthorizedHandlerRef.current();
         }

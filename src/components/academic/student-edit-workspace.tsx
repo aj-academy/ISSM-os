@@ -112,6 +112,7 @@ export function StudentEditDialog({
     setLoading(false);
   }, [studentId]);
 
+  // Single mount/studentId fetch — retry uses load(); do not duplicate both paths.
   useEffect(() => {
     let active = true;
     void loadStudentEditContextAction(studentId).then((res) => {
