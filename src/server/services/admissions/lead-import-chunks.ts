@@ -123,6 +123,8 @@ async function createScopedImportLeadFallback(
     programmeId: string | null;
     admissionProgramOfferingId: string | null;
     enquirySummary: string | null;
+    collegeName: string | null;
+    collegeDegree: string | null;
     preferredAssigneeId: string | null;
     forceUnassigned: boolean;
     externalLeadId: string;
@@ -157,6 +159,8 @@ async function createScopedImportLeadFallback(
       status: "NEW",
       assigned_to_user_id: assignedToUserId,
       enquiry_summary: input.enquirySummary,
+      college_name: input.collegeName,
+      college_degree: input.collegeDegree,
       external_provider: "MANUAL_IMPORT",
       external_lead_id: input.externalLeadId,
       external_form_or_campaign: input.batch.source_filename,
@@ -551,6 +555,8 @@ async function processRow(
         programmeId: normalized.programmeId ?? null,
         admissionProgramOfferingId: normalized.admissionProgramOfferingId ?? null,
         enquirySummary: normalized.enquirySummary ?? null,
+        collegeName: normalized.collegeName ?? null,
+        collegeDegree: normalized.collegeDegree ?? null,
         preferredAssigneeId,
         forceUnassigned,
         externalLeadId: `${externalLeadId}:scoped`,
@@ -579,6 +585,10 @@ async function processRow(
     // Service-role intake bypasses operational scope assignment; stamp the
     // validated parent-batch scope explicitly (never invent a REAL default).
     if (batch.scope_id) leadPatch.scope_id = batch.scope_id;
+    const collegeName = normalized.collegeName?.trim() || null;
+    const collegeDegree = normalized.collegeDegree?.trim() || null;
+    if (collegeName) leadPatch.college_name = collegeName;
+    if (collegeDegree) leadPatch.college_degree = collegeDegree;
     if (Object.keys(leadPatch).length > 0) {
       let leadUpdate = service
         .from("admission_leads")
@@ -606,6 +616,55 @@ async function processRow(
       status: "SKIPPED",
       validation_reason: error.safeMessage.slice(0, 500),
     });
+  }
+}
+
+/**
+ * Set-based SQL chunk creates leads without college columns yet.
+ * Stamp optional college_name / college_degree from normalized_payload after ACCEPTED.
+ */
+async function stampCollegeFieldsFromAcceptedRows(
+  service: ServiceClient,
+  batch: AdmissionLeadImportBatch,
+) {
+  const rpc = await service.rpc("admissions_bulk_import_stamp_college_fields", {
+    p_batch_id: batch.id,
+    p_institution_id: batch.institution_id,
+  });
+  if (!rpc.error) return;
+
+  // Fallback when stamp RPC is not deployed yet.
+  if (!["42883", "PGRST202"].includes(rpc.error.code ?? "")) {
+    throw new AppError("INTERNAL_ERROR", "College field stamp failed during import.");
+  }
+
+  const { data: rows, error } = await service
+    .from("admission_lead_import_rows")
+    .select("created_lead_id, normalized_payload")
+    .eq("batch_id", batch.id)
+    .eq("institution_id", batch.institution_id)
+    .eq("status", "ACCEPTED")
+    .not("created_lead_id", "is", null)
+    .order("row_number", { ascending: true })
+    .limit(500);
+  if (error || !rows?.length) return;
+
+  for (const row of rows) {
+    const leadId = row.created_lead_id as string | null;
+    if (!leadId) continue;
+    const normalized = (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>;
+    const collegeName = normalized.collegeName?.trim() || null;
+    const collegeDegree = normalized.collegeDegree?.trim() || null;
+    if (!collegeName && !collegeDegree) continue;
+    const patch: Record<string, unknown> = {};
+    if (collegeName) patch.college_name = collegeName.slice(0, 160);
+    if (collegeDegree) patch.college_degree = collegeDegree.slice(0, 80);
+    await service
+      .from("admission_leads")
+      .update(patch)
+      .eq("id", leadId)
+      .eq("institution_id", batch.institution_id)
+      .is("deleted_at", null);
   }
 }
 
@@ -802,6 +861,14 @@ export async function processLeadImportChunk(input: {
       remaining = Number.isFinite(Number(chunk.remaining))
         ? Number(chunk.remaining)
         : await countRows(service, batch, "VALID");
+      if (processed > 0) {
+        await stampCollegeFieldsFromAcceptedRows(service, batch).catch((error) => {
+          logger.error("Lead import college stamp skipped", {
+            batchId: batch.id,
+            message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+          });
+        });
+      }
       // A no-op RPC (missing migration / empty payload) must not freeze the bar at 0%.
       if (processed === 0 && remaining > 0) {
         const fallback = await processValidRowsFallback(service, batch, limit);

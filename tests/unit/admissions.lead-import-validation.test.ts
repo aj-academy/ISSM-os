@@ -146,4 +146,33 @@ describe("college lead import validation", () => {
       }),
     ).toMatch(/Mobile/i);
   });
+
+  it("passes optional college name and dept/degree through as free text", () => {
+    const result = validateLeadImportRow(
+      {
+        student_name: "Ravi",
+        mobile: "9361489738",
+        college_name: "Loyola College",
+        dept: "B.Com",
+      },
+      emptyLookups(),
+      null,
+    );
+    expect(result.status).toBe("VALID");
+    expect(result.normalized.collegeName).toBe("Loyola College");
+    expect(result.normalized.collegeDegree).toBe("B.Com");
+  });
+
+  it("maps College Name and Degree/Dept headers for import", () => {
+    expect(
+      validateImportColumnMapping({
+        Name: "student_name",
+        "Mobile Number": "mobile",
+        "College Name": "college_name",
+        Dept: "college_degree",
+        Email: "email",
+        Counsellor: "counsellor_email",
+      }),
+    ).toBeNull();
+  });
 });
