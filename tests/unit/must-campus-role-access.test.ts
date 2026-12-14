@@ -454,8 +454,16 @@ describe("MUST campus role access", () => {
     expect(studentBadge).not.toContain("user_campus_access");
     expect(studentBadge).not.toContain("awarding_university");
     expect(studentBadge).not.toContain("resolveActorCampusId");
-    expect(studentPage).toContain("getStudentCurrentCampusLabel");
+    // Full student profile reuses currentCampusLabel already resolved from
+    // student_profiles.current_campus_id (no second transfer-display round trip).
+    const studentWorkspace = read(
+      "src/server/services/student-management/student-workspace.ts",
+    );
+    expect(studentWorkspace).toContain("student.current_campus_id");
+    expect(studentWorkspace).toContain("currentCampusLabel");
+    expect(studentPage).toContain("record.currentCampusLabel");
     expect(studentPage).toContain("Current campus");
+    expect(studentPage).not.toContain("getStudentCurrentCampusLabel");
     expect(studentPage).not.toContain("user_campus_access");
 
     const own = slicePolicy(scope, "student_profiles_select_own_or_super_admin");

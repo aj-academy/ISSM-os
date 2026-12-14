@@ -54,13 +54,26 @@ export default async function FacultyClassStudentsPage() {
           unavailable={!configured}
           ariaLabel="Class teacher student counts"
         />
+        {configured && !loadError && rosters.length > 0 ? (
+          <ul className="space-y-1 text-sm text-[var(--issm-muted)]">
+            {rosters.map((roster) => (
+              <li key={roster.classTeacherAssignmentId}>
+                <span className="font-medium text-[var(--issm-ink)]">{roster.label}</span>
+                {" · "}
+                {roster.campusName}
+                {" · "}
+                {roster.studentCount} student{roster.studentCount === 1 ? "" : "s"}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
         {configured && !loadError ? (
           <FacultyScopedStudentRosterTable
             tableId="faculty-class-students"
             rows={rows}
-            groupHeader="Section"
+            groupHeader="Programme · Batch · Semester · Section"
             emptyMessage="You are not assigned as class teacher for any active section, or those sections have no enrolled students yet."
           />
         ) : null}

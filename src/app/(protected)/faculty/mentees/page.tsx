@@ -52,6 +52,22 @@ export default async function FacultyMenteesPage() {
           unavailable={!configured}
           ariaLabel="Mentor mentee counts"
         />
+        {configured && !loadError && rosters.length > 0 ? (
+          <ul className="space-y-1 text-sm text-[var(--issm-muted)]">
+            {rosters.map((roster) => (
+              <li key={roster.mentorAssignmentId}>
+                <span className="font-medium text-[var(--issm-ink)]">
+                  {roster.houseCode ? `${roster.houseCode} · ` : ""}
+                  {roster.houseName}
+                </span>
+                {" · "}
+                {roster.campusName}
+                {" · "}
+                {roster.studentCount} mentee{roster.studentCount === 1 ? "" : "s"}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
         {configured && !loadError ? (

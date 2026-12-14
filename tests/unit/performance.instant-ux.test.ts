@@ -39,9 +39,15 @@ describe("Instant UX loading boundaries", () => {
   });
 
   it("NotificationBell is streamed behind Suspense in DashboardShell", () => {
-    const src = read("src/components/layout/dashboard-shell.tsx");
-    expect(src).toContain("<Suspense");
-    expect(src).toContain("NotificationBell");
+    // Contract: unread count must not block shell chrome. Client bell fetches
+    // after paint (stronger than wrapping a sync child in Suspense).
+    const shell = read("src/components/layout/dashboard-shell.tsx");
+    const bell = read("src/components/notifications/notification-bell.tsx");
+    expect(shell).toContain("NotificationBell");
+    expect(shell).not.toMatch(/await[\s\S]{0,80}[Nn]otif/);
+    expect(bell).toMatch(/["']use client["']/);
+    expect(bell).toContain("useEffect");
+    expect(bell).toContain("/api/notifications");
   });
 
   it("sidebar active state prefers pathname over layout sidebarCurrent", () => {

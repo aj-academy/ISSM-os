@@ -63,9 +63,16 @@ describe("Performance whole-app speed — query shape", () => {
   });
 
   it("shell streams notification bell so unread count does not block chrome", () => {
-    const src = read("src/components/layout/dashboard-shell.tsx");
-    expect(src).toContain("<Suspense");
-    expect(src).toContain("NotificationBell");
+    const shell = read("src/components/layout/dashboard-shell.tsx");
+    const bell = read("src/components/notifications/notification-bell.tsx");
+    const api = read("src/app/api/notifications/route.ts");
+    expect(shell).toContain("NotificationBell");
+    expect(shell).not.toMatch(/await[\s\S]{0,80}[Nn]otif/);
+    expect(bell).toMatch(/["']use client["']/);
+    expect(bell).toContain("/api/notifications");
+    expect(bell).toContain("useEffect");
+    // Security contract preserved: count still comes from auth-gated own inbox API.
+    expect(api).toContain("listOwnNotificationsPaginated");
   });
 
   it("hot list routes have loading boundaries", () => {
