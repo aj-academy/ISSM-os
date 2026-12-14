@@ -18,6 +18,8 @@ import {
 
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 
+import { HouseStudentsDialog } from "@/components/academic/house-students-dialog";
+
 import { AdmissionsStatusBadge } from "@/components/admissions/ui";
 
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
@@ -83,6 +85,8 @@ export function MentorsPanel({
   const [historyHouse, setHistoryHouse] = useState<AcademicHouseRecord | null>(null);
 
   const [assigning, setAssigning] = useState(false);
+
+  const [rosterHouse, setRosterHouse] = useState<AcademicHouseRecord | null>(null);
 
   const [syncedCreateSignal, setSyncedCreateSignal] = useState(openCreateSignal);
 
@@ -246,6 +250,20 @@ export function MentorsPanel({
 
                 />
 
+                <AcademicIconAction
+
+                  label={`Students mentored via ${house.name}`}
+
+                  icon="enable"
+
+                  data-action="STUDENTS"
+
+                  data-record-id={house.id}
+
+                  onClick={() => setRosterHouse(house)}
+
+                />
+
               </AcademicIconActions>
 
             </td>
@@ -257,6 +275,24 @@ export function MentorsPanel({
       />
 
 
+
+      {rosterHouse ? (
+
+        <HouseStudentsDialog
+
+          houseId={rosterHouse.id}
+
+          houseName={rosterHouse.name}
+
+          campusName={campusName}
+
+          allowAllocate={false}
+
+          onClose={() => setRosterHouse(null)}
+
+        />
+
+      ) : null}
 
       {assigning ? (
 

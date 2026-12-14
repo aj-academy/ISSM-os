@@ -12,6 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
+import { getOwnPastoralCounts } from "@/server/services/academic-mapping/house-and-class-rosters";
 import { getFacultyDashboard } from "@/server/services/dashboard/faculty-dashboard";
 
 export const dynamic = "force-dynamic";
@@ -20,12 +21,15 @@ export default async function FacultyDashboardPage() {
   await guardRoleRoute(["FACULTY"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
-  const data = configured
-    ? await getFacultyDashboard().catch((error) => {
-        loadError = isAppError(error) ? error.safeMessage : "Dashboard could not be loaded.";
-        return null;
-      })
-    : null;
+  const [data, pastoral] = configured
+    ? await Promise.all([
+        getFacultyDashboard().catch((error) => {
+          loadError = isAppError(error) ? error.safeMessage : "Dashboard could not be loaded.";
+          return null;
+        }),
+        getOwnPastoralCounts().catch(() => null),
+      ])
+    : [null, null];
 
   return (
     <AcademicsDeskPageChrome title="Faculty Dashboard" showBack={false} className="space-y-5">
@@ -39,12 +43,48 @@ export default async function FacultyDashboardPage() {
       ) : null}
       {data && !data.hasAssignments ? (
         <>
-          <EmptyDashboardState
-            title="No active classes are currently assigned."
-            description="Student directories appear after you are mapped to a class."
-            actionHref="/academics/faculty/timetable"
-            actionLabel="Open my timetable"
-          />
+          {pastoral && (pastoral.classTeacherSections > 0 || pastoral.mentorHouses > 0) ? (
+            <section className="space-y-2.5">
+              <SectionHeader title="Class teacher & mentoring" />
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {pastoral.classTeacherSections > 0 ? (
+                  <MetricCard
+                    compact
+                    label="Class students"
+                    value={pastoral.classStudents}
+                    href="/academics/faculty/class-students"
+                  />
+                ) : null}
+                {pastoral.mentorHouses > 0 ? (
+                  <MetricCard
+                    compact
+                    label="My mentees"
+                    value={pastoral.mentees}
+                    href="/academics/faculty/mentees"
+                  />
+                ) : null}
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {pastoral.classTeacherSections > 0 ? (
+                  <QuickAction href="/academics/faculty/class-students" label="My Class Students" />
+                ) : null}
+                {pastoral.mentorHouses > 0 ? (
+                  <QuickAction
+                    href="/academics/faculty/mentees"
+                    label="My Mentees"
+                    variant="outline"
+                  />
+                ) : null}
+              </div>
+            </section>
+          ) : (
+            <EmptyDashboardState
+              title="No active classes are currently assigned."
+              description="Student directories appear after you are mapped to a class."
+              actionHref="/academics/faculty/timetable"
+              actionLabel="Open my timetable"
+            />
+          )}
           <TodaysClassesCard
             metric={data.todaysClasses}
             href="/academics/faculty/timetable"
@@ -76,6 +116,22 @@ export default async function FacultyDashboardPage() {
               <MetricCard compact label="Subjects" value={data.subjectCount} />
               <MetricCard compact label="Sections" value={data.sectionCount} />
               <MetricCard compact label="Mapped students" value={data.mappedStudentCount} />
+              {pastoral && pastoral.classTeacherSections > 0 ? (
+                <MetricCard
+                  compact
+                  label="Class students"
+                  value={pastoral.classStudents}
+                  href="/academics/faculty/class-students"
+                />
+              ) : null}
+              {pastoral && pastoral.mentorHouses > 0 ? (
+                <MetricCard
+                  compact
+                  label="My mentees"
+                  value={pastoral.mentees}
+                  href="/academics/faculty/mentees"
+                />
+              ) : null}
             </div>
           </section>
 
@@ -139,6 +195,20 @@ export default async function FacultyDashboardPage() {
               <QuickAction href="/academics/faculty/attendance" label="Take Attendance" />
               <QuickAction href="/academics/faculty/marks" label="Enter Marks" variant="outline" />
               <QuickAction href="/academics/faculty/assessments/new" label="Create Assessment" variant="outline" />
+              {pastoral && pastoral.classTeacherSections > 0 ? (
+                <QuickAction
+                  href="/academics/faculty/class-students"
+                  label="My Class Students"
+                  variant="outline"
+                />
+              ) : null}
+              {pastoral && pastoral.mentorHouses > 0 ? (
+                <QuickAction
+                  href="/academics/faculty/mentees"
+                  label="My Mentees"
+                  variant="outline"
+                />
+              ) : null}
             </div>
           </section>
 

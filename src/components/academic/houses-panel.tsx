@@ -12,6 +12,8 @@ import { AcademicIconAction, AcademicIconActions } from "@/components/academic/a
 
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 
+import { HouseStudentsDialog } from "@/components/academic/house-students-dialog";
+
 import { AdmissionsStatusBadge } from "@/components/admissions/ui";
 
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
@@ -65,6 +67,8 @@ export function HousesPanel({
   const [creating, setCreating] = useState(false);
 
   const [statusTarget, setStatusTarget] = useState<AcademicHouseRecord | null>(null);
+
+  const [rosterHouse, setRosterHouse] = useState<AcademicHouseRecord | null>(null);
 
   const [syncedCreateSignal, setSyncedCreateSignal] = useState(openCreateSignal);
 
@@ -220,6 +224,20 @@ export function HousesPanel({
 
                 />
 
+                <AcademicIconAction
+
+                  label={`Students in ${house.name}`}
+
+                  icon="enable"
+
+                  data-action="STUDENTS"
+
+                  data-record-id={house.id}
+
+                  onClick={() => setRosterHouse(house)}
+
+                />
+
                 {house.status === "ACTIVE" ? (
 
                   <AcademicIconAction
@@ -265,6 +283,24 @@ export function HousesPanel({
       />
 
 
+
+      {rosterHouse ? (
+
+        <HouseStudentsDialog
+
+          houseId={rosterHouse.id}
+
+          houseName={rosterHouse.name}
+
+          campusName={campusName}
+
+          allowAllocate={rosterHouse.status === "ACTIVE"}
+
+          onClose={() => setRosterHouse(null)}
+
+        />
+
+      ) : null}
 
       {viewing ? (
 

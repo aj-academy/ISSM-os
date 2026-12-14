@@ -7,8 +7,10 @@ import { listOffset, type ListQuery } from "@/lib/pagination";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import type {
   AcademicHouseRecord,
+  AcademicHouseStudentRow,
   CampusFacultyOption,
   ClassTeacherSnapshot,
+  HouseAssignableStudentOption,
   HouseMentorSnapshot,
   SectionClassTeacherDetail,
   SetupCampus,
@@ -620,12 +622,14 @@ export async function getSectionClassTeacherDetail(
     effectiveTo: (row.effective_to as string | null) ?? null,
     status: row.status === "CLOSED" ? "CLOSED" : "ACTIVE",
   }));
+  const students = await listStudentsInSection(sectionId);
   return {
     sectionId,
     sectionName: String(section.name ?? "Section"),
     campusId: campus.id,
     current: rows.find((row) => row.status === "ACTIVE") ?? null,
     history: rows.filter((row) => row.status === "CLOSED"),
+    students,
   };
 }
 
@@ -651,6 +655,187 @@ export async function assignSectionClassTeacher(input: {
   });
   if (error) throwDb(error, "assign_section_class_teacher failed");
   return { id: data as string };
+}
+
+export async function assignStudentAcademicHouse(input: {
+  studentProfileId: string;
+  houseId: string;
+  reason?: string | null;
+  clientCampusId?: string | null;
+}) {
+  if (!input.studentProfileId?.trim()) {
+    throw new AppError("VALIDATION_ERROR", "Choose a student.", {
+      fieldErrors: { studentProfileId: "Choose a student." },
+    });
+  }
+  if (!input.houseId?.trim()) {
+    throw new AppError("VALIDATION_ERROR", "Choose a house.", {
+      fieldErrors: { houseId: "Choose a house." },
+    });
+  }
+  const { campus } = await requireManager(input.clientCampusId);
+  const house = await loadHouseRow(input.houseId, campus.id);
+  if (house.status !== "ACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Activate the house before allocating students.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("assign_student_academic_house", {
+    p_student_profile_id: input.studentProfileId,
+    p_house_id: input.houseId,
+    p_campus_id: campus.id,
+    p_reason: input.reason?.trim() || null,
+  });
+  if (error) throwDb(error, "assign_student_academic_house failed");
+  return { id: data as string };
+}
+
+export async function listStudentsInAcademicHouse(
+  houseId: string,
+): Promise<AcademicHouseStudentRow[]> {
+  const { session, campus } = await requireReader();
+  await loadHouseRow(houseId, campus.id);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("student_house_assignments")
+    .select(
+      "id, student_profile_id, effective_from, student_profiles!inner(id, register_number, full_name, status, official_email, current_campus_id)",
+    )
+    .eq("house_id", houseId)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .order("effective_from", { ascending: false })
+    .limit(500);
+  if (error) {
+    logger.error("House student roster failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "House students could not be loaded.");
+  }
+  return (data ?? [])
+    .map((row) => {
+      const profile = Array.isArray(row.student_profiles)
+        ? row.student_profiles[0]
+        : row.student_profiles;
+      if (!profile) return null;
+      if (
+        profile.current_campus_id &&
+        String(profile.current_campus_id) !== campus.id
+      ) {
+        return null;
+      }
+      return {
+        assignmentId: String(row.id),
+        studentProfileId: String(profile.id),
+        registerNumber: String(profile.register_number ?? "—"),
+        fullName: String(profile.full_name ?? "—"),
+        status: String(profile.status ?? "ACTIVE"),
+        officialEmail: profile.official_email ? String(profile.official_email) : null,
+        effectiveFrom: row.effective_from ? String(row.effective_from) : null,
+      } satisfies AcademicHouseStudentRow;
+    })
+    .filter((row): row is AcademicHouseStudentRow => Boolean(row))
+    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+}
+
+export async function listStudentsInSection(
+  sectionId: string,
+): Promise<AcademicHouseStudentRow[]> {
+  const { session, campus } = await requireReader();
+  await loadSectionRow(sectionId, campus.id);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("student_academic_enrolments")
+    .select(
+      "id, student_profile_id, created_at, student_profiles!inner(id, register_number, full_name, status, official_email, current_campus_id)",
+    )
+    .eq("section_id", sectionId)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (error) {
+    logger.error("Section student roster failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Section students could not be loaded.");
+  }
+  return (data ?? [])
+    .map((row) => {
+      const profile = Array.isArray(row.student_profiles)
+        ? row.student_profiles[0]
+        : row.student_profiles;
+      if (!profile) return null;
+      if (
+        profile.current_campus_id &&
+        String(profile.current_campus_id) !== campus.id
+      ) {
+        return null;
+      }
+      return {
+        assignmentId: String(row.id),
+        studentProfileId: String(profile.id),
+        registerNumber: String(profile.register_number ?? "—"),
+        fullName: String(profile.full_name ?? "—"),
+        status: String(profile.status ?? "ACTIVE"),
+        officialEmail: profile.official_email ? String(profile.official_email) : null,
+        effectiveFrom: row.created_at ? String(row.created_at) : null,
+      } satisfies AcademicHouseStudentRow;
+    })
+    .filter((row): row is AcademicHouseStudentRow => Boolean(row))
+    .sort((a, b) => a.fullName.localeCompare(b.fullName));
+}
+
+/** Campus ACTIVE students for house allocation pickers (Admin). */
+export async function listCampusStudentsForHouseAssign(
+  search?: string,
+): Promise<HouseAssignableStudentOption[]> {
+  const { session, campus } = await requireReader();
+  const supabase = await createAuthenticatedServerClient();
+  let request = supabase
+    .from("student_profiles")
+    .select("id, register_number, full_name, current_campus_id")
+    .eq("institution_id", session.user.institution_id)
+    .eq("current_campus_id", campus.id)
+    .eq("status", "ACTIVE")
+    .order("full_name")
+    .limit(300);
+  const term = search?.trim() ?? "";
+  if (term) {
+    const filters = postgrestIlikeOr(["full_name", "register_number"], term);
+    if (filters) request = request.or(filters);
+  }
+  const { data, error } = await request;
+  if (error) {
+    logger.error("House assign student options failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Students could not be loaded.");
+  }
+  const studentIds = (data ?? []).map((row) => String(row.id));
+  const houseByStudent = new Map<string, { id: string; name: string }>();
+  if (studentIds.length > 0) {
+    const { data: houses } = await supabase
+      .from("student_house_assignments")
+      .select("student_profile_id, academic_houses!inner(id, name, status)")
+      .eq("institution_id", session.user.institution_id)
+      .eq("status", "ACTIVE")
+      .in("student_profile_id", studentIds)
+      .limit(studentIds.length);
+    for (const row of houses ?? []) {
+      const house = Array.isArray(row.academic_houses)
+        ? row.academic_houses[0]
+        : row.academic_houses;
+      if (!house) continue;
+      houseByStudent.set(String(row.student_profile_id), {
+        id: String(house.id),
+        name: String(house.name ?? "House"),
+      });
+    }
+  }
+  return (data ?? []).map((row) => {
+    const current = houseByStudent.get(String(row.id));
+    return {
+      studentProfileId: String(row.id),
+      registerNumber: String(row.register_number ?? "—"),
+      fullName: String(row.full_name ?? "—"),
+      currentHouseId: current?.id ?? null,
+      currentHouseName: current?.name ?? null,
+    };
+  });
 }
 
 export async function scopeSetupMasterOptions(
