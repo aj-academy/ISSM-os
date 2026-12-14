@@ -256,6 +256,7 @@ export function AdmissionsNotificationProvider({
       }
     };
 
+    // Defer inbox + realtime so primary Academics navigation is not contested on cold load.
     const initTimer = window.setTimeout(() => {
       if (cancelled) return;
       void refresh();
@@ -298,7 +299,7 @@ export function AdmissionsNotificationProvider({
             }
           });
       });
-    }, 0);
+    }, 1_500);
 
     const onVisibility = () => {
       if (cancelled || document.visibilityState !== "visible") return;

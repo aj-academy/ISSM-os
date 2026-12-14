@@ -40,9 +40,12 @@ import type {
   StudentEditContext,
   StudentEnrolmentSummary,
   StudentPlacementSummary,
+  StudentProfileLazySection,
   StudentSemesterAttendanceSummary,
   StudentSubjectAttendanceSummary,
 } from "@/types/student-workspace";
+
+export type { StudentProfileLazySection };
 
 type ServerClient = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
 type Embedded<T> = T | T[] | null | undefined;
@@ -969,6 +972,170 @@ async function loadCampusScopedAcademicOptions(
           programmeId: row.programme_id,
         })),
     },
+  };
+}
+
+function emptyAttendanceBreakdown(): StudentCompleteRecord["attendance"] {
+  const emptyCalc = calculateAttendancePercentage(
+    [],
+    DEFAULT_ATTENDANCE_THRESHOLD_PERCENT,
+  );
+  return {
+    overall: {
+      presentCount: emptyCalc.presentCount,
+      absentCount: emptyCalc.absentCount,
+      odCount: emptyCalc.odCount,
+      attendedCount: emptyCalc.attendedCount,
+      countedSessions: emptyCalc.countedSessions,
+      percentage: emptyCalc.percentage,
+      thresholdPercent: emptyCalc.thresholdPercent,
+      meetsThreshold: emptyCalc.meetsThreshold,
+      displayPercentage: emptyCalc.displayPercentage,
+      statusLabel: emptyCalc.statusLabel,
+    },
+    bySubject: [],
+    bySemester: [],
+  };
+}
+
+function emptyPlacementsSummary(): StudentPlacementSummary {
+  return {
+    houseName: null,
+    houseCode: null,
+    mentorName: null,
+    hasPlacementIdentity: false,
+    registrationsCount: 0,
+    offersCount: 0,
+    latestOfferStatus: null,
+    latestOfferRole: null,
+    authorized: false,
+  };
+}
+
+/**
+ * Essential profile payload for modal open — skips attendance/marks/documents/
+ * admissions/placements until those tabs are requested.
+ */
+export async function loadStudentProfileOverview(
+  studentId: string,
+): Promise<StudentCompleteRecord> {
+  requireConfigured();
+  const session = await requireAcademicAdmin();
+  const student = (await getStudentById(studentId)) as StudentCompleteRecord["student"];
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+  const currentCampusId = textOrNull(student.current_campus_id);
+
+  const [instCampus, accountMeta, enrolments, transferHistory] = await Promise.all([
+    loadInstitutionAndCampus(supabase, institutionId, currentCampusId),
+    loadStudentAccountMeta(supabase, student.user_id, institutionId),
+    loadEnrolments(supabase, student.id, institutionId),
+    listStudentCampusTransferHistory(student.id).catch(() => []),
+  ]);
+
+  const subjectsByEnrolmentId = await loadSubjectsByEnrolment(
+    supabase,
+    institutionId,
+    enrolments,
+  );
+
+  return {
+    student,
+    institutionName: instCampus.institutionName,
+    institutionShortName: instCampus.institutionShortName,
+    currentCampusId,
+    currentCampusLabel: instCampus.currentCampusLabel,
+    accountStatus: accountMeta.accountStatus,
+    lastSignInAt: accountMeta.lastSignInAt,
+    enrolments,
+    currentEnrolment: enrolments.find((row) => row.status === "ACTIVE") ?? null,
+    subjectsByEnrolmentId,
+    attendance: emptyAttendanceBreakdown(),
+    assessments: [],
+    documents: [],
+    complianceSubmissions: [],
+    admissionsConnection: null,
+    transferHistory,
+    activity: [],
+    placements: emptyPlacementsSummary(),
+    mayTransfer: sessionMayInitiateAcademicCampusTransfer(session),
+  };
+}
+
+export async function loadStudentProfileSection(
+  studentId: string,
+  section: StudentProfileLazySection,
+): Promise<Partial<StudentCompleteRecord>> {
+  requireConfigured();
+  const session = await requireAcademicAdmin();
+  const student = (await getStudentById(studentId)) as StudentCompleteRecord["student"];
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+  const currentCampusId = textOrNull(student.current_campus_id);
+
+  if (section === "attendance") {
+    return {
+      attendance: await loadStudentAttendanceBreakdown(supabase, student.id, institutionId),
+    };
+  }
+
+  if (section === "assessments") {
+    const enrolments = await loadEnrolments(supabase, student.id, institutionId);
+    return {
+      assessments: await loadStudentAssessmentsAndMarks(
+        supabase,
+        student.id,
+        institutionId,
+        enrolments,
+      ),
+    };
+  }
+
+  if (section === "documents") {
+    const [docsResult, complianceSubmissions] = await Promise.all([
+      getAcademicDocumentsService()
+        .listDocuments("ACADEMIC_ADMIN", {
+          ownerType: "STUDENT",
+          ownerProfileId: student.id,
+          page: 1,
+          pageSize: 100,
+        })
+        .catch(() => ({
+          persistence: "UNAVAILABLE" as const,
+          items: [],
+          total: 0,
+          message: null,
+        })),
+      loadComplianceSubmissions(supabase, student.id, institutionId),
+    ]);
+    return {
+      documents: docsResult.items,
+      complianceSubmissions,
+    };
+  }
+
+  if (section === "admissions") {
+    return {
+      admissionsConnection: await loadAdmissionsConnection(
+        supabase,
+        student.id,
+        student.register_number,
+        currentCampusId,
+      ),
+    };
+  }
+
+  if (section === "placements") {
+    return {
+      placements: await loadStudentPlacementsSummary(supabase, student.id, institutionId),
+    };
+  }
+
+  // activity
+  const enrolments = await loadEnrolments(supabase, student.id, institutionId);
+  const entityIds = [student.id, ...enrolments.map((e) => e.id)];
+  return {
+    activity: await loadStudentActivity(supabase, institutionId, entityIds),
   };
 }
 

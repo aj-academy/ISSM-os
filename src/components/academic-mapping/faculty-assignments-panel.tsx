@@ -392,7 +392,7 @@ export function FacultyAssignmentsPanel({
     };
     const onFocusRevalidate = () => {
       if (document.visibilityState === "hidden") return;
-      void validateSoftDeskAuthScope(activeAuthRef.current).then((res) => {
+      void validateSoftDeskAuthScope(activeAuthRef.current, { minIntervalMs: 30_000 }).then((res) => {
         if (!res.ok) {
           pageCacheRef.current.clear();
           setRows([]);
@@ -565,22 +565,10 @@ export function FacultyAssignmentsPanel({
     <div className="space-y-3" data-testid="faculty-assignments-panel">
       <AcademicsOperationProgress active={jsonPending} label="Loading faculty assignments…" />
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="m-0 text-[13px] text-[var(--issm-muted)]">
-          Map active campus-authorized faculty to subjects and sections. Timetable, Attendance,
-          Assessments, and Marks use these canonical assignments.
-        </p>
-        {configured ? (
-          <Button
-            type="button"
-            size="compact"
-            onClick={() => setCreateOpen(true)}
-            data-action="ADD_FACULTY_ASSIGNMENT"
-          >
-            Add Faculty Assignment
-          </Button>
-        ) : null}
-      </div>
+      <p className="m-0 text-[13px] text-[var(--issm-muted)]">
+        Map active campus-authorized faculty to subjects and sections. Timetable, Attendance,
+        Assessments, and Marks use these canonical assignments.
+      </p>
 
       {loadError ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-[13px]" role="alert">
@@ -803,15 +791,9 @@ export function FacultyAssignmentsPanel({
                 No faculty assignments found for the current campus and filters.
               </p>
               <p className="mt-1 text-[12px] text-[var(--issm-muted)]">
-                Assign an existing active campus faculty member to one or more subjects and sections.
+                Use Add Faculty Assignment above to map an existing active campus faculty member to
+                subjects and sections.
               </p>
-              {configured ? (
-                <div className="mt-3">
-                  <Button type="button" size="compact" onClick={() => setCreateOpen(true)}>
-                    Add Faculty Assignment
-                  </Button>
-                </div>
-              ) : null}
             </div>
           ) : (
             <div className="overflow-hidden rounded-[8px] border border-[var(--issm-line)] bg-white">

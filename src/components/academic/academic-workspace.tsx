@@ -268,6 +268,9 @@ export function AcademicWorkspace({
   const [editing, setEditing] = useState<Row | null>(null);
   const [syllabusSubject, setSyllabusSubject] = useState<Row | null>(null);
   const [teacherSection, setTeacherSection] = useState<Row | null>(null);
+  const [houseCreateSignal, setHouseCreateSignal] = useState(0);
+  const [mentorCreateSignal, setMentorCreateSignal] = useState(0);
+  const [assignmentCreateSignal, setAssignmentCreateSignal] = useState(0);
   const [activeTab, setActiveTab] = useState<AcademicSetupView>(tab);
   const [rowsState, setRowsState] = useState(rows);
   const [totalState, setTotalState] = useState(total);
@@ -341,7 +344,7 @@ export function AcademicWorkspace({
     if (!configured || !deskAuthKey || deskAuthKey === "session") return;
     const triggerCheck = () => {
       if (document.visibilityState === "hidden") return;
-      void validateSoftDeskAuthScope(deskAuthKey, { minIntervalMs: 1000 }).then((check) => {
+      void validateSoftDeskAuthScope(deskAuthKey, { minIntervalMs: 15_000 }).then((check) => {
         if (!check.ok && activeAuthRef.current === deskAuthKey) {
           unauthorizedHandlerRef.current();
         }
@@ -1007,19 +1010,37 @@ export function AcademicWorkspace({
       exact: true,
       active: item.id === activeTab,
     }));
-    if (!masterTab || !configured) return [...masterLinks, ...extras];
-    return [
-      {
-        kind: "action" as const,
-        label: ADD_LABELS[masterTab],
-        onClick: () => {
-          setEditing(null);
-          setMode("create");
-        },
-      },
-      ...masterLinks,
-      ...extras,
-    ];
+    const addAction: AcademicsDeskSubnavItem | null = !configured
+      ? null
+      : masterTab
+        ? {
+            kind: "action" as const,
+            label: ADD_LABELS[masterTab],
+            onClick: () => {
+              setEditing(null);
+              setMode("create");
+            },
+          }
+        : activeTab === "houses"
+          ? {
+              kind: "action" as const,
+              label: "Add House",
+              onClick: () => setHouseCreateSignal((n) => n + 1),
+            }
+          : activeTab === "mentors"
+            ? {
+                kind: "action" as const,
+                label: "Assign Mentor",
+                onClick: () => setMentorCreateSignal((n) => n + 1),
+              }
+            : activeTab === "faculty-assignments"
+              ? {
+                  kind: "action" as const,
+                  label: "Add Faculty Assignment",
+                  onClick: () => setAssignmentCreateSignal((n) => n + 1),
+                }
+              : null;
+    return [...(addAction ? [addAction] : []), ...masterLinks, ...extras];
     // hrefFor/navigateSetup close over latest query state; remount items when URL inputs change.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional desk query deps
   }, [configured, masterTab, activeTab, pageState, pageSizeState, searchState, statusState, campusQueryId]);
@@ -1077,13 +1098,23 @@ export function AcademicWorkspace({
           initialTotal={initialAssignmentsTotal}
           initialFilters={assignmentFilters}
           initialOptions={assignmentOptions}
+          openCreateSignal={assignmentCreateSignal}
         />
       ) : null}
       {activeTab === "houses" ? (
-        <HousesPanel houses={houses} campusName={campusName ?? "this campus"} />
+        <HousesPanel
+          houses={houses}
+          campusName={campusName ?? "this campus"}
+          openCreateSignal={houseCreateSignal}
+        />
       ) : null}
       {activeTab === "mentors" ? (
-        <MentorsPanel houses={houses} faculty={faculty} campusName={campusName ?? "this campus"} />
+        <MentorsPanel
+          houses={houses}
+          faculty={faculty}
+          campusName={campusName ?? "this campus"}
+          openCreateSignal={mentorCreateSignal}
+        />
       ) : null}
 
       {masterTab ? (

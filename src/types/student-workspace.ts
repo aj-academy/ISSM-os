@@ -173,6 +173,14 @@ export type StudentPlacementSummary = {
   authorized: boolean;
 };
 
+export type StudentProfileLazySection =
+  | "attendance"
+  | "assessments"
+  | "documents"
+  | "admissions"
+  | "activity"
+  | "placements";
+
 export type StudentCompleteRecord = {
   student: StudentProfile & { current_campus_id?: string | null };
   institutionName: string;

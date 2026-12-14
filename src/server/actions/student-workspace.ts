@@ -18,12 +18,15 @@ import {
 import {
   loadStudentCompleteRecord,
   loadStudentEditContext,
+  loadStudentProfileOverview,
+  loadStudentProfileSection,
   replaceStudentAcademicDocument,
 } from "@/server/services/student-management/student-workspace";
 import type { AcademicDocumentUploadInput } from "@/types/academic-documents";
 import type {
   StudentCompleteRecord,
   StudentEditContext,
+  StudentProfileLazySection,
 } from "@/types/student-workspace";
 
 export type StudentActionLoadResult<T> =
@@ -50,6 +53,32 @@ export async function loadStudentCompleteRecordAction(
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message || "Unable to load student profile." };
+  }
+}
+
+/** Fast modal open path — essential profile only (no attendance/marks/docs/admissions/placements). */
+export async function loadStudentProfileOverviewAction(
+  studentId: string,
+): Promise<StudentActionLoadResult<StudentCompleteRecord>> {
+  try {
+    const data = await loadStudentProfileOverview(studentId);
+    return { ok: true, data };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message || "Unable to load student profile." };
+  }
+}
+
+export async function loadStudentProfileSectionAction(
+  studentId: string,
+  section: StudentProfileLazySection,
+): Promise<StudentActionLoadResult<Partial<StudentCompleteRecord>>> {
+  try {
+    const data = await loadStudentProfileSection(studentId, section);
+    return { ok: true, data };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message || "Unable to load student profile section." };
   }
 }
 

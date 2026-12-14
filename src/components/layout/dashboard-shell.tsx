@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { AdmissionsChromeSync } from "@/components/layout/admissions-chrome";
 import {
   IssmAppShell,
@@ -138,16 +138,7 @@ export async function DashboardShell({
       campusView={campusView}
       headerExtras={
         showNotifications ? (
-          <Suspense
-            fallback={
-              <span
-                className="inline-flex h-9 w-9 items-center justify-center"
-                aria-hidden
-              />
-            }
-          >
-            <NotificationBell roleLabel={roleLabel} iconOnly={opsChrome} />
-          </Suspense>
+          <NotificationBell roleLabel={roleLabel} iconOnly={opsChrome} />
         ) : null
       }
     >

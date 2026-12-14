@@ -38,8 +38,9 @@ import { loadSuperAdminCampusView, resolveActorCampusIdForSession } from "@/serv
 const OWN_ASSIGNMENT_LABEL_SELECT =
   "id, institution_id, faculty_profile_id, programme_id, batch_id, semester_id, section_id, subject_id, status, effective_from, effective_to, change_reason, created_at, updated_at, subjects(name, code), programmes(name, code), batches(name), semesters(name), sections(name)";
 
+/** Avoid nested `batches → academic_years` embed (PGRST relationship fragility). Year labels resolved separately. */
 const SUBJECT_LIST_SELECT =
-  "id, institution_id, faculty_profile_id, programme_id, batch_id, semester_id, section_id, subject_id, status, effective_from, effective_to, change_reason, created_at, updated_at, subjects(name, code), programmes(name, code), batches(name, academic_year_id, academic_years(name, code)), semesters(name), sections(name, campus_id, campuses(name))";
+  "id, institution_id, faculty_profile_id, programme_id, batch_id, semester_id, section_id, subject_id, status, effective_from, effective_to, change_reason, created_at, updated_at, subjects(name, code), programmes(name, code), batches(name, academic_year_id), semesters(name), sections(name, campus_id, campuses(name))";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -463,8 +464,10 @@ function nestedName(value: unknown, ...keys: string[]): string {
 function mapSubjectRow(
   row: Record<string, unknown>,
   facultyLabel: string,
+  yearNameById?: Map<string, string>,
 ): TeachingAssignmentRow {
   const academicYearId = nestedName(row.batches, "academic_year_id");
+  const yearId = academicYearId === "—" ? null : academicYearId;
   return {
     id: `SUBJECT:${String(row.id)}`,
     recordId: String(row.id),
@@ -472,7 +475,7 @@ function mapSubjectRow(
     status: row.status === "ENDED" ? "ENDED" : "ACTIVE",
     campusName: nestedName(row.sections, "campuses", "name"),
     programmeName: nestedName(row.programmes, "name"),
-    academicYearName: nestedName(row.batches, "academic_years", "name"),
+    academicYearName: yearId ? (yearNameById?.get(yearId) ?? "—") : "—",
     batchName: nestedName(row.batches, "name"),
     semesterName: nestedName(row.semesters, "name"),
     sectionName: nestedName(row.sections, "name"),
@@ -488,7 +491,7 @@ function mapSubjectRow(
     batchId: String(row.batch_id ?? "") || null,
     semesterId: String(row.semester_id ?? "") || null,
     subjectId: String(row.subject_id ?? "") || null,
-    academicYearId: academicYearId === "—" ? null : academicYearId,
+    academicYearId: yearId,
     updatedAt: String(row.updated_at ?? row.created_at ?? ""),
   };
 }
@@ -548,7 +551,12 @@ async function listSubjectTeachingRows(
 
   const { data, error, count } = await request;
   if (error) {
-    logger.error("Teaching subject list failed", { code: error.code });
+    logger.error("Teaching subject list failed", {
+      code: error.code,
+      message: error.message,
+      details: error.details,
+      hint: error.hint,
+    });
     throw new AppError("INTERNAL_ERROR");
   }
 
@@ -580,6 +588,30 @@ async function listSubjectTeachingRows(
       });
     }
   }
+
+  const yearIds = [
+    ...new Set(
+      rawList
+        .map((row) => nestedName(row.batches, "academic_year_id"))
+        .filter((id) => id && id !== "—"),
+    ),
+  ];
+  const yearNameById = new Map<string, string>();
+  if (yearIds.length > 0) {
+    const { data: years } = await supabase
+      .from("academic_years")
+      .select("id, name, code")
+      .in("id", yearIds)
+      .eq("institution_id", session.user.institution_id)
+      .limit(yearIds.length);
+    for (const year of years ?? []) {
+      const id = String(year.id);
+      const code = year.code ? String(year.code) : "";
+      const name = String(year.name ?? "");
+      yearNameById.set(id, code && name ? `${code} — ${name}` : name || code || "—");
+    }
+  }
+
   let items = rawList.map((row) => {
     const option = labels.get(String(row.faculty_profile_id));
     const label = option
@@ -587,7 +619,7 @@ async function listSubjectTeachingRows(
         ? `${option.employeeId} — ${option.fullName}`
         : option.fullName
       : "Faculty";
-    return mapSubjectRow(row, label);
+    return mapSubjectRow(row, label, yearNameById);
   });
 
   if (query.academicYearId) {
@@ -631,7 +663,7 @@ async function listClassTeacherTeachingRows(
   let request = supabase
     .from("section_class_teacher_assignments")
     .select(
-      "id, section_id, faculty_user_id, status, effective_from, effective_to, sections!inner(id, name, campus_id, batch_id, semester_id, institution_id, campuses(name), batches(name, programme_id, academic_year_id, academic_years(name, code), programmes(name, code)), semesters(name))",
+      "id, section_id, faculty_user_id, status, effective_from, effective_to, sections!inner(id, name, campus_id, batch_id, semester_id, institution_id, campuses(name), batches(name, programme_id, academic_year_id, programmes(name, code)), semesters(name))",
       { count: "exact" },
     )
     .eq("sections.institution_id", session.user.institution_id)
@@ -676,14 +708,41 @@ async function listClassTeacherTeachingRows(
     }
   }
 
+  const ctYearIds = [
+    ...new Set(
+      (data ?? [])
+        .map((row) => {
+          const section = row.sections as unknown as Record<string, unknown> | null;
+          const batch = (section?.batches ?? null) as Record<string, unknown> | null;
+          return batch?.academic_year_id ? String(batch.academic_year_id) : "";
+        })
+        .filter(Boolean),
+    ),
+  ];
+  const ctYearNameById = new Map<string, string>();
+  if (ctYearIds.length > 0) {
+    const { data: years } = await supabase
+      .from("academic_years")
+      .select("id, name, code")
+      .in("id", ctYearIds)
+      .eq("institution_id", session.user.institution_id)
+      .limit(ctYearIds.length);
+    for (const year of years ?? []) {
+      const id = String(year.id);
+      const code = year.code ? String(year.code) : "";
+      const name = String(year.name ?? "");
+      ctYearNameById.set(id, code && name ? `${code} — ${name}` : name || code || "—");
+    }
+  }
+
   let items: TeachingAssignmentRow[] = (data ?? []).map((row) => {
     const section = row.sections as unknown as Record<string, unknown> | null;
     const batch = (section?.batches ?? null) as Record<string, unknown> | null;
     const programme = (batch?.programmes ?? null) as Record<string, unknown> | null;
-    const year = (batch?.academic_years ?? null) as Record<string, unknown> | null;
     const campus = (section?.campuses ?? null) as Record<string, unknown> | null;
     const semester = (section?.semesters ?? null) as Record<string, unknown> | null;
     const facultyUserId = String(row.faculty_user_id);
+    const academicYearId = batch?.academic_year_id ? String(batch.academic_year_id) : null;
     return {
       id: `CLASS_TEACHER:${String(row.id)}`,
       recordId: String(row.id),
@@ -691,7 +750,7 @@ async function listClassTeacherTeachingRows(
       status: row.status === "CLOSED" ? ("CLOSED" as const) : ("ACTIVE" as const),
       campusName: String(campus?.name ?? "—"),
       programmeName: String(programme?.name ?? "—"),
-      academicYearName: String(year?.name ?? "—"),
+      academicYearName: academicYearId ? (ctYearNameById.get(academicYearId) ?? "—") : "—",
       batchName: String(batch?.name ?? "—"),
       semesterName: String(semester?.name ?? "—"),
       sectionName: String(section?.name ?? "—"),
@@ -706,7 +765,7 @@ async function listClassTeacherTeachingRows(
       batchId: section?.batch_id ? String(section.batch_id) : null,
       semesterId: section?.semester_id ? String(section.semester_id) : null,
       subjectId: null,
-      academicYearId: batch?.academic_year_id ? String(batch.academic_year_id) : null,
+      academicYearId,
       updatedAt: String(row.effective_from ?? ""),
     };
   });

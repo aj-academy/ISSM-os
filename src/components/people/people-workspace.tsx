@@ -188,7 +188,7 @@ export function PeopleWorkspace({
     if (!configured || !deskAuthKey || deskAuthKey === "session") return;
     const triggerCheck = () => {
       if (document.visibilityState === "hidden") return;
-      void validateSoftDeskAuthScope(deskAuthKey, { minIntervalMs: 1000 }).then((check) => {
+      void validateSoftDeskAuthScope(deskAuthKey, { minIntervalMs: 15_000 }).then((check) => {
         if (!check.ok && activeAuthRef.current === deskAuthKey) {
           unauthorizedHandlerRef.current(check.message);
         }

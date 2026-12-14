@@ -64,6 +64,8 @@ export function MentorsPanel({
 
   campusName,
 
+  openCreateSignal = 0,
+
 }: {
 
   houses: AcademicHouseRecord[];
@@ -72,11 +74,25 @@ export function MentorsPanel({
 
   campusName: string;
 
+  openCreateSignal?: number;
+
 }) {
 
   const [changing, setChanging] = useState<AcademicHouseRecord | null>(null);
 
   const [historyHouse, setHistoryHouse] = useState<AcademicHouseRecord | null>(null);
+
+  const [assigning, setAssigning] = useState(false);
+
+  const [syncedCreateSignal, setSyncedCreateSignal] = useState(openCreateSignal);
+
+  if (openCreateSignal !== syncedCreateSignal) {
+
+    setSyncedCreateSignal(openCreateSignal);
+
+    if (openCreateSignal > 0) setAssigning(true);
+
+  }
 
 
 
@@ -168,7 +184,7 @@ export function MentorsPanel({
 
         defaultPageSize={50}
 
-        emptyMessage="No houses on this campus yet."
+        emptyMessage="No houses on this campus yet. Create a house first, then use Assign Mentor."
 
         noMatchMessage="No houses match this search."
 
@@ -242,6 +258,56 @@ export function MentorsPanel({
 
 
 
+      {assigning ? (
+
+        houses.filter((house) => house.status === "ACTIVE").length === 0 ? (
+
+          <AcademicDialog title="Assign Mentor" size="sm" onClose={() => setAssigning(false)}>
+
+            <p className="text-[13px] text-[var(--issm-ink)]">
+
+              {houses.length === 0
+
+                ? "Create a house first before assigning a mentor."
+
+                : "Activate at least one house before assigning a mentor."}
+
+            </p>
+
+            <div className="mt-3 flex justify-end">
+
+              <Button type="button" size="compact" onClick={() => setAssigning(false)}>
+
+                Close
+
+              </Button>
+
+            </div>
+
+          </AcademicDialog>
+
+        ) : (
+
+          <MentorAssignDialog
+
+            houses={houses.filter((house) => house.status === "ACTIVE")}
+
+            faculty={faculty}
+
+            onClose={() => setAssigning(false)}
+
+            onSaved={() => {
+
+              setAssigning(false);
+
+            }}
+
+          />
+
+        )
+
+      ) : null}
+
       {changing ? (
 
         <MentorChangeDialog
@@ -301,6 +367,210 @@ export function MentorsPanel({
       ) : null}
 
     </div>
+
+  );
+
+}
+
+
+
+function MentorAssignDialog({
+
+  houses,
+
+  faculty,
+
+  onClose,
+
+  onSaved,
+
+}: {
+
+  houses: AcademicHouseRecord[];
+
+  faculty: CampusFacultyOption[];
+
+  onClose: () => void;
+
+  onSaved: () => void;
+
+}) {
+
+  const toast = useAcademicToast();
+
+  const defaultHouseId = houses.find((house) => !house.mentor)?.id ?? houses[0]?.id ?? "";
+
+  const [result, formAction, pending] = useActionState(
+
+    async (_prev: MappingActionResult | null, formData: FormData) => {
+
+      const next = await assignAcademicHouseMentorAction(formData);
+
+      if (next.ok) {
+
+        toast.success("House mentor assigned.");
+
+        onSaved();
+
+      } else {
+
+        toast.error(academicFeedbackMessage(next.message, "Unable to assign the mentor. Please try again."));
+
+      }
+
+      return next;
+
+    },
+
+    null,
+
+  );
+
+
+
+  return (
+
+    <AcademicDialog
+
+      title="Assign Mentor"
+
+      size="xl"
+
+      onClose={onClose}
+
+      footer={
+
+        <>
+
+          <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
+
+            Cancel
+
+          </Button>
+
+          <Button
+
+            type="submit"
+
+            size="compact"
+
+            form="mentor-assign-form"
+
+            disabled={pending || faculty.length === 0 || houses.length === 0}
+
+            loading={pending}
+
+            loadingLabel="Saving..."
+
+          >
+
+            Assign mentor
+
+          </Button>
+
+        </>
+
+      }
+
+    >
+
+      <form data-issm-confirm="save" id="mentor-assign-form" action={formAction} className="space-y-3">
+
+        <p className="text-[13px] text-[var(--issm-muted)]">
+
+          Mentors are existing Academics faculty on this campus. Assigning closes any active mentor row
+
+          for the selected house and starts a new one.
+
+        </p>
+
+        <label className="block text-[13px] font-medium text-[var(--issm-ink)]">
+
+          House
+
+          <select
+
+            name="houseId"
+
+            required
+
+            defaultValue={defaultHouseId}
+
+            className="mt-1 h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
+
+          >
+
+            {houses.map((house) => (
+
+              <option key={house.id} value={house.id}>
+
+                {house.name}
+
+                {house.code ? ` · ${house.code}` : ""}
+
+                {house.mentor ? ` (current: ${house.mentor.facultyName})` : " (unassigned)"}
+
+              </option>
+
+            ))}
+
+          </select>
+
+        </label>
+
+        <label className="block text-[13px] font-medium text-[var(--issm-ink)]">
+
+          Mentor
+
+          <select
+
+            name="facultyUserId"
+
+            required
+
+            defaultValue=""
+
+            className="mt-1 h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
+
+          >
+
+            <option value="">Select faculty</option>
+
+            {faculty.map((person) => (
+
+              <option key={person.userId} value={person.userId}>
+
+                {person.fullName}
+
+                {person.employeeId ? ` · ${person.employeeId}` : ""}
+
+              </option>
+
+            ))}
+
+          </select>
+
+        </label>
+
+        {faculty.length === 0 ? (
+
+          <p className="text-[13px] text-destructive">No Academics faculty are assigned to this campus.</p>
+
+        ) : null}
+
+        <label className="block text-[13px] font-medium text-[var(--issm-ink)]">
+
+          Reason
+
+          <Input name="reason" className="mt-1 h-[34px] text-[13px]" placeholder="Optional" />
+
+        </label>
+
+        {result && !result.ok ? <p className="text-[13px] text-destructive">{result.message}</p> : null}
+
+      </form>
+
+    </AcademicDialog>
 
   );
 

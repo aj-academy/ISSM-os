@@ -46,11 +46,15 @@ export function HousesPanel({
 
   campusName,
 
+  openCreateSignal = 0,
+
 }: {
 
   houses: AcademicHouseRecord[];
 
   campusName: string;
+
+  openCreateSignal?: number;
 
 }) {
 
@@ -61,6 +65,16 @@ export function HousesPanel({
   const [creating, setCreating] = useState(false);
 
   const [statusTarget, setStatusTarget] = useState<AcademicHouseRecord | null>(null);
+
+  const [syncedCreateSignal, setSyncedCreateSignal] = useState(openCreateSignal);
+
+  if (openCreateSignal !== syncedCreateSignal) {
+
+    setSyncedCreateSignal(openCreateSignal);
+
+    if (openCreateSignal > 0) setCreating(true);
+
+  }
 
 
 
@@ -144,19 +158,9 @@ export function HousesPanel({
 
         defaultPageSize={50}
 
-        emptyMessage="No houses on this campus yet."
+        emptyMessage="No houses on this campus yet. Use Add House above to create the first house."
 
         noMatchMessage="No houses match this search."
-
-        toolbarEnd={
-
-          <Button size="compact" onClick={() => setCreating(true)}>
-
-            Add house
-
-          </Button>
-
-        }
 
         renderRow={(house) => (
 
