@@ -54,7 +54,7 @@ Historical Document Compliance base (already in repo; do not duplicate):
 - Rollback source SHA-256: `6d485a77374196c65f8991e65b72913dbef3f10e0c0cb5ff6605430371569ffc` (matches authorization)
 - All 8 security function bodies: migration ≡ validated FORWARD
 - `student_can_select_own_enrolment`: migration ≡ validated FORWARD
-- `academic_documents_storage_can_access`: ensure migration ≡ DOCUMENT_COMPLIANCE_FORWARD
+- `academic_documents_storage_can_access`: ensure migration **preserves** isolation-era `20261119110000` body (Production MD5 `5abb0f0f…`); must **not** equal simplified `DOCUMENT_COMPLIANCE_FORWARD` / `20261023` accessor
 - Manual rollbacks: `docs/performance/evidence/final-closure/release/ACADEMICS_RELEASE_*_ROLLBACK.sql`
 - QA ledger diagnostics only (no INSERT): `QA_LEDGER_RECONCILIATION_REVIEW_GATED.sql`
 

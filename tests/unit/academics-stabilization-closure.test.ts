@@ -37,9 +37,13 @@ describe("Academics final release migration package", () => {
     expect(sql).toContain("ACADEMICS_DOCUMENT_COMPLIANCE_ENSURE_ABORT");
     expect(sql).toContain("academic_documents_storage_can_access");
     expect(sql).toContain("academic_document_submissions");
-    expect(sql).toContain("_scope_guard");
-    expect(sql).toContain("operational_scope_visible(scope_id)");
+    expect(sql).toContain("academic_document_submissions_scope_guard");
+    expect(sql).toContain("operational_scope_visible");
     expect(sql).toContain("20261023090000");
+    expect(sql).toContain("5abb0f0f632e4961ed8a851200ac22fa");
+    expect(sql.toLowerCase()).not.toContain(
+      "create or replace function public.academic_documents_storage_can_access",
+    );
     expect(sql).not.toContain("20261211-0002-4000-8000-000000000002");
     expect(sql).not.toContain("insert into public.data_scope_memberships");
   });

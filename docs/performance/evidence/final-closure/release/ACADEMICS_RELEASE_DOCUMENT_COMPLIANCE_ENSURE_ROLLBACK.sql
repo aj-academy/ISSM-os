@@ -1,13 +1,30 @@
 -- Manual rollback for 20261212162000_academics_document_compliance_ensure.sql
 -- Developer: NIKHILESH | Production FORBIDDEN without explicit authorization
--- Restores isolation-era academic_documents_storage_can_access (20261119110000)
--- and drops compliance-only path helpers introduced/reaffirmed by the ensure migration.
+--
+-- PRODUCTION SAFETY (PR #426 P0 correction):
+--   Restores pre-existing Production definitions. Does NOT drop permanently:
+--     * academic_document_submissions_scope_guard
+--     * academic_document_submissions_scope_assign_guard
+--     * academic_documents_storage_path_kind(text)
+--     * academic_documents_storage_submission_requirement_id(text)
+--     * academic_documents_storage_submission_student_id(text)
+--   Corrected forward (20261212162000) only asserts those objects and adjusts
+--   EXECUTE ACLs — it does not CREATE missing policy/trigger (no presence/absence
+--   ambiguity). Rollback therefore restores Production baseline bodies/ACLs and
+--   re-asserts policy/trigger definitions that already existed before the ensure
+--   migration (from 20261116220000 / 20261023090000 / 20261119110000).
+--   Restores isolation-era academic_documents_storage_can_access from
+--   20261119110000 (Production MD5 5abb0f0f632e4961ed8a851200ac22fa).
+--   Restores path helpers from 20261023090000 (Production MD5s):
+--     path_kind 9f96975757be959dac317bcfed0b6eba
+--     requirement_id bac8638dcfcc2deba687776c0bc85d62
+--     student_id 652e231d10c471934d279b9399633862
+--   Preserves owner postgres + EXECUTE for authenticated and service_role.
 -- Does NOT drop academic_document_* tables (use DOCUMENT_COMPLIANCE_ROLLBACK.sql).
 
-drop policy if exists academic_document_submissions_scope_guard
-  on public.academic_document_submissions;
-
--- Restore isolation post-M8 storage access (verbatim from 20261119110000)
+-- -----------------------------------------------------------------------------
+-- 1) Restore isolation-era storage access (verbatim 20261119110000)
+-- -----------------------------------------------------------------------------
 create or replace function public.academic_documents_storage_can_access(object_name text)
 returns boolean
 language plpgsql
@@ -161,8 +178,151 @@ $$;
 
 alter function public.academic_documents_storage_can_access(text) owner to postgres;
 revoke all on function public.academic_documents_storage_can_access(text) from public, anon;
-grant execute on function public.academic_documents_storage_can_access(text) to authenticated;
+grant execute on function public.academic_documents_storage_can_access(text)
+  to authenticated, service_role;
 
-drop function if exists public.academic_documents_storage_path_kind(text);
-drop function if exists public.academic_documents_storage_submission_requirement_id(text);
-drop function if exists public.academic_documents_storage_submission_student_id(text);
+-- -----------------------------------------------------------------------------
+-- 2) Restore path helpers (CREATE OR REPLACE — never DROP)
+--    Verbatim from 20261023090000_academic_student_document_compliance.sql
+-- -----------------------------------------------------------------------------
+create or replace function public.academic_documents_storage_path_kind(object_name text)
+returns text
+language sql
+immutable
+as $$
+  select case
+    when split_part(object_name, '/', 2) = 'submissions' then 'SUBMISSION'
+    when split_part(object_name, '/', 2) in ('STUDENT', 'FACULTY') then 'REPOSITORY'
+    else 'UNKNOWN'
+  end;
+$$;
+
+alter function public.academic_documents_storage_path_kind(text) owner to postgres;
+revoke all on function public.academic_documents_storage_path_kind(text)
+  from public, anon;
+grant execute on function public.academic_documents_storage_path_kind(text)
+  to authenticated, service_role;
+
+create or replace function public.academic_documents_storage_submission_requirement_id(object_name text)
+returns uuid
+language sql
+immutable
+as $$
+  select nullif(split_part(object_name, '/', 3), '')::uuid;
+$$;
+
+create or replace function public.academic_documents_storage_submission_student_id(object_name text)
+returns uuid
+language sql
+immutable
+as $$
+  select nullif(split_part(object_name, '/', 4), '')::uuid;
+$$;
+
+alter function public.academic_documents_storage_submission_requirement_id(text) owner to postgres;
+alter function public.academic_documents_storage_submission_student_id(text) owner to postgres;
+revoke all on function public.academic_documents_storage_submission_requirement_id(text)
+  from public, anon;
+revoke all on function public.academic_documents_storage_submission_student_id(text)
+  from public, anon;
+grant execute on function public.academic_documents_storage_submission_requirement_id(text)
+  to authenticated, service_role;
+grant execute on function public.academic_documents_storage_submission_student_id(text)
+  to authenticated, service_role;
+
+-- -----------------------------------------------------------------------------
+-- 3) Re-assert Production baseline submissions scope policy / trigger
+--    Forward does not create these; they pre-existed via 20261116220000.
+--    Rollback restores definitions in place (never leaves them absent).
+-- -----------------------------------------------------------------------------
+do $$
+declare
+  tbl text := 'academic_document_submissions';
+  v_policy text := 'academic_document_submissions_scope_guard';
+  v_trigger text := 'academic_document_submissions_scope_assign_guard';
+begin
+  if to_regclass('public.' || tbl) is null then
+    raise notice 'ACADEMICS_DOCUMENT_COMPLIANCE_ENSURE_ROLLBACK: academic_document_submissions missing; skip scope restore';
+    return;
+  end if;
+
+  if to_regprocedure('public.operational_scope_visible(uuid)') is null then
+    raise exception 'ACADEMICS_DOCUMENT_COMPLIANCE_ENSURE_ROLLBACK_ABORT: operational_scope_visible(uuid) missing';
+  end if;
+  if to_regprocedure('public.operational_row_assign_and_guard_scope()') is null then
+    raise exception 'ACADEMICS_DOCUMENT_COMPLIANCE_ENSURE_ROLLBACK_ABORT: operational_row_assign_and_guard_scope() missing';
+  end if;
+
+  -- scope_id column / index already existed before ensure; keep them.
+  execute format(
+    'alter table public.%I add column if not exists scope_id uuid references public.data_scopes (id)',
+    tbl
+  );
+  execute format(
+    'create index if not exists %I on public.%I (scope_id) where scope_id is not null',
+    left(tbl || '_data_scope_idx', 63),
+    tbl
+  );
+
+  execute format('drop trigger if exists %I on public.%I', v_trigger, tbl);
+  execute format(
+    'create trigger %I before insert or update or delete on public.%I for each row execute function public.operational_row_assign_and_guard_scope()',
+    v_trigger,
+    tbl
+  );
+
+  if exists (
+    select 1 from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relname = tbl and c.relrowsecurity
+  ) then
+    execute format('drop policy if exists %I on public.%I', v_policy, tbl);
+    execute format(
+      'create policy %I on public.%I as restrictive for all to authenticated using (public.operational_scope_visible(scope_id)) with check (public.operational_scope_visible(scope_id))',
+      v_policy,
+      tbl
+    );
+  end if;
+end $$;
+
+-- Compliance helper EXECUTE privileges (restore authenticated + service_role)
+do $$
+begin
+  if to_regprocedure('public.academic_document_requirement_matches_student(uuid,uuid)') is not null then
+    execute 'grant execute on function public.academic_document_requirement_matches_student(uuid, uuid) to authenticated, service_role';
+  end if;
+  if to_regprocedure('public.academic_compliance_can_review_student(uuid)') is not null then
+    execute 'grant execute on function public.academic_compliance_can_review_student(uuid) to authenticated, service_role';
+  end if;
+  if to_regprocedure('public.academic_compliance_coordinator_can_review_student(uuid)') is not null then
+    execute 'grant execute on function public.academic_compliance_coordinator_can_review_student(uuid) to authenticated, service_role';
+  end if;
+end $$;
+
+notify pgrst, 'reload schema';
+
+-- Post-rollback integrity notices (operator compares to Production baselines)
+do $$
+declare
+  v_access_md5 text;
+  v_path_md5 text;
+  v_req_md5 text;
+  v_stu_md5 text;
+begin
+  if to_regprocedure('public.academic_documents_storage_can_access(text)') is not null then
+    v_access_md5 := md5(pg_get_functiondef('public.academic_documents_storage_can_access(text)'::regprocedure));
+    raise notice 'ROLLBACK_STORAGE_CAN_ACCESS_MD5=% (expected Production 5abb0f0f632e4961ed8a851200ac22fa)', v_access_md5;
+  end if;
+  if to_regprocedure('public.academic_documents_storage_path_kind(text)') is not null then
+    v_path_md5 := md5(pg_get_functiondef('public.academic_documents_storage_path_kind(text)'::regprocedure));
+    raise notice 'ROLLBACK_PATH_KIND_MD5=% (expected Production 9f96975757be959dac317bcfed0b6eba)', v_path_md5;
+  end if;
+  if to_regprocedure('public.academic_documents_storage_submission_requirement_id(text)') is not null then
+    v_req_md5 := md5(pg_get_functiondef('public.academic_documents_storage_submission_requirement_id(text)'::regprocedure));
+    raise notice 'ROLLBACK_REQ_ID_MD5=% (expected Production bac8638dcfcc2deba687776c0bc85d62)', v_req_md5;
+  end if;
+  if to_regprocedure('public.academic_documents_storage_submission_student_id(text)') is not null then
+    v_stu_md5 := md5(pg_get_functiondef('public.academic_documents_storage_submission_student_id(text)'::regprocedure));
+    raise notice 'ROLLBACK_STUDENT_ID_MD5=% (expected Production 652e231d10c471934d279b9399633862)', v_stu_md5;
+  end if;
+end $$;
