@@ -728,7 +728,16 @@ export const admissionLeadInputSchema = z
   .object({
     firstName: requiredTrimmed(MAX_PERSON_NAME, "First name"),
     middleName: optionalTrimmed(MAX_PERSON_NAME),
-    lastName: requiredTrimmed(MAX_PERSON_NAME, "Last name"),
+    /** Optional on manual create; blank becomes "-" (same sentinel as bulk import). */
+    lastName: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = typeof value === "string" ? value.trim() : "";
+        return next.length === 0 ? "-" : next;
+      })
+      .refine((value) => value.length <= MAX_PERSON_NAME, "Last name is too long."),
     email: optionalEmailSchema,
     mobile: mobileSchema,
     alternateMobile: optionalTrimmed(MAX_MOBILE).refine(
@@ -751,9 +760,9 @@ export const admissionLeadInputSchema = z
       )
       .refine((value) => value.length > 0, "Source is required."),
     enquirySummary: optionalTrimmed(1000),
-    /** Prior / feeder college name (optional dropdown + Other). */
+    /** Prior / feeder college name (optional free text). */
     collegeName: optionalTrimmed(160),
-    /** Prior college degree / qualification (optional dropdown + Other). */
+    /** Prior college degree / department / qualification (optional free text). */
     collegeDegree: optionalTrimmed(80),
     assignedToUserId: optionalUuid,
     nextFollowUpAt: optionalDateTime,

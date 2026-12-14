@@ -2657,6 +2657,10 @@ export type AdmissionLeadImportRowNormalizedPayload = {
   source: string;
   counsellorUserId: string | null;
   enquirySummary: string | null;
+  /** Prior / feeder college name (optional free text). */
+  collegeName: string | null;
+  /** Prior degree / department / qualification (optional free text). */
+  collegeDegree: string | null;
   unresolved?: {
     programmeCode?: string | null;
     offeringCode?: string | null;
@@ -3281,6 +3285,8 @@ export const ADMISSION_IMPORT_TARGET_FIELDS = [
   "middle_name",
   "mobile",
   "email",
+  "college_name",
+  "college_degree",
   "programme_code",
   "offering_code",
   "source",
@@ -3296,12 +3302,14 @@ export const ADMISSION_IMPORT_TARGET_FIELD_LABELS: Record<AdmissionImportTargetF
   last_name: "Last Name (optional)",
   middle_name: "Middle Name",
   mobile: "Mobile Number",
-  email: "Email",
-  programme_code: "Programme",
-  offering_code: "Offering",
-  source: "Lead Source",
-  counsellor_email: "Counsellor Email",
-  enquiry_summary: "Enquiry Summary",
+  email: "Email (optional)",
+  college_name: "College Name (optional)",
+  college_degree: "College Degree / Dept (optional)",
+  programme_code: "Programme (optional)",
+  offering_code: "Offering (optional)",
+  source: "Lead Source (optional)",
+  counsellor_email: "Counsellor Email (optional)",
+  enquiry_summary: "Enquiry Summary (optional)",
   ignore: "Ignore Column",
 };
 
