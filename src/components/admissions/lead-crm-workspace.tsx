@@ -3106,6 +3106,8 @@ export function LeadCrmWorkspace({
             <dl className="m-0 min-w-0 max-w-full divide-y divide-[var(--issm-line)]">
               <InfoRow label="Programme" value={programmeLabel} />
               <InfoRow label="Offering" value={lead.offering_label ?? "—"} />
+              <InfoRow label="College name" value={lead.college_name?.trim() || "—"} />
+              <InfoRow label="College degree" value={lead.college_degree?.trim() || "—"} />
               <InfoRow
                 label="Received"
                 value={formatDateTime(lead.intake_received_at ?? lead.created_at, timeZone)}

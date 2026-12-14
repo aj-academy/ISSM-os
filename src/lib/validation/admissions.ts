@@ -751,6 +751,10 @@ export const admissionLeadInputSchema = z
       )
       .refine((value) => value.length > 0, "Source is required."),
     enquirySummary: optionalTrimmed(1000),
+    /** Prior / feeder college name (optional dropdown + Other). */
+    collegeName: optionalTrimmed(160),
+    /** Prior college degree / qualification (optional dropdown + Other). */
+    collegeDegree: optionalTrimmed(80),
     assignedToUserId: optionalUuid,
     nextFollowUpAt: optionalDateTime,
   })

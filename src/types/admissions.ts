@@ -790,6 +790,10 @@ export type AdmissionLead = {
   alternate_mobile: string | null;
   programme_id: string | null;
   admission_program_offering_id: string | null;
+  /** Prior / feeder college name (staff create; optional). */
+  college_name?: string | null;
+  /** Prior college degree / qualification (staff create; optional). */
+  college_degree?: string | null;
   /** Acquisition source catalogue code (legacy enum codes + institution vendors). */
   source: string;
   /** FK to admission_lead_sources when master/attribution migration is applied. */

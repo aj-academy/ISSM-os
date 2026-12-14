@@ -439,7 +439,8 @@ async function enrichLeadContributionAttribution(
  */
 const LEAD_LIST_SELECT = `
   id, institution_id, lead_number, first_name, middle_name, last_name, email, mobile,
-  alternate_mobile, programme_id, admission_program_offering_id, source, primary_source_id, status,
+  alternate_mobile, programme_id, admission_program_offering_id, college_name, college_degree,
+  source, primary_source_id, status,
   assigned_to_user_id, enquiry_summary, next_follow_up_at, converted_applicant_id,
   converted_application_id, converted_at, external_provider, external_lead_id,
   external_form_or_campaign, intake_received_at, created_at, updated_at, created_by, updated_by,
@@ -456,7 +457,8 @@ const LEAD_LIST_SELECT = `
  */
 const LEAD_DESK_PAGE_SELECT = `
   id, institution_id, lead_number, first_name, middle_name, last_name, email, mobile,
-  alternate_mobile, programme_id, admission_program_offering_id, source, primary_source_id, status,
+  alternate_mobile, programme_id, admission_program_offering_id, college_name, college_degree,
+  source, primary_source_id, status,
   assigned_to_user_id, enquiry_summary, next_follow_up_at, converted_applicant_id,
   converted_application_id, converted_at, external_provider, external_lead_id,
   external_form_or_campaign, intake_received_at, created_at, updated_at, created_by, updated_by
@@ -2607,6 +2609,25 @@ export async function createLead(
   }
 
   const leadId = payload.lead.id;
+  let createdLead = payload.lead;
+
+  // College fields are optional and outside the intake RPC; stamp after create.
+  if (data.collegeName || data.collegeDegree) {
+    const { data: stamped, error: stampError } = await supabase
+      .from("admission_leads")
+      .update({
+        college_name: data.collegeName,
+        college_degree: data.collegeDegree,
+        updated_by: ctx.session.user.id,
+      })
+      .eq("id", leadId)
+      .eq("institution_id", institutionId)
+      .select("*")
+      .maybeSingle();
+    if (!stampError && stamped) {
+      createdLead = stamped as AdmissionLead;
+    }
+  }
 
   if (catalogueSourceId) {
     try {
@@ -2637,7 +2658,7 @@ export async function createLead(
   );
   return {
     outcome: "CREATED",
-    lead: payload.lead,
+    lead: createdLead,
     existingLeadId: null,
     emailMatchLeadId: null,
     reason: null,
@@ -2679,6 +2700,8 @@ export async function updateLead(input: unknown, clientInstitutionId: string) {
       alternate_mobile: data.alternateMobile,
       programme_id: data.programmeId,
       admission_program_offering_id: data.admissionProgramOfferingId,
+      college_name: data.collegeName,
+      college_degree: data.collegeDegree,
       source: data.source,
       enquiry_summary: data.enquirySummary,
       assigned_to_user_id: nextOwner,
