@@ -46,22 +46,45 @@ export async function POST(request: Request) {
     } = body;
 
     if (countsOnly) {
-      const queueCounts = await countLeadQueues(null, { ctx, filters: listFields });
-      return NextResponse.json(
-        {
-          ok: true,
-          rows: [],
-          total: 0,
-          totalExact: false,
-          page: 1,
-          pageSize: 50,
-          nextCursor: null,
-          queueCounts,
-          queueCountsUnavailable: false,
-          catalogues: null,
-        },
-        { headers: NO_STORE_HEADERS },
-      );
+      try {
+        const queueCounts = await countLeadQueues(null, { ctx, filters: listFields });
+        return NextResponse.json(
+          {
+            ok: true,
+            rows: [],
+            total: 0,
+            totalExact: false,
+            page: 1,
+            pageSize: 50,
+            nextCursor: null,
+            queueCounts,
+            queueCountsUnavailable: false,
+            catalogues: null,
+          },
+          { headers: NO_STORE_HEADERS },
+        );
+      } catch (countsError) {
+        const safe = toSafeClientError(countsError);
+        if (safe.code === "UNAUTHENTICATED" || safe.code === "FORBIDDEN") {
+          throw countsError;
+        }
+        logger.warn("Lead Desk countsOnly KPI refresh degraded", { code: safe.code });
+        return NextResponse.json(
+          {
+            ok: true,
+            rows: [],
+            total: 0,
+            totalExact: false,
+            page: 1,
+            pageSize: 50,
+            nextCursor: null,
+            queueCounts: null,
+            queueCountsUnavailable: true,
+            catalogues: null,
+          },
+          { headers: NO_STORE_HEADERS },
+        );
+      }
     }
     const institutionId = ctx.session.user.institution_id;
     const supabase = await createAuthenticatedServerClient();

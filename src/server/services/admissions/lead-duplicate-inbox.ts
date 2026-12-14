@@ -45,42 +45,21 @@ function canViewAllDuplicateInbox(ctx: AdmissionsAccessContext) {
   return ctx.canManageLeadSources;
 }
 
-/** Live may lag behind the recorded_by migration; never crash the inbox on schema lag. */
-function isMissingRecordedByColumnError(
-  error: { message?: string; code?: string } | null | undefined,
-) {
-  const message = String(error?.message ?? "").toLowerCase();
-  const code = String(error?.code ?? "");
-  if (!(code === "42703" || code === "PGRST204" || message.includes("recorded_by"))) {
-    return false;
-  }
-  return (
-    message.includes("does not exist") ||
-    message.includes("could not find") ||
-    message.includes("schema cache") ||
-    code === "42703" ||
-    code === "PGRST204"
-  );
-}
-
 const DUPLICATE_INBOX_LIST_COLUMNS =
   "id, status, duplicate_type, match_reason, incoming_first_name, incoming_last_name, incoming_mobile, incoming_email, source_code, vendor_label, import_batch_id, intake_event_id, existing_lead_id, received_at";
 
-type DuplicateInboxActorScopeMode = "recorded_by" | "vendor_label";
-
 type DuplicateInboxActorFilterQuery<T> = {
-  eq: (column: "recorded_by" | "vendor_label", value: string) => T;
+  eq: (column: "vendor_label", value: string) => T;
 };
 
-/** Prefer recorded_by; fall back to historical STAFF:<uuid> vendor labels when the column is absent. */
+/**
+ * Scope non-admin Duplicate Inbox queries to the actor's STAFF:<uuid> vendor_label marker
+ * (canonical Production/QA schema locked by PR #423; no recorded_by column exists).
+ */
 function applyDuplicateInboxActorScope<T extends DuplicateInboxActorFilterQuery<T>>(
   query: T,
   actorUserId: string,
-  mode: DuplicateInboxActorScopeMode,
 ): T {
-  if (mode === "recorded_by") {
-    return query.eq("recorded_by", actorUserId);
-  }
   return query.eq("vendor_label", `STAFF:${actorUserId}`);
 }
 
@@ -113,6 +92,20 @@ export type RecordDuplicateSubmissionInput = {
   suppressNotification?: boolean;
 };
 
+/**
+ * Prevent untrusted vendorLabel inputs from spoofing internal STAFF:<uuid> actor markers.
+ */
+function sanitizeDuplicateVendorLabel(
+  vendorLabel: string | null | undefined,
+  actorUserId: string | null | undefined,
+): string | null {
+  const trimmed = vendorLabel?.trim() ?? "";
+  if (trimmed && !/^staff:/i.test(trimmed)) {
+    return trimmed;
+  }
+  return actorUserId ? `STAFF:${actorUserId}` : null;
+}
+
 /** Idempotent insert for inbox rows (unique on import_row_id / intake_event_id). */
 export async function recordDuplicateSubmission(input: RecordDuplicateSubmissionInput) {
   requireConfigured();
@@ -129,34 +122,20 @@ export async function recordDuplicateSubmission(input: RecordDuplicateSubmission
     incoming_email: input.incomingEmail ?? null,
     source_code: input.sourceCode ?? null,
     source_id: input.sourceId ?? null,
-    vendor_label: input.vendorLabel ?? null,
+    vendor_label: sanitizeDuplicateVendorLabel(input.vendorLabel, input.actorUserId),
     import_batch_id: input.importBatchId ?? null,
     import_row_id: input.importRowId ?? null,
     intake_event_id: input.intakeEventId ?? null,
     existing_lead_id: input.existingLeadId ?? null,
     attribution_id: input.attributionId ?? null,
     received_at: input.receivedAt ?? new Date().toISOString(),
-    // Drives user-scoped Duplicate Inbox visibility for non-admin staff.
-    recorded_by: input.actorUserId ?? null,
   };
 
-  let insertResult = await supabase
+  const { data, error } = await supabase
     .from("admission_lead_duplicate_submissions")
     .insert(payload)
     .select("id")
     .maybeSingle();
-
-  // Schema lag: column not on live yet — persist the row without recorded_by.
-  if (insertResult.error && isMissingRecordedByColumnError(insertResult.error)) {
-    const { recorded_by: _recordedBy, ...legacyPayload } = payload;
-    insertResult = await supabase
-      .from("admission_lead_duplicate_submissions")
-      .insert(legacyPayload)
-      .select("id")
-      .maybeSingle();
-  }
-
-  const { data, error } = insertResult;
   if (error) {
     // Unique violation = already recorded (import_row_id / intake_event_id).
     if (error.code === "23505") return { id: null as string | null, created: false };
@@ -331,47 +310,40 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
   const seeAll = canViewAllDuplicateInbox(ctx);
   const actorUserId = ctx.session.user.id;
 
-  const buildQuery = (scopeMode: DuplicateInboxActorScopeMode | null) => {
-    let query = supabase
-      .from("admission_lead_duplicate_submissions")
-      .select(
-        DUPLICATE_INBOX_LIST_COLUMNS,
-        // Estimated: exact total is not worth multi-second desk latency on this inbox.
-        { count: "estimated" },
-      )
-      .eq("institution_id", ctx.session.user.institution_id)
-      .order("received_at", { ascending: false })
-      .range(from, to);
+  let query = supabase
+    .from("admission_lead_duplicate_submissions")
+    .select(
+      DUPLICATE_INBOX_LIST_COLUMNS,
+      // Estimated: exact total is not worth multi-second desk latency on this inbox.
+      { count: "estimated" },
+    )
+    .eq("institution_id", ctx.session.user.institution_id)
+    .order("received_at", { ascending: false })
+    .range(from, to);
 
-    // Defense in depth with RLS: non-admins only see duplicates they recorded.
-    if (scopeMode) {
-      query = applyDuplicateInboxActorScope(query, actorUserId, scopeMode);
-    }
-
-    if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
-    if (input.duplicateType && input.duplicateType !== "ALL") {
-      query = query.eq("duplicate_type", input.duplicateType);
-    }
-    if (input.sourceCode && input.sourceCode !== "ALL") {
-      query = query.eq("source_code", input.sourceCode);
-    }
-    if (input.importBatchId) query = query.eq("import_batch_id", input.importBatchId);
-    if (input.from) query = query.gte("received_at", input.from);
-    if (input.to) query = query.lte("received_at", input.to);
-    if (input.search?.trim()) {
-      const q = `%${input.search.trim()}%`;
-      query = query.or(
-        `incoming_mobile.ilike.${q},incoming_email.ilike.${q},incoming_first_name.ilike.${q},incoming_last_name.ilike.${q}`,
-      );
-    }
-    return query;
-  };
-
-  let listResult = await buildQuery(seeAll ? null : "recorded_by");
-  if (listResult.error && !seeAll && isMissingRecordedByColumnError(listResult.error)) {
-    listResult = await buildQuery("vendor_label");
+  // Defense in depth with RLS: non-admins only see duplicates stamped with their STAFF:<uuid> marker.
+  if (!seeAll) {
+    query = applyDuplicateInboxActorScope(query, actorUserId);
   }
-  const { data, error, count } = listResult;
+
+  if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
+  if (input.duplicateType && input.duplicateType !== "ALL") {
+    query = query.eq("duplicate_type", input.duplicateType);
+  }
+  if (input.sourceCode && input.sourceCode !== "ALL") {
+    query = query.eq("source_code", input.sourceCode);
+  }
+  if (input.importBatchId) query = query.eq("import_batch_id", input.importBatchId);
+  if (input.from) query = query.gte("received_at", input.from);
+  if (input.to) query = query.lte("received_at", input.to);
+  if (input.search?.trim()) {
+    const q = `%${input.search.trim()}%`;
+    query = query.or(
+      `incoming_mobile.ilike.${q},incoming_email.ilike.${q},incoming_first_name.ilike.${q},incoming_last_name.ilike.${q}`,
+    );
+  }
+
+  const { data, error, count } = await query;
   if (error) throw new AppError("INTERNAL_ERROR");
 
   const leadIds = [...new Set((data ?? []).map((row) => row.existing_lead_id).filter(Boolean))] as string[];
@@ -543,28 +515,12 @@ export async function countDuplicateInboxQueues() {
   const seeAll = canViewAllDuplicateInbox(ctx);
   const actorUserId = ctx.session.user.id;
 
-  let scopeMode: DuplicateInboxActorScopeMode | null = seeAll ? null : "recorded_by";
-  if (scopeMode === "recorded_by") {
-    // One probe so schema-lag fallback does not multiply 6 failed round-trips.
-    const probeBase = supabase
-      .from("admission_lead_duplicate_submissions")
-      .select("id", { count: "estimated", head: true })
-      .eq("institution_id", institutionId);
-    const probe = applyDuplicateInboxActorScope(probeBase, actorUserId, "recorded_by");
-    const probed = await probe;
-    if (probed.error && isMissingRecordedByColumnError(probed.error)) {
-      scopeMode = "vendor_label";
-    } else if (probed.error) {
-      throw new AppError("INTERNAL_ERROR");
-    }
-  }
-
   const base = () => {
     let q = supabase
       .from("admission_lead_duplicate_submissions")
       .select("id", { count: "estimated", head: true })
       .eq("institution_id", institutionId);
-    if (scopeMode) q = applyDuplicateInboxActorScope(q, actorUserId, scopeMode);
+    if (!seeAll) q = applyDuplicateInboxActorScope(q, actorUserId);
     return q;
   };
 

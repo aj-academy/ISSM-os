@@ -63,17 +63,16 @@ describe("institution-wide lead duplicate detection (cross-counsellor)", () => {
     expect(leads).toContain("Staff re-entry matched an existing lead.");
   });
 
-  it("Duplicate Inbox persists recorded_by and scopes non-admin list to self", () => {
+  it("Duplicate Inbox uses canonical vendor_label actor scoping without non-existent recorded_by queries", () => {
     const inbox = read("src/server/services/admissions/lead-duplicate-inbox.ts");
     const page = read("src/app/(protected)/admissions/duplicates/page.tsx");
     const nav = read("src/lib/navigation/module-links.ts");
-    const migration = read(
-      "supabase/migrations/20261209120000_admissions_duplicate_inbox_recorded_by_scope.sql",
+    const initPlanMigration = read(
+      "supabase/migrations/20261212150000_admissions_p0_queue_counts_and_dup_inbox_initplan.sql",
     );
-    expect(inbox).toContain("recorded_by: input.actorUserId ?? null");
-    expect(inbox).toContain('query.eq("recorded_by", actorUserId)');
-    expect(inbox).toContain("isMissingRecordedByColumnError");
-    expect(inbox).toContain('buildQuery("vendor_label")');
+    expect(inbox).not.toContain('query.eq("recorded_by"');
+    expect(inbox).not.toContain("recorded_by:");
+    expect(inbox).toContain('query.eq("vendor_label", `STAFF:${actorUserId}`)');
     expect(inbox).toContain("canManageLeadSources");
     expect(inbox).toContain("canManageLeads");
     expect(page).toContain("canManageLeads");
@@ -81,8 +80,8 @@ describe("institution-wide lead duplicate detection (cross-counsellor)", () => {
       "Duplicate Inbox is available to Admissions ops managers and source managers.",
     );
     expect(nav).toContain("const showDuplicateInbox = isOps");
-    expect(migration).toContain("add column if not exists recorded_by");
-    expect(migration).toContain("is_admissions_lead_source_manager()");
-    expect(migration).toContain("recorded_by = (select auth.uid())");
+    expect(initPlanMigration).toContain("is_admissions_lead_ops_manager()");
+    expect(initPlanMigration).toContain("is_admissions_lead_source_manager()");
+    expect(initPlanMigration).not.toContain("recorded_by =");
   });
 });

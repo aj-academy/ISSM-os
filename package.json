@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "check:bundle-secrets": "node scripts/check-client-bundle-secrets.mjs",
+    "check:admissions-schema": "node scripts/check-admissions-schema-compat.mjs --static",
     "identities:dry-run": "node scripts/reset-compromised-dev-identities.mjs --dry-run",
     "identities:reset": "node scripts/reset-compromised-dev-identities.mjs",
     "identities:provision": "node scripts/provision-dev-identities.mjs",

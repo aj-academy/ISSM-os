@@ -43,6 +43,9 @@ jobs:
       - name: SQL writer guard
         run: npm run test:sql-writer-guard
 
+      - name: Admissions schema compatibility gate
+        run: npm run check:admissions-schema
+
       - name: Production build
         env:
           NODE_OPTIONS: --max-old-space-size=6144

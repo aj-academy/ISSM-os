@@ -140,13 +140,17 @@ export type WhatsAppInboxThreadResult = {
 function displayName(row: {
   full_name?: string | null;
   first_name?: string | null;
+  middle_name?: string | null;
   last_name?: string | null;
   email?: string | null;
 } | null): string | null {
   if (!row) return null;
   const full = String(row.full_name ?? "").trim();
   if (full) return full;
-  const parts = [row.first_name, row.last_name].filter(Boolean).join(" ").trim();
+  const parts = [row.first_name, row.middle_name, row.last_name]
+    .filter((part) => typeof part === "string" && part.trim().length > 0 && part.trim() !== "-")
+    .join(" ")
+    .trim();
   if (parts) return parts;
   return row.email ?? null;
 }
@@ -182,18 +186,38 @@ async function enrichConversations(
           .select(cols)
           .eq("institution_id", institutionId)
           .in("id", leadIds),
-      "id, full_name, first_name, last_name, lead_number, programme_label",
+      "id, first_name, middle_name, last_name, lead_number, programme_id",
     );
     const visibleLeads = await filterVisibleRows(
       (leadsRes.data ?? []) as unknown as Array<Record<string, unknown> & { scope_id?: string | null }>,
       scopeCtx,
       service,
     );
+    const programmeIds = [
+      ...new Set(
+        visibleLeads
+          .map((l) => l.programme_id)
+          .filter((id): id is string => typeof id === "string" && id.length > 0),
+      ),
+    ];
+    const programmeLabels = new Map<string, string>();
+    if (programmeIds.length > 0) {
+      const { data: progs } = await service
+        .from("programmes")
+        .select("id, code, name")
+        .eq("institution_id", institutionId)
+        .in("id", programmeIds);
+      for (const prog of (progs ?? []) as Array<{ id: string; code?: string | null; name?: string | null }>) {
+        const label = [prog.code, prog.name].filter(Boolean).join(" — ").trim();
+        if (label) programmeLabels.set(prog.id, label);
+      }
+    }
     for (const lead of visibleLeads) {
+      const progId = typeof lead.programme_id === "string" ? lead.programme_id : null;
       leadsById.set(lead.id as string, {
         full_name: displayName(lead as never),
         lead_number: (lead.lead_number as string | null) ?? null,
-        programme_label: (lead.programme_label as string | null) ?? null,
+        programme_label: progId ? (programmeLabels.get(progId) ?? null) : null,
       });
     }
   }

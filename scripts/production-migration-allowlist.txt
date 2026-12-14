@@ -129,3 +129,6 @@
 
 # Bulk import college stamp helper (fills college_name/degree after ACCEPTED rows).
 20261214130000_admissions_bulk_import_stamp_college_fields.sql
+
+# Security hardening: revoke anon/authenticated EXECUTE on bulk import college stamp RPC.
+20261214163000_admissions_bulk_import_stamp_college_fields_grants_lockdown.sql

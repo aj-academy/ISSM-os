@@ -81,7 +81,9 @@ async function assertRecordAccess(
     await assertRowVisibleToActor(scopeCtx, "admission_leads", input.leadId, { service });
     const { data: lead } = await service
       .from("admission_leads")
-      .select("id, assigned_to_user_id, institution_id, email, full_name, status, deleted_at")
+      .select(
+        "id, assigned_to_user_id, institution_id, email, first_name, middle_name, last_name, status, deleted_at",
+      )
       .eq("id", input.leadId)
       .eq("institution_id", institutionId)
       .maybeSingle();
