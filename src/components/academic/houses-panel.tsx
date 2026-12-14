@@ -12,6 +12,8 @@ import { AcademicIconAction, AcademicIconActions } from "@/components/academic/a
 
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 
+import { HouseStudentsDialog } from "@/components/academic/house-students-dialog";
+
 import { AdmissionsStatusBadge } from "@/components/admissions/ui";
 
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
@@ -46,11 +48,15 @@ export function HousesPanel({
 
   campusName,
 
+  openCreateSignal = 0,
+
 }: {
 
   houses: AcademicHouseRecord[];
 
   campusName: string;
+
+  openCreateSignal?: number;
 
 }) {
 
@@ -61,6 +67,18 @@ export function HousesPanel({
   const [creating, setCreating] = useState(false);
 
   const [statusTarget, setStatusTarget] = useState<AcademicHouseRecord | null>(null);
+
+  const [rosterHouse, setRosterHouse] = useState<AcademicHouseRecord | null>(null);
+
+  const [syncedCreateSignal, setSyncedCreateSignal] = useState(openCreateSignal);
+
+  if (openCreateSignal !== syncedCreateSignal) {
+
+    setSyncedCreateSignal(openCreateSignal);
+
+    if (openCreateSignal > 0) setCreating(true);
+
+  }
 
 
 
@@ -144,19 +162,9 @@ export function HousesPanel({
 
         defaultPageSize={50}
 
-        emptyMessage="No houses on this campus yet."
+        emptyMessage="No houses on this campus yet. Use Add House above to create the first house."
 
         noMatchMessage="No houses match this search."
-
-        toolbarEnd={
-
-          <Button size="compact" onClick={() => setCreating(true)}>
-
-            Add house
-
-          </Button>
-
-        }
 
         renderRow={(house) => (
 
@@ -216,6 +224,20 @@ export function HousesPanel({
 
                 />
 
+                <AcademicIconAction
+
+                  label={`Students in ${house.name}`}
+
+                  icon="enable"
+
+                  data-action="STUDENTS"
+
+                  data-record-id={house.id}
+
+                  onClick={() => setRosterHouse(house)}
+
+                />
+
                 {house.status === "ACTIVE" ? (
 
                   <AcademicIconAction
@@ -261,6 +283,24 @@ export function HousesPanel({
       />
 
 
+
+      {rosterHouse ? (
+
+        <HouseStudentsDialog
+
+          houseId={rosterHouse.id}
+
+          houseName={rosterHouse.name}
+
+          campusName={campusName}
+
+          allowAllocate={rosterHouse.status === "ACTIVE"}
+
+          onClose={() => setRosterHouse(null)}
+
+        />
+
+      ) : null}
 
       {viewing ? (
 

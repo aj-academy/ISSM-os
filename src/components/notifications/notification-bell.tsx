@@ -1,10 +1,15 @@
+"use client";
+
 import Link from "next/link";
 import { Bell } from "lucide-react";
-import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { useEffect, useState } from "react";
 import { notificationsHrefFromRoleLabel } from "@/lib/notifications/cta";
-import { countOwnUnreadNotifications } from "@/server/services/notifications/inbox";
 
-export async function NotificationBell({
+/**
+ * Client bell — count loads after paint so notifications never block shell /
+ * Academic Setup / Students navigation (was an async RSC await on every render).
+ */
+export function NotificationBell({
   roleLabel,
   iconOnly = false,
 }: {
@@ -12,15 +17,37 @@ export async function NotificationBell({
   iconOnly?: boolean;
 }) {
   const href = notificationsHrefFromRoleLabel(roleLabel);
+  const [count, setCount] = useState(0);
+
+  useEffect(() => {
+    if (!href) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void fetch("/api/notifications?limit=1&page=1", {
+        method: "GET",
+        cache: "no-store",
+        credentials: "same-origin",
+        signal: controller.signal,
+      })
+        .then(async (res) => {
+          if (!res.ok) return;
+          const data = (await res.json()) as { unreadCount?: number; enabled?: boolean };
+          if (cancelled || data.enabled === false) return;
+          setCount(typeof data.unreadCount === "number" ? data.unreadCount : 0);
+        })
+        .catch(() => {
+          /* transient — keep zero */
+        });
+    }, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [href]);
+
   if (!href) return null;
-  let count = 0;
-  if (isPublicSupabaseConfigured()) {
-    try {
-      count = await countOwnUnreadNotifications();
-    } catch {
-      count = 0;
-    }
-  }
 
   if (iconOnly) {
     return (

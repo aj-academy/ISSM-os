@@ -188,7 +188,7 @@ export function PeopleWorkspace({
     if (!configured || !deskAuthKey || deskAuthKey === "session") return;
     const triggerCheck = () => {
       if (document.visibilityState === "hidden") return;
-      void validateSoftDeskAuthScope(deskAuthKey, { minIntervalMs: 1000 }).then((check) => {
+      void validateSoftDeskAuthScope(deskAuthKey, { minIntervalMs: 15_000 }).then((check) => {
         if (!check.ok && activeAuthRef.current === deskAuthKey) {
           unauthorizedHandlerRef.current(check.message);
         }
@@ -751,7 +751,11 @@ export function PeopleWorkspace({
         knownTotal: reuseExactTotal ? total : cached.total,
         knownTotalExact: reuseExactTotal || Boolean(cached.totalExact),
       });
-      void validateSoftDeskAuthScope(useAuthKey, { force: true }).then((check) => {
+      // Background revalidation only — list JSON already re-auths. Keep force for campusSwitch.
+      void validateSoftDeskAuthScope(useAuthKey, {
+        force: Boolean(next.campusSwitch),
+        minIntervalMs: 30_000,
+      }).then((check) => {
         if (!check.ok && activeAuthRef.current === useAuthKey) {
           unauthorizedHandlerRef.current(check.message);
         }
@@ -1016,7 +1020,10 @@ export function PeopleWorkspace({
           return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
         });
       }
-      void validateSoftDeskAuthScope(useAuthKey, { force: true }).then((check) => {
+      void validateSoftDeskAuthScope(useAuthKey, {
+        force: Boolean(next.campusSwitch),
+        minIntervalMs: 30_000,
+      }).then((check) => {
         if (!check.ok && activeAuthRef.current === useAuthKey) {
           unauthorizedHandlerRef.current(check.message);
         }

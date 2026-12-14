@@ -66,6 +66,8 @@ export function StudentProfileDetailView({
   transferTargets = [],
   inModal = false,
   emailActionSlot,
+  sectionPending = null,
+  onSectionChange,
   onOpenAcademicRecord,
   onRefresh,
 }: {
@@ -73,6 +75,8 @@ export function StudentProfileDetailView({
   transferTargets?: TransferCampusTarget[];
   inModal?: boolean;
   emailActionSlot?: ReactNode;
+  sectionPending?: string | null;
+  onSectionChange?: (section: StudentProfileSection) => void;
   onOpenAcademicRecord?: () => void;
   onRefresh?: () => void;
 }) {
@@ -82,6 +86,11 @@ export function StudentProfileDetailView({
   const [editOpen, setEditOpen] = useState(false);
   const [editInitialTab, setEditInitialTab] = useState<"basic" | "academic" | "documents">("basic");
   const [docPending, startDocTransition] = useTransition();
+
+  function selectSection(section: StudentProfileSection) {
+    setActiveSection(section);
+    onSectionChange?.(section);
+  }
 
   const {
     student,
@@ -265,7 +274,7 @@ export function StudentProfileDetailView({
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setActiveSection(sec.id)}
+              onClick={() => selectSection(sec.id)}
               className={cn(
                 "cursor-pointer rounded-md border px-2.5 py-1.5 text-[12px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 active
@@ -278,6 +287,11 @@ export function StudentProfileDetailView({
           );
         })}
       </div>
+      {sectionPending ? (
+        <p className="m-0 text-[12px] text-[var(--issm-muted)]" aria-live="polite">
+          Loading {sectionPending}…
+        </p>
+      ) : null}
 
       {activeSection === "overview" ? (
         <div className="grid gap-4 lg:grid-cols-2">

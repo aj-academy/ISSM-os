@@ -191,13 +191,52 @@ export async function assertFacultyStudentAccess(studentProfileId: string) {
     return assertStudentHasActiveEnrolment(studentProfileId);
   }
   const enrolment = await assertStudentHasActiveEnrolment(studentProfileId);
-  await assertFacultySectionAccess({
-    programmeId: enrolment.programme_id,
-    batchId: enrolment.batch_id,
-    semesterId: enrolment.semester_id,
-    sectionId: enrolment.section_id,
-  });
-  return enrolment;
+
+  // Subject faculty mapping
+  const assignments = await getFacultyAssignmentsFromSession();
+  const subjectAllowed = assignments.some(
+    (row) =>
+      row.programme_id === enrolment.programme_id &&
+      row.batch_id === enrolment.batch_id &&
+      row.semester_id === enrolment.semester_id &&
+      row.section_id === enrolment.section_id,
+  );
+  if (subjectAllowed) return enrolment;
+
+  const supabase = await createAuthenticatedServerClient();
+
+  // Class teacher of the student's ACTIVE section
+  const { data: classTeacher } = await supabase
+    .from("section_class_teacher_assignments")
+    .select("id")
+    .eq("faculty_user_id", session.user.id)
+    .eq("section_id", enrolment.section_id)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+  if (classTeacher) return enrolment;
+
+  // Mentor of the student's ACTIVE house
+  const { data: houseAssign } = await supabase
+    .from("student_house_assignments")
+    .select("house_id")
+    .eq("student_profile_id", studentProfileId)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+  if (houseAssign?.house_id) {
+    const { data: mentor } = await supabase
+      .from("academic_house_mentor_assignments")
+      .select("id")
+      .eq("house_id", houseAssign.house_id)
+      .eq("faculty_user_id", session.user.id)
+      .eq("institution_id", session.user.institution_id)
+      .eq("status", "ACTIVE")
+      .maybeSingle();
+    if (mentor) return enrolment;
+  }
+
+  throw new AppError("FORBIDDEN", "You are not assigned to this student.");
 }
 
 export async function loadCoordinatorScopes(session: SessionUser): Promise<CoordinatorScope[]> {

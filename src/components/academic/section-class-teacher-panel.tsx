@@ -155,6 +155,28 @@ export function SectionClassTeacherPanel({
           {result && !result.ok ? <p className="text-[13px] text-destructive">{result.message}</p> : null}
         </form>
         <div>
+          <h3 className="text-[13px] font-semibold text-[var(--issm-ink)]">
+            Students in this section ({detail?.students.length ?? 0})
+          </h3>
+          {!detail || detail.students.length === 0 ? (
+            <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
+              No active enrolments in this section yet.
+            </p>
+          ) : (
+            <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded-md border border-[var(--issm-line)] p-2">
+              {detail.students.map((row) => (
+                <li
+                  key={row.assignmentId}
+                  className="flex flex-wrap items-baseline justify-between gap-2 px-2 py-1 text-[13px]"
+                >
+                  <span className="font-medium text-[var(--issm-ink)]">{row.fullName}</span>
+                  <span className="text-[var(--issm-muted)]">{row.registerNumber}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+        <div>
           <h3 className="text-[13px] font-semibold text-[var(--issm-ink)]">History</h3>
           {detail && detail.history.length === 0 ? (
             <p className="mt-1 text-[13px] text-[var(--issm-muted)]">No closed class teacher rows.</p>

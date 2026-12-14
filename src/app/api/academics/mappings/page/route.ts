@@ -59,12 +59,18 @@ export async function POST(request: Request) {
       },
       { expectedCampusId: body.expectedCampusId },
     );
-    const optionsPromise = includeOptions
-      ? import("@/server/services/academic-mapping/options").then((mod) =>
-          mod.listAcademicSelectOptions(),
-        )
-      : Promise.resolve(null);
-    const [list, options] = await Promise.all([listPromise, optionsPromise]);
+    const list = await listPromise;
+    let options: unknown = null;
+    if (includeOptions) {
+      try {
+        const mod = await import("@/server/services/academic-mapping/options");
+        options = await mod.listAcademicSelectOptions();
+      } catch (optionsError) {
+        logger.warn("academics.mappings.page options failed", {
+          code: toSafeClientError(optionsError).code,
+        });
+      }
+    }
     return NextResponse.json(
       {
         ok: true as const,
@@ -73,7 +79,7 @@ export async function POST(request: Request) {
         totalExact: true,
         page: base.page,
         pageSize: base.pageSize,
-        ...(includeOptions ? { options } : {}),
+        ...(includeOptions && options ? { options } : {}),
       },
       { headers: NO_STORE },
     );

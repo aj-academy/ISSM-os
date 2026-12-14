@@ -132,7 +132,9 @@ export default async function AcademicMastersPage({
         : Promise.resolve(options);
 
       if (tab === "faculty-assignments") {
-        const [campusResult, loadedAssignments, loadedAssignmentOptions] = await Promise.all([
+        // Isolate assignment rows from filter-option lookups so a dropdown failure
+        // cannot surface as "Unable to load faculty assignments".
+        const [campusResult, assignmentsResult, optionsResult] = await Promise.all([
           campusPromise,
           listTeachingAssignments({
             page: assignmentFilters.page,
@@ -146,8 +148,12 @@ export default async function AcademicMastersPage({
             sectionId: assignmentFilters.sectionId || undefined,
             subjectId: assignmentFilters.subjectId || undefined,
             facultyProfileId: assignmentFilters.facultyProfileId || undefined,
-          }),
-          listAcademicSelectOptions(),
+          })
+            .then((loaded) => ({ ok: true as const, loaded }))
+            .catch((error: unknown) => ({ ok: false as const, error })),
+          listAcademicSelectOptions()
+            .then((loaded) => ({ ok: true as const, loaded }))
+            .catch((error: unknown) => ({ ok: false as const, error })),
         ]);
         if (campusResult.error) {
           loadError = safeLoadMessage(
@@ -157,17 +163,39 @@ export default async function AcademicMastersPage({
         } else {
           setupCampus = campusResult.campus;
         }
-        initialAssignments = loadedAssignments.items;
-        initialAssignmentsTotal = loadedAssignments.total;
-        assignmentOptions = loadedAssignmentOptions;
-      } else if (tab === "houses" || tab === "mentors") {
-        const [loadedOptions, campusResult, houseRows, facultyRows] = await Promise.all([
-          optionsPromise,
+        if (assignmentsResult.ok) {
+          initialAssignments = assignmentsResult.loaded.items;
+          initialAssignmentsTotal = assignmentsResult.loaded.total;
+        } else {
+          loadError = safeLoadMessage(
+            assignmentsResult.error,
+            "Faculty assignments could not be loaded.",
+          );
+        }
+        if (optionsResult.ok) {
+          assignmentOptions = optionsResult.loaded;
+        }
+        // Options failure must not blank the assignments table; filters degrade gracefully.
+      } else if (tab === "houses") {
+        const [campusResult, houseRows] = await Promise.all([
+          campusPromise,
+          listAcademicHouses(),
+        ]);
+        if (campusResult.error) {
+          loadError = safeLoadMessage(
+            campusResult.error,
+            "Select a campus before campus-sensitive changes.",
+          );
+        } else {
+          setupCampus = campusResult.campus;
+        }
+        houses = houseRows;
+      } else if (tab === "mentors") {
+        const [campusResult, houseRows, facultyRows] = await Promise.all([
           campusPromise,
           listAcademicHouses(),
           listCampusAcademicsFaculty(),
         ]);
-        options = loadedOptions;
         if (campusResult.error) {
           loadError = safeLoadMessage(
             campusResult.error,

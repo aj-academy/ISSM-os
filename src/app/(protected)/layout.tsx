@@ -10,8 +10,6 @@ import { getServerEnv } from "@/lib/env/server";
 import { isStaffMoodCheckinEnabled } from "@/lib/wellbeing/staff-mood-feature";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { settleRouteAuthFailure } from "@/server/authz/settle-auth-failure";
-import { isNotificationsEnabledForCurrentUser } from "@/server/services/notifications/v1-inbox";
-
 export const dynamic = "force-dynamic";
 
 export default async function ProtectedLayout({
@@ -21,12 +19,14 @@ export default async function ProtectedLayout({
 }) {
   let renderedUserId: string | null = null;
   let institutionId = "";
+  // Do not await the notifications feature gate on the critical auth path — the
+  // provider /api/notifications response already returns enabled:false when off.
   let notificationsEnabled = false;
   try {
     const session = await requireActiveUser();
     renderedUserId = session.user.id;
     institutionId = session.user.institution_id ?? "";
-    notificationsEnabled = await isNotificationsEnabledForCurrentUser();
+    notificationsEnabled = Boolean(renderedUserId && institutionId);
   } catch (error) {
     await settleRouteAuthFailure(error, "SMART");
   }

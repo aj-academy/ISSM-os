@@ -26,14 +26,30 @@ import {
 import {
   assignAcademicHouseMentor,
   assignSectionClassTeacher,
+  assignStudentAcademicHouse,
   createAcademicHouse,
   getSectionClassTeacherDetail,
   listCampusAcademicsFaculty,
+  listCampusStudentsForHouseAssign,
+  listStudentsInAcademicHouse,
+  listStudentsInSection,
   setAcademicHouseStatus,
   updateAcademicHouse,
 } from "@/server/services/academic-mapping/campus-setup";
+import {
+  assignStudentsAcademicHouse,
+  listOwnClassTeacherRosters,
+  listOwnMenteeRosters,
+} from "@/server/services/academic-mapping/house-and-class-rosters";
 import type { AcademicsStaffScopeInput } from "@/types/academics-staff";
-import type { CampusFacultyOption, SectionClassTeacherDetail } from "@/types/academic-campus-setup";
+import type {
+  AcademicHouseStudentRow,
+  CampusFacultyOption,
+  FacultyClassTeacherSectionRoster,
+  FacultyMenteeRoster,
+  HouseAssignableStudentOption,
+  SectionClassTeacherDetail,
+} from "@/types/academic-campus-setup";
 
 export type MappingActionResult =
   | {
@@ -358,6 +374,104 @@ export async function loadCampusAcademicsFacultyAction(): Promise<
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Campus academics faculty list failed");
     }
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function assignStudentAcademicHouseAction(
+  formData: FormData,
+): Promise<MappingActionResult> {
+  return run("Student allocated to house.", [...SETUP_PATHS, "/academics/admin/students"], () =>
+    assignStudentAcademicHouse({
+      studentProfileId: fieldText(formData, "studentProfileId"),
+      houseId: fieldText(formData, "houseId"),
+      reason: fieldText(formData, "reason"),
+      clientCampusId: fieldText(formData, "campusId") || null,
+    }),
+  );
+}
+
+export async function assignStudentsAcademicHouseAction(
+  formData: FormData,
+): Promise<MappingActionResult> {
+  const raw = fieldText(formData, "studentProfileIds");
+  const studentProfileIds = raw
+    .split(/[\s,]+/)
+    .map((id) => id.trim())
+    .filter(Boolean);
+  return run(
+    studentProfileIds.length === 1
+      ? "Student allocated to house."
+      : `${studentProfileIds.length} students allocated to house.`,
+    [...SETUP_PATHS, "/academics/admin/students"],
+    () =>
+      assignStudentsAcademicHouse({
+        studentProfileIds,
+        houseId: fieldText(formData, "houseId"),
+        reason: fieldText(formData, "reason"),
+        clientCampusId: fieldText(formData, "campusId") || null,
+      }),
+  );
+}
+
+export async function loadHouseStudentsAction(
+  houseId: string,
+): Promise<{ ok: true; students: AcademicHouseStudentRow[] } | { ok: false; message: string }> {
+  try {
+    const students = await listStudentsInAcademicHouse(houseId);
+    return { ok: true, students };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function loadSectionStudentsAction(
+  sectionId: string,
+): Promise<{ ok: true; students: AcademicHouseStudentRow[] } | { ok: false; message: string }> {
+  try {
+    const students = await listStudentsInSection(sectionId);
+    return { ok: true, students };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function loadHouseAssignableStudentsAction(
+  search?: string,
+): Promise<
+  { ok: true; students: HouseAssignableStudentOption[] } | { ok: false; message: string }
+> {
+  try {
+    const students = await listCampusStudentsForHouseAssign(search);
+    return { ok: true, students };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function loadOwnClassTeacherRostersAction(): Promise<
+  { ok: true; rows: FacultyClassTeacherSectionRoster[] } | { ok: false; message: string }
+> {
+  try {
+    const rows = await listOwnClassTeacherRosters();
+    return { ok: true, rows };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function loadOwnMenteeRostersAction(): Promise<
+  { ok: true; rows: FacultyMenteeRoster[] } | { ok: false; message: string }
+> {
+  try {
+    const rows = await listOwnMenteeRosters();
+    return { ok: true, rows };
+  } catch (error) {
+    const safe = toSafeClientError(error);
     return { ok: false, message: safe.message };
   }
 }

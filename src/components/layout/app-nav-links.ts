@@ -112,6 +112,20 @@ export const facultyNavLinks: NavLink[] = [
     group: "My Work",
   },
   {
+    href: academicsPath("/academics/faculty/class-students"),
+    label: "My Class Students",
+    key: "class-students",
+    icon: "GraduationCap",
+    group: "My Work",
+  },
+  {
+    href: academicsPath("/academics/faculty/mentees"),
+    label: "My Mentees",
+    key: "mentees",
+    icon: "UserCheck",
+    group: "My Work",
+  },
+  {
     href: academicsPath("/academics/faculty/assessments"),
     label: "Assessments",
     key: "assessments",
