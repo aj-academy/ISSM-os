@@ -185,9 +185,99 @@ function runStaticGate() {
   if (!ok) process.exit(1);
 }
 
+/**
+ * Live PostgREST build-time release gate (runs inside `npm run build` on Vercel).
+ * Uses NEXT_PUBLIC_SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY already present in
+ * Vercel Production/Preview environments — skips only in secretless PR CI where
+ * `--static` already runs. Fails the build before deployment if any required
+ * Admissions column or RPC is missing in the target Supabase project.
+ */
+async function runBuildGate() {
+  const url = String(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim().replace(/\/+$/, "");
+  const serviceKey = String(process.env.SUPABASE_SERVICE_ROLE_KEY ?? "").trim();
+  const isVercel = String(process.env.VERCEL ?? "").trim() === "1";
+  const vercelEnv = String(process.env.VERCEL_ENV ?? "").trim().toLowerCase();
+
+  if (!url || !serviceKey) {
+    if (isVercel && vercelEnv === "production") {
+      console.error("BUILD_GATE_FAIL: Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in Production build.");
+      process.exit(1);
+    }
+    console.log(JSON.stringify({ mode: "build-gate", skipped: true, reason: "no_supabase_service_env" }));
+    return;
+  }
+
+  const headers = {
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+    "Content-Type": "application/json",
+  };
+
+  const failures = [];
+
+  // 1. Verify required columns on admission_leads and admission_lead_duplicate_submissions
+  for (const [table, cols] of Object.entries(REQUIRED_COLUMNS)) {
+    const res = await fetch(
+      `${url}/rest/v1/${table}?select=${encodeURIComponent(cols.join(","))}&limit=1`,
+      { headers },
+    );
+    if (!res.ok) {
+      const body = (await res.text()).slice(0, 300);
+      failures.push(`TABLE_SCHEMA_FAIL:${table}:HTTP_${res.status}:${body}`);
+    }
+  }
+
+  // 2. Verify required RPCs exist in PostgREST schema cache (non-404 / non-PGRST202)
+  const rpcProbes = [
+    {
+      name: "admissions_bulk_import_stamp_college_fields",
+      body: {
+        p_batch_id: "00000000-0000-0000-0000-000000000000",
+        p_institution_id: "00000000-0000-0000-0000-000000000000",
+      },
+    },
+    {
+      name: "count_admission_lead_queues_scoped",
+      body: {
+        p_institution_id: "00000000-0000-0000-0000-000000000000",
+        p_actor_user_id: "00000000-0000-0000-0000-000000000000",
+        p_assigned_to_user_id: null,
+        p_scope_ids: [],
+        p_include_unscoped: false,
+        p_today_start: "2026-01-01T00:00:00Z",
+        p_today_end: "2026-01-01T23:59:59Z",
+        p_lead_ids: null,
+        p_counsellor_scoped: true,
+        p_exclude_unassigned: true,
+        p_profile: "full",
+      },
+    },
+  ];
+
+  for (const probe of rpcProbes) {
+    const res = await fetch(`${url}/rest/v1/rpc/${probe.name}`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(probe.body),
+    });
+    if (!res.ok) {
+      const body = (await res.text()).slice(0, 300);
+      failures.push(`RPC_SCHEMA_FAIL:${probe.name}:HTTP_${res.status}:${body}`);
+    }
+  }
+
+  const ok = failures.length === 0;
+  console.log(JSON.stringify({ mode: "build-gate", vercelEnv: vercelEnv || "local", ok, failures }, null, 2));
+  if (!ok) process.exit(1);
+}
+
 async function main() {
   if (process.argv.includes("--static")) {
     runStaticGate();
+    return;
+  }
+  if (process.argv.includes("--build-gate")) {
+    await runBuildGate();
     return;
   }
   const arg = process.argv.find((a) => a.startsWith("--target="));
