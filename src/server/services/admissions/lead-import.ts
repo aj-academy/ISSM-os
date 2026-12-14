@@ -55,6 +55,8 @@ const FRIENDLY_TEMPLATE_HEADERS = [
   "Name",
   "Mobile Number",
   "Email",
+  "College Name",
+  "College Degree / Dept",
   "Programme",
   "Offering",
   "Lead Source",
@@ -123,11 +125,13 @@ export function getLeadImportTemplateCsv(): string {
   return toCsv(
     [...FRIENDLY_TEMPLATE_HEADERS],
     [
-      ["Ravi", "9361489738", "", "", "", "", "", ""],
+      ["Ravi", "9361489738", "", "", "", "", "", "", "", ""],
       [
         "Roja",
         "9361489739",
         "roja@gmail.com",
+        "Loyola College",
+        "B.Com",
         "MBA",
         "",
         "Walk-in",
@@ -144,11 +148,13 @@ export async function getLeadImportTemplateXlsx(): Promise<Uint8Array> {
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
     [...FRIENDLY_TEMPLATE_HEADERS],
-    ["Ravi", "9361489738", "", "", "", "", "", ""],
+    ["Ravi", "9361489738", "", "", "", "", "", "", "", ""],
     [
       "Roja",
       "9361489739",
       "roja@gmail.com",
+      "Loyola College",
+      "B.Com",
       "MBA",
       "",
       "Walk-in",

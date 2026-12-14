@@ -29,6 +29,7 @@ vi.mock("@/server/services/admissions/lead-intake", () => ({
 
 function installBulkImportRpc(db: MemoryDb) {
   db.rpc = {
+    admissions_bulk_import_stamp_college_fields: () => 0,
     admissions_bulk_import_process_valid_chunk: ({ p_limit }: { p_limit?: number }) => {
       h.rpcCalls += 1;
       const limit = Math.min(Math.max(Number(p_limit ?? 2000), 1), 5000);
@@ -183,6 +184,10 @@ describe("chunked lead import on the set-based RPC", () => {
     const origRpc = h.client.rpc.bind(h.client);
     const attemptedLimits: number[] = [];
     vi.spyOn(h.client, "rpc").mockImplementation(async (name, params) => {
+      // College stamp RPC has no p_limit; only count the set-based process chunk.
+      if (name !== "admissions_bulk_import_process_valid_chunk") {
+        return origRpc(name, params);
+      }
       const limit = Number((params as { p_limit?: number } | undefined)?.p_limit ?? 2000);
       attemptedLimits.push(limit);
       if (limit > 500) {
@@ -308,6 +313,7 @@ describe("chunked lead import on the set-based RPC", () => {
       "utf8",
     );
     expect(source).toContain("admissions_bulk_import_process_valid_chunk");
+    expect(source).toContain("admissions_bulk_import_stamp_college_fields");
     expect(source).toContain("LEAD_IMPORT_WORKER_TIME_BUDGET_MS");
     expect(source).not.toContain("from(\"admission_leads\").insert");
     expect(migration).toContain("format('import:%s:%s'");

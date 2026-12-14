@@ -123,3 +123,9 @@
 # PR #419 scoped bulk_lead_import capability (counsellor grant without Lead Ops elevation).
 # NIKHILESH: apply-one only after QA verify + explicit Production write approval.
 20261211170000_admissions_bulk_lead_import_capability.sql
+
+# PR #425 New Lead college name + college degree (nullable columns + length checks).
+20261212183000_admissions_lead_college_name_degree.sql
+
+# Bulk import college stamp helper (fills college_name/degree after ACCEPTED rows).
+20261214130000_admissions_bulk_import_stamp_college_fields.sql

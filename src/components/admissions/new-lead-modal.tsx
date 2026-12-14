@@ -15,11 +15,6 @@ import {
   admissionsTextareaClassName,
 } from "@/components/admissions/ui";
 import { canonicalIntakeMobile } from "@/lib/admissions/lead-intake-helpers";
-import {
-  ADMISSION_LEAD_COLLEGE_DEGREE_OPTIONS,
-  ADMISSION_LEAD_COLLEGE_NAME_OPTIONS,
-  ADMISSION_LEAD_COLLEGE_OTHER,
-} from "@/lib/admissions/lead-college-options";
 import { cn } from "@/lib/utils";
 import {
   createLeadAction,
@@ -123,10 +118,8 @@ export function NewLeadModal({
   const [email, setEmail] = useState(initialDraftEmail);
   const [dupAlertOpen, setDupAlertOpen] = useState(false);
   const [followUpDate, setFollowUpDate] = useState("");
-  const [collegeNameChoice, setCollegeNameChoice] = useState("");
-  const [collegeNameOther, setCollegeNameOther] = useState("");
-  const [collegeDegreeChoice, setCollegeDegreeChoice] = useState("");
-  const [collegeDegreeOther, setCollegeDegreeOther] = useState("");
+  const [collegeName, setCollegeName] = useState("");
+  const [collegeDegree, setCollegeDegree] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [source, setSource] = useState(defaultSource);
@@ -148,6 +141,8 @@ export function NewLeadModal({
       setMobile(nextMobile);
       setEmail(nextEmail);
       setFollowUpDate("");
+      setCollegeName("");
+      setCollegeDegree("");
       setFirstName("");
       setLastName("");
       setSource(defaultSource);
@@ -219,7 +214,7 @@ export function NewLeadModal({
   function validateCreateFields(): FieldErrors {
     const next: FieldErrors = {};
     if (!firstName.trim()) next.firstName = "First name is required.";
-    if (!lastName.trim()) next.lastName = "Last name is required.";
+    // Last name is optional (single-name college capture); server stores "-" when blank.
     if (mobile.length < 10) next.mobile = "Enter a valid 10-digit mobile number.";
     if (!isValidEmail(email)) next.email = "Enter a valid email address.";
     if (!source.trim()) next.source = "Source is required.";
@@ -333,7 +328,7 @@ export function NewLeadModal({
               <AdmissionsField
                 id="lastName"
                 label="Last name"
-                required
+                help="Optional."
                 error={fieldErrors.lastName}
               >
                 <Input
@@ -342,6 +337,7 @@ export function NewLeadModal({
                   autoComplete="family-name"
                   value={lastName}
                   aria-invalid={Boolean(fieldErrors.lastName)}
+                  placeholder="Optional"
                   className={cn(
                     sharpInputClassName,
                     fieldErrors.lastName && invalidControlClassName,
@@ -488,88 +484,32 @@ export function NewLeadModal({
               <AdmissionsField
                 id="collegeName"
                 label="College name"
-                help="Prior / feeder college (optional)."
+                help="Prior / feeder college (optional). Type freely."
               >
-                <select
-                  id="collegeNameChoice"
-                  className={sharpControlClassName}
-                  value={collegeNameChoice}
-                  onChange={(event) => {
-                    setCollegeNameChoice(event.target.value);
-                    if (event.target.value !== ADMISSION_LEAD_COLLEGE_OTHER) {
-                      setCollegeNameOther("");
-                    }
-                  }}
-                >
-                  <option value="">Select college</option>
-                  {ADMISSION_LEAD_COLLEGE_NAME_OPTIONS.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="hidden"
+                <Input
+                  id="collegeName"
                   name="collegeName"
-                  value={
-                    collegeNameChoice === ADMISSION_LEAD_COLLEGE_OTHER
-                      ? collegeNameOther.trim()
-                      : collegeNameChoice
-                  }
+                  value={collegeName}
+                  onChange={(event) => setCollegeName(event.target.value)}
+                  placeholder="Type college name"
+                  className={sharpInputClassName}
+                  maxLength={160}
                 />
-                {collegeNameChoice === ADMISSION_LEAD_COLLEGE_OTHER ? (
-                  <Input
-                    id="collegeNameOther"
-                    value={collegeNameOther}
-                    onChange={(event) => setCollegeNameOther(event.target.value)}
-                    placeholder="Enter college name"
-                    className={cn(sharpInputClassName, "mt-2")}
-                    maxLength={160}
-                  />
-                ) : null}
               </AdmissionsField>
               <AdmissionsField
                 id="collegeDegree"
-                label="College degree"
-                help="Prior degree / qualification (optional)."
+                label="College degree / dept"
+                help="Prior degree, department, or qualification (optional). Type freely."
               >
-                <select
-                  id="collegeDegreeChoice"
-                  className={sharpControlClassName}
-                  value={collegeDegreeChoice}
-                  onChange={(event) => {
-                    setCollegeDegreeChoice(event.target.value);
-                    if (event.target.value !== ADMISSION_LEAD_COLLEGE_OTHER) {
-                      setCollegeDegreeOther("");
-                    }
-                  }}
-                >
-                  <option value="">Select degree</option>
-                  {ADMISSION_LEAD_COLLEGE_DEGREE_OPTIONS.map((degree) => (
-                    <option key={degree} value={degree}>
-                      {degree}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="hidden"
+                <Input
+                  id="collegeDegree"
                   name="collegeDegree"
-                  value={
-                    collegeDegreeChoice === ADMISSION_LEAD_COLLEGE_OTHER
-                      ? collegeDegreeOther.trim()
-                      : collegeDegreeChoice
-                  }
+                  value={collegeDegree}
+                  onChange={(event) => setCollegeDegree(event.target.value)}
+                  placeholder="Type degree or department"
+                  className={sharpInputClassName}
+                  maxLength={80}
                 />
-                {collegeDegreeChoice === ADMISSION_LEAD_COLLEGE_OTHER ? (
-                  <Input
-                    id="collegeDegreeOther"
-                    value={collegeDegreeOther}
-                    onChange={(event) => setCollegeDegreeOther(event.target.value)}
-                    placeholder="Enter degree"
-                    className={cn(sharpInputClassName, "mt-2")}
-                    maxLength={80}
-                  />
-                ) : null}
               </AdmissionsField>
               {canAssignLeads ? (
                 <AdmissionsField id="assignedToUserId" label="Assigned staff">

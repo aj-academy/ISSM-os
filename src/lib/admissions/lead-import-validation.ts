@@ -177,6 +177,25 @@ export function validateLeadImportRow(
 
   const enquirySummary = (row.enquiry_summary ?? "").trim() || null;
 
+  const collegeNameRaw = (
+    row.college_name ??
+    row.college ??
+    row.feeder_college ??
+    row.prior_college ??
+    ""
+  ).trim();
+  const collegeName = collegeNameRaw ? collegeNameRaw.slice(0, 160) : null;
+
+  const collegeDegreeRaw = (
+    row.college_degree ??
+    row.degree ??
+    row.dept ??
+    row.department ??
+    row.qualification ??
+    ""
+  ).trim();
+  const collegeDegree = collegeDegreeRaw ? collegeDegreeRaw.slice(0, 80) : null;
+
   const hasUnresolved = Object.values(unresolved).some((value) => Boolean(value));
   const normalized: Partial<LeadImportNormalizedPayload> = {
     firstName,
@@ -189,6 +208,8 @@ export function validateLeadImportRow(
     source: source ?? LEAD_IMPORT_DEFAULT_SOURCE,
     counsellorUserId,
     enquirySummary,
+    collegeName,
+    collegeDegree,
     ...(hasUnresolved ? { unresolved } : {}),
   };
 

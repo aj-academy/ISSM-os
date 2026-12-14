@@ -22,6 +22,8 @@ const FRIENDLY_TEMPLATE_HEADERS = [
   "Name",
   "Mobile Number",
   "Email",
+  "College Name",
+  "College Degree / Dept",
   "Programme",
   "Offering",
   "Lead Source",
@@ -35,7 +37,7 @@ describe("admissions bulk lead import service", () => {
       expect(service).toContain(`"${header}"`);
     }
     const csv = toCsv(FRIENDLY_TEMPLATE_HEADERS, [
-      ["Ravi", "9361489738", "", "", "", "", "", ""],
+      ["Ravi", "9361489738", "", "", "", "", "", "", "", ""],
     ]);
     const rows = parseCsv(csv);
     expect(rows).toHaveLength(1);
