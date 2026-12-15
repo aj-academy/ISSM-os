@@ -75,7 +75,6 @@ import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
   buildLeadActivityEntries,
   formatLatestLeadActivityLabel,
-  type LeadActivityEntry,
   type LeadActivityKind,
 } from "@/lib/admissions/lead-activity-timeline";
 import {
@@ -185,7 +184,6 @@ export type LeadCrmWorkspaceProps = {
 type CrmTab = "activity" | "followups" | "calls" | "tasks" | "application";
 
 type ActivityKind = LeadActivityKind;
-type ActivityEntry = LeadActivityEntry;
 
 type ModalState =
   | { kind: "followup" }

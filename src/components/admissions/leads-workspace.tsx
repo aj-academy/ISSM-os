@@ -1824,6 +1824,7 @@ function AdmissionsLeadsWorkspaceView({
         />
       ) : null}
       <AdmissionsLeadWorkspaceDrawer
+        key={`${liveDeskId}:${liveDeskTab}`}
         data={liveDeskData}
         loading={liveDeskLoading}
         onClose={closeDesk}

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Mail, Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -141,10 +141,6 @@ export function AdmissionsLeadWorkspaceDrawer({
   const [tab, setTab] = useState<TabId>(initialTab);
   const formatDateTime = (value: string | null | undefined) =>
     formatAdmissionDateTime(value, timeZone);
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab, data?.lead.id]);
 
   function close() {
     if (onClose) {
