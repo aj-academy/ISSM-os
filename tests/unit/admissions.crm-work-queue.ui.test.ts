@@ -104,11 +104,12 @@ describe("admissions CRM work queue UI contracts", () => {
   });
 
   it("merges assignment, follow-up, call and task events into one lead timeline", () => {
-    expect(leadDetail).toContain("timelineItems");
-    expect(leadDetail).toContain("assignmentEvents.map");
-    expect(leadDetail).toContain("followups.map");
-    expect(leadDetail).toContain("calls.map");
-    expect(leadDetail).toContain("tasks.map");
+    const timeline = read("src/lib/admissions/lead-activity-timeline.ts");
+    expect(leadDetail).toContain("buildLeadActivityEntries");
+    expect(timeline).toContain("assignmentEvents.map");
+    expect(timeline).toContain("followups");
+    expect(timeline).toContain("calls.map");
+    expect(timeline).toContain("tasks.map");
   });
 
   it("links command center metrics to the work queue and exposes task/callback counts", () => {
