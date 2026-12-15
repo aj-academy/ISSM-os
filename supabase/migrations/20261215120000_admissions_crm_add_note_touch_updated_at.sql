@@ -1,5 +1,7 @@
 -- Additive: bump admission_leads.updated_at when a note is saved so Lead Desk
 -- "Updated" and activity-range filters stay aligned with Journey activity.
+-- Also scopes idempotent NOTE_ADDED replay to the requested lead_id so a reused
+-- client_request_id cannot return another lead's note within the same institution.
 -- Does not change note storage (admission_lead_crm_events NOTE_ADDED).
 
 create or replace function public.admissions_crm_add_note(
@@ -37,13 +39,18 @@ begin
   if v_req_id is not null then
     select * into v_ev
     from public.admission_lead_crm_events
-    where institution_id = v_inst and client_request_id = v_req_id and event_type = 'NOTE_ADDED'
+    where institution_id = v_inst
+      and lead_id = p_lead_id
+      and client_request_id = v_req_id
+      and event_type = 'NOTE_ADDED'
     limit 1;
     if found then
       if v_ev.followup_id is not null then
         select * into v_fu
         from public.admission_lead_followups
-        where id = v_ev.followup_id and institution_id = v_inst
+        where id = v_ev.followup_id
+          and institution_id = v_inst
+          and lead_id = p_lead_id
         limit 1;
       end if;
       return jsonb_build_object(
@@ -52,6 +59,20 @@ begin
         'staff_name', v_actor_name,
         'idempotent_replay', true
       );
+    end if;
+
+    -- Same institution request id already used on a different lead: refuse reuse.
+    if exists (
+      select 1
+      from public.admission_lead_crm_events
+      where institution_id = v_inst
+        and client_request_id = v_req_id
+        and event_type = 'NOTE_ADDED'
+        and lead_id <> p_lead_id
+      limit 1
+    ) then
+      raise exception 'ADMISSIONS_CONFLICT: client_request_id already used for another lead'
+        using errcode = '23505';
     end if;
   end if;
 
