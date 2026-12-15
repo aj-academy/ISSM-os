@@ -73,6 +73,11 @@ import {
 } from "@/lib/admissions/source-intelligence";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import {
+  buildLeadActivityEntries,
+  formatLatestLeadActivityLabel,
+  type LeadActivityKind,
+} from "@/lib/admissions/lead-activity-timeline";
+import {
   admissionsTelHref,
   admissionsWhatsAppChatUrl,
 } from "@/lib/admissions/phone-links";
@@ -89,7 +94,6 @@ import type {
 } from "@/server/services/admissions/crm-events";
 import {
   ADMISSION_CRM_TASK_STATUS_LABELS,
-  ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS,
   ADMISSION_LEAD_CALL_OUTCOME_LABELS,
   ADMISSION_LEAD_CALL_OUTCOMES,
   ADMISSION_LEAD_FOLLOWUP_STATUS_LABELS,
@@ -179,7 +183,7 @@ export type LeadCrmWorkspaceProps = {
 
 type CrmTab = "activity" | "followups" | "calls" | "tasks" | "application";
 
-type ActivityKind = "followup" | "call" | "task" | "assignment" | "crm" | "source";
+type ActivityKind = LeadActivityKind;
 
 type ModalState =
   | { kind: "followup" }
@@ -203,8 +207,6 @@ type ActionOutcome = {
 };
 
 type DatePreset = "all" | "today" | "7d" | "30d" | "custom";
-
-type ActivityEntry = TimelineItem & { time: string; kind: ActivityKind };
 
 function createClientRequestId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -265,20 +267,6 @@ const DATE_PRESETS: Array<{ id: DatePreset; label: string }> = [
 const ACTIVITY_PAGE_SIZE = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const CRM_TIMELINE_TITLES: Partial<Record<AdmissionLeadCrmEvent["event_type"], string>> = {
-  LEAD_RECEIVED: "Lead received",
-  LEAD_IMPORTED: "Lead imported",
-  LEAD_CREATED_FROM_INTEGRATION: "Lead created from integration",
-  INTEGRATION_DUPLICATE: "Repeat enquiry from integration (duplicate)",
-  PHONE_ACTION_OPENED: "Phone dialer opened",
-  EMAIL_COMPOSE_OPENED: "Email compose opened",
-  WHATSAPP_OPENED: "WhatsApp opened",
-  NOTE_ADDED: "Internal note added",
-  STATUS_CHANGED: "Lead status changed",
-  // LEAD_ASSIGNED / LEAD_REASSIGNED are rendered from assignment_events only
-  // to avoid duplicate timeline rows.
-};
-
 /* -------------------------------------------------------------------------- */
 /* Helpers                                                                    */
 /* -------------------------------------------------------------------------- */
@@ -322,214 +310,6 @@ function resolveDateRange(
     default:
       return { start: null, end: null };
   }
-}
-
-function buildActivityEntries({
-  assignmentEvents,
-  followups,
-  calls,
-  tasks,
-  crmEvents,
-  sourceAttributions,
-  communicationJobs = [],
-  timeZone = null,
-  intakeReceivedAt = null,
-  leadCreatedAt = null,
-}: {
-  assignmentEvents: AdmissionLeadAssignmentEvent[];
-  followups: AdmissionLeadFollowupRecord[];
-  calls: AdmissionLeadCall[];
-  tasks: AdmissionCrmTask[];
-  crmEvents: AdmissionLeadCrmEvent[];
-  sourceAttributions: AdmissionLeadSourceAttributionView[];
-  communicationJobs?: AdmissionCommunicationJob[];
-  timeZone?: string | null;
-  /** Original partner/intake receipt time — display only; does not rewrite CRM rows. */
-  intakeReceivedAt?: string | null;
-  leadCreatedAt?: string | null;
-}): ActivityEntry[] {
-  const noteFollowupIds = new Set(
-    crmEvents
-      .filter((event) => event.event_type === "NOTE_ADDED" && event.followup_id)
-      .map((event) => event.followup_id as string),
-  );
-  const hasStoredLeadReceived = crmEvents.some((event) => event.event_type === "LEAD_RECEIVED");
-  const lifecycleItems: ActivityEntry[] = [];
-  if (intakeReceivedAt && !hasStoredLeadReceived) {
-    lifecycleItems.push({
-      id: "lifecycle-lead-received",
-      kind: "crm",
-      title: "Lead received",
-      detail: undefined,
-      meta: formatDateTime(intakeReceivedAt, timeZone),
-      tone: "neutral",
-      time: intakeReceivedAt,
-    });
-  }
-  const timelineItems: ActivityEntry[] = [
-    ...lifecycleItems,
-    ...assignmentEvents.map((event) => ({
-      id: `assign-${event.id}`,
-      kind: "assignment" as const,
-      title: `${event.event_type.replaceAll("_", " ")}${
-        event.new_owner_name ? ` → ${event.new_owner_name}` : ""
-      }`,
-      detail: [
-        event.previous_owner_name ? `From: ${event.previous_owner_name}` : null,
-        event.assignment_mode
-          ? `Mode: ${ADMISSION_LEAD_ASSIGNMENT_MODE_LABELS[event.assignment_mode]}`
-          : null,
-        event.reason,
-      ]
-        .filter(Boolean)
-        .join(" · "),
-      meta: `${formatDateTime(event.performed_at, timeZone)}${
-        event.performed_by_name ? ` · ${event.performed_by_name}` : ""
-      }`,
-      tone: "neutral" as const,
-      time: event.performed_at,
-    })),
-    ...followups.map((item) =>
-      noteFollowupIds.has(item.id)
-        ? null
-        : {
-            id: `followup-${item.id}`,
-            kind: "followup" as const,
-            title:
-              item.status === "OPEN"
-                ? `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} scheduled · ${item.summary}`
-                : `${ADMISSION_LEAD_FOLLOWUP_TYPE_LABELS[item.follow_up_type]} ${
-                    item.status === "CANCELLED" ? "cancelled" : "completed"
-                  } · ${item.summary}`,
-            detail: item.outcome ? `Outcome: ${item.outcome}` : undefined,
-            meta: `${formatDateTime(item.due_at ?? item.occurred_at, timeZone)}${
-              item.created_by_name ? ` · ${item.created_by_name}` : ""
-            }`,
-            tone:
-              item.status === "COMPLETED"
-                ? ("success" as const)
-                : item.status === "CANCELLED"
-                  ? ("danger" as const)
-                  : ("neutral" as const),
-            time: item.due_at ?? item.occurred_at,
-          },
-    ).filter((entry): entry is NonNullable<typeof entry> => entry !== null),
-    ...calls.map((call) => ({
-      id: `call-${call.id}`,
-      kind: "call" as const,
-      title: `Call · ${ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}${
-        typeof call.duration_seconds === "number" && call.duration_seconds > 0
-          ? ` (${call.duration_seconds}s)`
-          : ""
-      }`,
-      detail: call.remarks ?? undefined,
-      meta: `${formatDateTime(call.called_at, timeZone)}${call.staff_name ? ` · ${call.staff_name}` : ""}`,
-      tone:
-        call.outcome === "CONNECTED"
-          ? ("success" as const)
-          : call.outcome === "NO_ANSWER" || call.outcome === "BUSY"
-            ? ("warning" as const)
-            : ("neutral" as const),
-      time: call.called_at,
-    })),
-    ...tasks.map((task) => ({
-      id: `task-${task.id}`,
-      kind: "task" as const,
-      title: `Task ${ADMISSION_CRM_TASK_STATUS_LABELS[task.status].toLowerCase()} · ${task.title}`,
-      detail: task.assigned_to_name ? `Owner: ${task.assigned_to_name}` : undefined,
-      meta: formatDateTime(task.due_at ?? task.created_at, timeZone),
-      tone:
-        task.status === "COMPLETED"
-          ? ("success" as const)
-          : task.status === "CANCELLED"
-            ? ("danger" as const)
-            : ("neutral" as const),
-      time: task.due_at ?? task.created_at,
-    })),
-    // Reschedule is not otherwise visible on the timeline (the follow-up item
-    // above only reflects its current due date), so surface it distinctly.
-    ...crmEvents
-      .filter((event) => event.event_type === "FOLLOW_UP_RESCHEDULED")
-      .map((event) => ({
-        id: `crm-event-${event.id}`,
-        kind: "followup" as const,
-        title: "Follow-up rescheduled",
-        detail:
-          event.from_value && event.to_value
-            ? `${formatDateTime(event.from_value, timeZone)} → ${formatDateTime(event.to_value, timeZone)}`
-            : undefined,
-        meta: `${formatDateTime(event.performed_at, timeZone)}${
-          event.performed_by_name ? ` · ${event.performed_by_name}` : ""
-        }`,
-        tone: "warning" as const,
-        time: event.performed_at,
-      })),
-    ...crmEvents
-      .filter((event) => CRM_TIMELINE_TITLES[event.event_type])
-      .map((event) => {
-        const statusDetail =
-          event.event_type === "STATUS_CHANGED" && event.from_value && event.to_value
-            ? `${event.from_value} → ${event.to_value}`
-            : null;
-        const noteDetail =
-          event.event_type === "NOTE_ADDED" && event.remarks
-            ? event.remarks.replace(/^Note:\s*/, "")
-            : event.remarks;
-        // Display-only: "Lead received" uses original intake time when known.
-        // Stored performed_at is left unchanged for auditing.
-        const displayTime =
-          event.event_type === "LEAD_RECEIVED" && intakeReceivedAt
-            ? intakeReceivedAt
-            : event.event_type === "LEAD_CREATED_FROM_INTEGRATION" && leadCreatedAt
-              ? leadCreatedAt
-              : event.performed_at;
-        return {
-          id: `crm-event-${event.id}`,
-          kind: "crm" as const,
-          title: CRM_TIMELINE_TITLES[event.event_type]!,
-          detail: statusDetail ?? noteDetail ?? undefined,
-          meta: `${formatDateTime(displayTime, timeZone)}${
-            event.performed_by_name ? ` · ${event.performed_by_name}` : ""
-          }`,
-          tone:
-            event.event_type === "INTEGRATION_DUPLICATE" ||
-            event.event_type === "PHONE_ACTION_OPENED" ||
-            event.event_type === "EMAIL_COMPOSE_OPENED" ||
-            event.event_type === "WHATSAPP_OPENED"
-              ? ("warning" as const)
-              : ("neutral" as const),
-          time: displayTime,
-        };
-      }),
-    ...communicationJobs.map((job) => ({
-      id: `comm-job-${job.id}`,
-      kind: "crm" as const,
-      title: `${job.channel} ${job.status.toLowerCase()}`,
-      detail: job.custom_subject || job.last_error_message || undefined,
-      meta: formatDateTime(job.delivered_at ?? job.sent_at ?? job.created_at, timeZone),
-      tone:
-        job.status === "FAILED"
-          ? ("danger" as const)
-          : job.status === "SENT" || job.status === "DELIVERED"
-            ? ("success" as const)
-            : ("neutral" as const),
-      time: job.delivered_at ?? job.sent_at ?? job.created_at,
-    })),
-    ...sourceAttributions.map((attr) => ({
-      id: `source-attr-${attr.id}`,
-      kind: "source" as const,
-      title: attr.is_primary
-        ? `Lead received · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`
-        : attr.origin === "APPLICATION"
-          ? `Application channel · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`
-          : `Existing lead received again · ${attr.source_name ?? admissionLeadSourceLabel(attr.source_code)}`,
-      detail: attr.form_or_campaign ?? attr.origin,
-      meta: formatDateTime(attr.first_seen_at, timeZone),
-      tone: "neutral" as const,
-      time: attr.first_seen_at,
-    })),
-  ];
-  return timelineItems.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1981,7 +1761,7 @@ export function LeadCrmWorkspace({
 
   const activityEntries = useMemo(
     () =>
-      buildActivityEntries({
+      buildLeadActivityEntries({
         assignmentEvents,
         followups,
         calls,
@@ -2005,6 +1785,10 @@ export function LeadCrmWorkspace({
       lead.intake_received_at,
       lead.created_at,
     ],
+  );
+  const latestActivityLabel = useMemo(
+    () => formatLatestLeadActivityLabel(activityEntries[0] ?? null, timeZone),
+    [activityEntries, timeZone],
   );
 
   const filteredActivity = useMemo(() => {
@@ -2215,14 +1999,14 @@ export function LeadCrmWorkspace({
                   tone={toneForLeadStatus(lead.status)}
                   className="rounded-full px-2.5 py-1"
                 />
-                {canChangeStatus ? (
-                  <button
-                    type="button"
-                    className="min-h-8 cursor-pointer rounded-full px-2.5 text-xs font-semibold text-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)]"
-                    onClick={() => setModal({ kind: "status" })}
+                {latestActivityLabel ? (
+                  <span
+                    className="inline-flex max-w-full items-center rounded-full border border-[var(--issm-line)] bg-[var(--issm-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--issm-ink)]"
+                    title={latestActivityLabel}
+                    data-testid="lead-header-latest-activity"
                   >
-                    Change
-                  </button>
+                    {latestActivityLabel}
+                  </span>
                 ) : null}
               </div>
             </div>

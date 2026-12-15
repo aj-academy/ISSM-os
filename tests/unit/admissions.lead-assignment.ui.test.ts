@@ -83,7 +83,9 @@ describe("admissions lead assignment UI contracts", () => {
   });
 
   it("shows lead assignment history and a reassign form gated by canManageLeadOps", () => {
-    expect(detail).toContain("assignmentEvents.map");
+    const timeline = read("src/lib/admissions/lead-activity-timeline.ts");
+    expect(detail).toContain("buildLeadActivityEntries");
+    expect(timeline).toContain("assignmentEvents.map");
     expect(detail).toContain("LeadAssignDialog");
     expect(detail).toContain("canManageLeadOps");
     expect(detailPage).toContain("listAssignmentEvents");

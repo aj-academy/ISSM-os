@@ -158,9 +158,11 @@ describe("admissions premium Lead Desk", () => {
     expect(cards).toContain("badgeFilledPink");
     expect(cards).toContain("badgeActivePink");
     expect(cards).not.toContain('from "next/link"');
-    expect(cards).toContain("cursor-default");
+    expect(cards).toContain("onQueueSelect");
+    expect(cards).toContain("cursor-pointer");
     expect(cards).toContain("filtersActive");
     expect(cards).toContain("lead-queue-filtered-badge");
+    expect(workspace).toContain("onQueueSelect={selectQueueBadge}");
     expect(workspace).toContain("filtersActive={hasExtraLeadFilters}");
     expect(workspace).toContain("queueBadgeFilterKey");
     expect(workspace).toContain("countsOnly: true");
@@ -234,7 +236,9 @@ describe("admissions premium Lead Desk", () => {
     expect(contacts).toContain('"PHONE"');
     expect(contacts).toContain("Copy");
     expect(contacts).toMatch(/does not mark the call completed|opens phone dialer/i);
-    expect(workspace).toContain("LeadListContactActions");
+    // Contact actions remain for Lead Dashboard / composers; Lead Desk Actions are Dashboard/Convert/Delete.
+    expect(workspace).toContain("LeadDeskRowActions");
+    expect(workspace).not.toContain("LeadListContactActions");
     expect(workspace).not.toContain('href={`/admissions/leads/${lead.id}#lead-calls`}');
   });
 
@@ -248,10 +252,9 @@ describe("admissions premium Lead Desk", () => {
     expect(whatsappHref("+91 98765 43210")).toContain("wa.me");
   });
 
-  it("ships dedicated mobile cards with icon actions and Open Profile", () => {
-    expect(workspace).toContain('layout="mobile-priority"');
-    expect(workspace).toContain("Open Profile");
-    expect(workspace).toContain("Quick View");
+  it("ships dedicated mobile cards with Dashboard/Convert/Delete actions", () => {
+    expect(workspace).toContain("LeadDeskRowActions");
+    expect(workspace).toContain('tab: "journey"');
     expect(workspace).toContain("min-[1025px]:hidden");
     expect(workspace).toContain("Next follow-up:");
   });

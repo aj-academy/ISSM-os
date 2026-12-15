@@ -30,7 +30,8 @@ describe("WhatsApp sales vs automation product alignment", () => {
   it("Lead Desk uses wa.me and tel: contact actions (not profile navigation for Call)", () => {
     const desk = read("src/components/admissions/leads-workspace.tsx");
     const contacts = read("src/components/admissions/lead-list-contact-actions.tsx");
-    expect(desk).toContain("LeadListContactActions");
+    // Desk Actions column is Dashboard/Convert/Delete; dialler helpers remain for Lead Dashboard / post-call host.
+    expect(desk).toContain("LeadDeskRowActions");
     expect(desk).not.toMatch(/href=\{`\/admissions\/leads\/\$\{lead\.id\}#lead-calls`\}/);
     expect(contacts).toContain("whatsappHref");
     expect(contacts).toContain("telHref");

@@ -18,6 +18,7 @@ import {
 import type { LifecycleStage } from "@/components/admissions/ui/lifecycle-stepper";
 import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import { buildLeadActivityEntries } from "@/lib/admissions/lead-activity-timeline";
 import { extractLatestReassignmentHint } from "@/lib/admissions/lead-journey-hint";
 import { leadListSourceName } from "@/lib/admissions/lead-list-presentation";
 import { admissionsTelHref } from "@/lib/admissions/phone-links";
@@ -125,6 +126,7 @@ export function AdmissionsLeadWorkspaceDrawer({
   onClose,
   loading = false,
   timeZone = null,
+  initialTab = "overview",
 }: {
   data: LeadWorkspaceDeskData | null;
   onClosePath?: string;
@@ -132,9 +134,11 @@ export function AdmissionsLeadWorkspaceDrawer({
   onClose?: () => void;
   loading?: boolean;
   timeZone?: string | null;
+  /** Open Journey (or another tab) when the drawer is opened from Lead Desk. */
+  initialTab?: TabId;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<TabId>("overview");
+  const [tab, setTab] = useState<TabId>(initialTab);
   const formatDateTime = (value: string | null | undefined) =>
     formatAdmissionDateTime(value, timeZone);
 
@@ -171,59 +175,16 @@ export function AdmissionsLeadWorkspaceDrawer({
 
   const assignmentEvents = data.assignmentEvents ?? [];
   const previousCounsellorHint = extractLatestReassignmentHint(assignmentEvents);
-  const filteredCrmEvents =
-    assignmentEvents.length > 0
-      ? data.crmEvents.filter(
-          (event) => event.event_type !== "LEAD_ASSIGNED" && event.event_type !== "LEAD_REASSIGNED",
-        )
-      : data.crmEvents;
 
-  const journeyItems: (TimelineItem & { time: string })[] = [
-    ...assignmentEvents.map((event) => ({
-      id: `assign-${event.id}`,
-      title: `${event.event_type.replaceAll("_", " ")}${
-        event.new_owner_name ? ` → ${event.new_owner_name}` : ""
-      }`,
-      detail:
-        [
-          event.previous_owner_name
-            ? `From: ${event.previous_owner_name}`
-            : event.previous_owner_user_id
-              ? "From: another counsellor"
-              : null,
-          event.reason,
-        ]
-          .filter(Boolean)
-          .join(" · ") || undefined,
-      meta: `${formatDateTime(event.performed_at)}${
-        event.performed_by_name ? ` · ${event.performed_by_name}` : ""
-      }`,
-      time: event.performed_at,
-    })),
-    ...filteredCrmEvents.map((event) => ({
-      id: `crm-${event.id}`,
-      title: event.event_type.replaceAll("_", " "),
-      detail: event.remarks ?? event.to_value ?? undefined,
-      meta: `${formatDateTime(event.performed_at)}${
-        event.performed_by_name ? ` · ${event.performed_by_name}` : ""
-      }`,
-      time: event.performed_at,
-    })),
-    ...data.calls.map((call) => ({
-      id: `call-${call.id}`,
-      title: `Call · ${ADMISSION_LEAD_CALL_OUTCOME_LABELS[call.outcome]}`,
-      detail: call.remarks ?? undefined,
-      meta: `${formatDateTime(call.called_at)}${call.staff_name ? ` · ${call.staff_name}` : ""}`,
-      time: call.called_at,
-    })),
-    ...data.followups.map((item) => ({
-      id: `fu-${item.id}`,
-      title: `Follow-up · ${item.follow_up_type}`,
-      detail: item.summary,
-      meta: formatDateTime(item.occurred_at || item.due_at || item.created_at),
-      time: item.occurred_at || item.due_at || item.created_at,
-    })),
-  ].sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+  const journeyItems: TimelineItem[] = buildLeadActivityEntries({
+    assignmentEvents,
+    followups: data.followups,
+    calls: data.calls,
+    crmEvents: data.crmEvents,
+    communicationJobs: data.communicationJobs,
+    timeZone,
+    leadCreatedAt: lead.created_at,
+  }).map(({ time: _time, kind: _kind, ...rest }) => rest);
 
   const programmeLabel = lead.programme_code
     ? `${lead.programme_code}${lead.programme_name ? ` — ${lead.programme_name}` : ""}`

@@ -55,24 +55,19 @@ describe("admissions leads UI contracts", () => {
 
   it("keeps command desk table actions hierarchical", () => {
     const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
+    const rowActions = read("src/components/admissions/lead-desk-row-actions.tsx");
     expect(workspace).not.toMatch(/>\s*Desk\s*</);
     expect(workspace).toContain("LeadDeskDataTable");
-    expect(deskTable).toContain("Open Lead Desk");
-    expect(deskTable).toContain("PanelRightOpen");
-    expect(workspace).toContain("PanelRightOpen");
-    expect(contactActions).toContain("WhatsAppBrandIcon");
-    expect(contactActions).toContain("Mail");
-    expect(contactActions).toContain("Phone");
-    expect(contactActions).toContain("tel:");
-    expect(workspace).toContain("LeadListContactActions");
-    expect(workspace).toContain("LeadRowMoreMenu");
-    expect(deskTable).toContain("LeadListContactActions");
-    expect(deskTable).toContain("LeadRowMoreMenu");
-    const moreMenu = read("src/components/admissions/lead-row-more-menu.tsx");
-    expect(moreMenu).toContain("LeadDeleteDialog");
-    expect(moreMenu).toContain("Delete");
-    expect(moreMenu).toContain("canManageLeads");
-    expect(moreMenu).toContain("canDelete");
+    expect(deskTable).toContain("LeadDeskRowActions");
+    expect(deskTable).toContain('tab: "journey"');
+    expect(deskTable).not.toContain("LeadListContactActions");
+    expect(deskTable).not.toContain("LeadRowMoreMenu");
+    expect(deskTable).not.toContain("PanelRightOpen");
+    expect(rowActions).toContain("Dashboard");
+    expect(rowActions).toContain("Convert");
+    expect(rowActions).toContain("LeadDeleteDialog");
+    expect(rowActions).toContain("canManageLeads");
+    expect(workspace).toContain("LeadDeskRowActions");
     expect(workspace).toContain("LeadDeleteDialog");
     expect(workspace).toContain("handleBulkDeleteOpen");
     const leadsActions = read("src/server/actions/admissions-leads.ts");
@@ -88,7 +83,8 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).toContain("fetchLeadDeskPageClient");
     expect(workspace).toContain("goToDeskPage");
     expect(workspace).toContain("min-[1025px]:hidden");
-    expect(contactActions).toContain("WhatsApp");
+    expect(contactActions).toContain("WhatsAppBrandIcon");
+    expect(contactActions).toContain("tel:");
     expect(workspace).not.toMatch(/title="Call"\s*>\s*Call\s*</);
     expect(workspace).not.toMatch(/title="WhatsApp"\s*>\s*WhatsApp\s*</);
   });
