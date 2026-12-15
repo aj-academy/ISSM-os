@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { AcademicToastProvider } from "@/components/academic/academic-toast";
 import { AdmissionsAppFrame } from "@/components/layout/admissions-chrome";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { getServerEnv } from "@/lib/env/server";
@@ -11,6 +12,9 @@ import {
   admissionsRoleLabel,
   getAdmissionsDashboardContext,
 } from "@/server/services/admissions/memberships";
+
+/** Temporary Admissions toast auto-dismiss (success/info/warning/error). */
+const ADMISSIONS_TOAST_DURATION_MS = 2000;
 
 export const dynamic = "force-dynamic";
 
@@ -63,7 +67,9 @@ export default async function AdmissionsLayout({ children }: { children: ReactNo
         institutionId: ctx.session.user.institution_id,
       }}
     >
-      {children}
+      <AcademicToastProvider defaultDurationMs={ADMISSIONS_TOAST_DURATION_MS}>
+        {children}
+      </AcademicToastProvider>
     </AdmissionsAppFrame>
   );
 }

@@ -13,9 +13,10 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Download, PanelRightOpen, Pencil } from "lucide-react";
+import { Check, Copy, Download, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
+import { LeadDeskRowActions } from "@/components/admissions/lead-desk-row-actions";
 import {
   LeadDeskQueueCountsSyncProvider,
   useLeadDeskQueueCountsSync,
@@ -60,11 +61,9 @@ import {
   leadDeskDraftFromFilters,
   type LeadDeskFilterDraft,
 } from "@/components/admissions/leads-filter-panel";
-import { LeadListContactActions } from "@/components/admissions/lead-list-contact-actions";
 import { LeadListPostCallHost } from "@/components/admissions/lead-list-call-outcome-modal";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { LeadDeleteDialog } from "@/components/admissions/lead-delete-dialog";
-import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
 import {
   LeadAssignDialog,
   type LeadAssignTarget,
@@ -532,6 +531,7 @@ function AdmissionsLeadsWorkspaceView({
   const [liveDeskData, setLiveDeskData] = useState<LeadWorkspaceDeskData | null>(deskData);
   const [liveDeskLoading, setLiveDeskLoading] = useState(false);
   const [liveDeskFailed, setLiveDeskFailed] = useState(deskLoadFailed);
+  const [liveDeskTab, setLiveDeskTab] = useState<"overview" | "journey">("overview");
   const deskAbortRef = useRef<AbortController | null>(null);
   // Client-applied filters (Go / search) — avoid full RSC remount for list changes.
   const [appliedFilters, setAppliedFilters] = useState(filters);
@@ -973,6 +973,19 @@ function AdmissionsLeadsWorkspaceView({
     );
   }
 
+  function selectQueueBadge(queueKey: string) {
+    setSelectedLeadIds(new Set());
+    void loadDeskPage(
+      {
+        ...appliedFilters,
+        queue: queueKey,
+      },
+      1,
+      livePageSize,
+      { clearCache: true, showPending: true },
+    );
+  }
+
   function onDeskTableQueryChange(query: {
     page: number;
     pageSize: number;
@@ -1299,18 +1312,20 @@ function AdmissionsLeadsWorkspaceView({
     deskAbortRef.current?.abort();
     deskAbortRef.current = null;
     setLiveDeskId("");
+    setLiveDeskTab("overview");
     setLiveDeskData(null);
     setLiveDeskLoading(false);
     setLiveDeskFailed(false);
     syncDeskQuery("");
   }
 
-  function openDesk(leadId: string) {
+  function openDesk(leadId: string, options?: { tab?: "overview" | "journey" }) {
     if (!leadId) return;
     deskAbortRef.current?.abort();
     const abort = new AbortController();
     deskAbortRef.current = abort;
     setLiveDeskId(leadId);
+    setLiveDeskTab(options?.tab ?? "overview");
     setLiveDeskFailed(false);
     setLiveDeskLoading(true);
     // Paint Overview instantly from the visible list row; enrich Journey/Comms after fetch.
@@ -1813,6 +1828,7 @@ function AdmissionsLeadsWorkspaceView({
         loading={liveDeskLoading}
         onClose={closeDesk}
         timeZone={timeZone}
+        initialTab={liveDeskTab}
       />
 
       <AdmissionsLeadsFilterPanel
@@ -2262,6 +2278,7 @@ function AdmissionsLeadsWorkspaceView({
               queueCountsUnavailable={effectiveQueueUnavailable}
               activeQueue={appliedFilters.queue}
               filtersActive={hasExtraLeadFilters}
+              onQueueSelect={selectQueueBadge}
               searchParams={{
                 ...(appliedFilters.search ? { q: appliedFilters.search } : {}),
                 ...(appliedFilters.status && appliedFilters.status !== "ALL"
@@ -2359,10 +2376,6 @@ function AdmissionsLeadsWorkspaceView({
                     currentOwnerName: input.currentOwnerName,
                   })
                 }
-                onWhatsAppCompose={(lead) => {
-                  setComposeLead(lead);
-                  setComposeChannel("whatsapp");
-                }}
                 onArchived={refreshDeskAfterArchive}
                 onQueryChange={onDeskTableQueryChange}
               />
@@ -2662,49 +2675,19 @@ function AdmissionsLeadsWorkspaceView({
                       >
                         Next follow-up: {fu.label}
                       </p>
-                      {journey.href ? (
-                        <Link
-                          href={journey.href}
-                          className="inline-flex no-underline"
-                          title="Open linked application"
-                        >
-                          <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
-                        </Link>
-                      ) : (
+                      <button
+                        type="button"
+                        className="inline-flex cursor-pointer rounded-[2px] no-underline"
+                        title="Open lead journey"
+                        aria-label={`Open journey for ${lead.lead_number || name}`}
+                        onClick={() => openDesk(lead.id, { tab: "journey" })}
+                      >
                         <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
-                      )}
+                      </button>
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[var(--issm-line)] pt-3">
-                      <LeadListContactActions
-                        institutionId={institutionId}
-                        leadId={lead.id}
-                        mobile={lead.mobile}
-                        email={lead.email}
-                        leadLabel={`${name} · ${lead.lead_number}`}
-                        leadStatus={lead.status}
-                        layout="mobile-priority"
-                        showCopy={false}
-                        showEmail={false}
-                        onWhatsAppCompose={() => {
-                          setComposeLead(lead);
-                          setComposeChannel("whatsapp");
-                        }}
-                      />
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="min-h-11 gap-1.5"
-                        onClick={() => openDesk(lead.id)}
-                      >
-                        <PanelRightOpen className="h-3.5 w-3.5" aria-hidden />
-                        Quick View
-                      </Button>
-                      <Button asChild size="sm" className="min-h-11">
-                        <Link href={`/admissions/leads/${lead.id}`}>Open Profile</Link>
-                      </Button>
-                      <LeadRowMoreMenu
+                      <LeadDeskRowActions
                         leadId={lead.id}
                         leadLabel={`${name} · ${lead.lead_number}`}
                         institutionId={institutionId}
@@ -2712,7 +2695,6 @@ function AdmissionsLeadsWorkspaceView({
                         canManageLeads={canManageLeads}
                         convertedApplicationId={lead.converted_application_id}
                         onArchived={refreshDeskAfterArchive}
-                        showLabel
                       />
                     </div>
                   </article>

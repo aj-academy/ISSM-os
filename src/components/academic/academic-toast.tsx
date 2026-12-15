@@ -69,7 +69,17 @@ function ToneIcon({ tone }: { tone: AcademicToastTone }) {
   );
 }
 
-export function AcademicToastProvider({ children }: { children: ReactNode }) {
+export function AcademicToastProvider({
+  children,
+  defaultDurationMs,
+}: {
+  children: ReactNode;
+  /**
+   * When set, every tone uses this duration unless `push({ durationMs })` overrides.
+   * Admissions mounts a nested provider with 2000ms; Academics/Placements keep defaults.
+   */
+  defaultDurationMs?: number;
+}) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -86,7 +96,8 @@ export function AcademicToastProvider({ children }: { children: ReactNode }) {
     (input: AcademicToastInput) => {
       const tone = input.tone ?? "info";
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const durationMs = input.durationMs ?? DEFAULT_DURATION[tone];
+      const durationMs =
+        input.durationMs ?? defaultDurationMs ?? DEFAULT_DURATION[tone];
       setItems((prev) => {
         // One final notification per burst — replace same-tone duplicates with identical message.
         const withoutDup = prev.filter((item) => !(item.tone === tone && item.message === input.message));
@@ -97,7 +108,7 @@ export function AcademicToastProvider({ children }: { children: ReactNode }) {
         timers.current.set(id, timer);
       }
     },
-    [dismiss],
+    [defaultDurationMs, dismiss],
   );
 
   useEffect(() => {

@@ -314,13 +314,15 @@ describe("P0 CRM security, UI state sync, and migration invariants", () => {
 
   it("LeadCrmWorkspace syncs delta locally without router.refresh on CRM saves and preserves inputs", () => {
     const ui = read("src/components/admissions/lead-crm-workspace.tsx");
+    const timeline = read("src/lib/admissions/lead-activity-timeline.ts");
     const contactActions = read("src/components/admissions/lead-list-contact-actions.tsx");
 
     expect(ui).toContain("applyCrmDelta");
     expect(ui).toContain("clientRequestId");
     expect(ui).toContain('name="durationSeconds"');
     expect(ui).toContain("addLeadNoteAction");
-    expect(ui).toContain("noteFollowupIds");
+    expect(ui).toContain("buildLeadActivityEntries");
+    expect(timeline).toContain("noteFollowupIds");
     expect(ui).not.toMatch(/TaskRowActions[\s\S]*router\.refresh/);
     expect(ui).not.toMatch(/function logChannel[\s\S]{0,600}router\.refresh/);
     expect(contactActions).not.toContain("void logLeadChannelInitiationAction");

@@ -74,7 +74,7 @@ export const summaryCardDefinitions = [
   },
 ];
 
-/** @deprecated Badges are display-only; kept for callers/tests that still import it. */
+/** @deprecated Prefer onQueueSelect; kept for callers/tests that still import it. */
 export function buildQueueHref(
   searchParams: Record<string, string | string[] | undefined>,
   queueKey: string,
@@ -101,20 +101,24 @@ export function LeadQueueSummaryCards({
   activeQueue,
   filtersActive = false,
   searchParams: _searchParams,
+  onQueueSelect,
 }: {
   queueCounts: LeadQueueCounts;
   queueCountsUnavailable?: boolean;
   activeQueue?: string;
   /** When true, badge totals reflect the active Lead Desk filters (not all-time). */
   filtersActive?: boolean;
-  /** Retained for streamed page wiring; badges are not links. */
+  /** Retained for streamed page wiring. */
   searchParams?: Record<string, string | string[] | undefined>;
+  /** Server-side queue filter — same eligibility as badge counts. */
+  onQueueSelect?: (queueKey: string) => void;
 }) {
   return (
     <div
       className="flex flex-wrap items-center justify-start gap-1.5"
       data-testid="lead-queue-cards"
       aria-label={filtersActive ? "Filtered lead queue totals" : "Lead queue totals"}
+      role="group"
     >
       <LeadDeskQueueCountsPublisher
         counts={queueCounts}
@@ -132,19 +136,35 @@ export function LeadQueueSummaryCards({
       {summaryCardDefinitions.map((card) => {
         const active = (activeQueue || "ALL") === card.key;
         const count = queueCounts[card.key as keyof LeadQueueCounts] ?? 0;
+        const label = filtersActive
+          ? `${card.hint} (within current filters)`
+          : card.hint;
+        const className = cn(
+          "inline-flex items-center gap-1.5 rounded-[2px] border px-2 py-1 text-[11px] font-semibold",
+          active ? badgeToneClass[card.tone] : badgeIdleClass[card.tone],
+          onQueueSelect ? "cursor-pointer" : "cursor-default",
+        );
+        if (onQueueSelect) {
+          return (
+            <button
+              key={card.key}
+              type="button"
+              title={label}
+              aria-pressed={active}
+              aria-label={`Filter ${card.label}`}
+              data-testid={`lead-queue-badge-${card.key}`}
+              className={className}
+              onClick={() => onQueueSelect(card.key)}
+            >
+              <span>{card.label}</span>
+              <span className="tabular-nums">
+                {queueCountsUnavailable ? "—" : count}
+              </span>
+            </button>
+          );
+        }
         return (
-          <span
-            key={card.key}
-            title={
-              filtersActive
-                ? `${card.hint} (within current filters)`
-                : card.hint
-            }
-            className={cn(
-              "inline-flex cursor-default items-center gap-1.5 rounded-[2px] border px-2 py-1 text-[11px] font-semibold",
-              active ? badgeToneClass[card.tone] : badgeIdleClass[card.tone],
-            )}
-          >
+          <span key={card.key} title={label} className={className}>
             <span>{card.label}</span>
             <span className="tabular-nums">
               {queueCountsUnavailable ? "—" : count}

@@ -3344,6 +3344,13 @@ export async function addLeadNote(input: unknown, clientInstitutionId: string) {
     followupId: followup?.id ?? null,
     remarks: summary,
   });
+  // Keep Lead Desk "Updated" / activity-range filters aligned with journey activity.
+  await supabase
+    .from("admission_leads")
+    .update({ updated_at: nowIso, updated_by: ctx.session.user.id })
+    .eq("id", data.leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null);
   await audit(ctx.session, "LEAD_NOTE_ADDED", data.leadId, null, {
     crm_event_id: crmEvent.id,
     followup_id: followup?.id ?? null,
