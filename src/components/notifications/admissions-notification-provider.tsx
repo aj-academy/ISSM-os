@@ -13,6 +13,7 @@ import {
 import { RealtimeClient, type RealtimeChannel } from "@supabase/realtime-js";
 import { NOTIFICATIONS_LOGOUT_EVENT } from "@/lib/notifications/client-device";
 import { playNotificationArrivalBeeps } from "@/lib/notifications/arrival-beep";
+import { ADMISSIONS_NOTIFICATION_ARRIVAL_DISMISS_MS } from "@/lib/notifications/arrival-toast-autodismiss";
 import { NotificationArrivalToasts } from "@/components/notifications/notification-arrival-toast";
 import type { NotificationItemV1 } from "@/types/notifications";
 
@@ -361,7 +362,11 @@ export function AdmissionsNotificationProvider({
   return (
     <AdmissionsNotificationContext.Provider value={value}>
       {children}
-      <NotificationArrivalToasts items={arrivals} onClose={dismissArrival} />
+      <NotificationArrivalToasts
+        items={arrivals}
+        onClose={dismissArrival}
+        autoDismissMs={ADMISSIONS_NOTIFICATION_ARRIVAL_DISMISS_MS}
+      />
     </AdmissionsNotificationContext.Provider>
   );
 }
