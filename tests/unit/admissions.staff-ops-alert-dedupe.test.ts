@@ -218,10 +218,49 @@ describe("terminal communication failure alert deduplication & flood protection"
       }),
     ]);
 
-    // Exactly one worker sends; the other is rejected by Postgres unique constraint
+    // Exactly one worker sends; the other gets no newly inserted ledger row.
     const totalSent = workerA.sent + workerB.sent;
     expect(totalSent).toBe(1);
     expect(h.sentEmails).toHaveLength(1);
+  });
+
+  it("caps concurrent different jobs without duplicate slot claims", async () => {
+    const { notifyStaffCommunicationJobTerminalFailure } = await import(
+      "@/server/services/admissions/communications/staff-operational-alerts"
+    );
+    const results = await Promise.all(Array.from({ length: 10 }, (_, i) =>
+      notifyStaffCommunicationJobTerminalFailure({
+        institutionId: INST_ID,
+        jobId: `concurrent-job-${i}`,
+        attemptCount: 1,
+        dailyCap: 3,
+      }),
+    ));
+    expect(results.reduce((total, result) => total + result.sent, 0)).toBe(3);
+    expect(h.sentEmails).toHaveLength(3);
+  });
+
+  it("claims vendor backlog once per institution and IST day under concurrent retries", async () => {
+    const { notifyStaffVendorAckBacklog } = await import(
+      "@/server/services/admissions/communications/staff-operational-alerts"
+    );
+    const input = {
+      institutionId: INST_ID,
+      failedCount: 2,
+      stuckProcessingCount: 1,
+      stuckReceiptCount: 0,
+    };
+    const results = await Promise.all(Array.from({ length: 5 }, () =>
+      notifyStaffVendorAckBacklog(input),
+    ));
+    expect(results.reduce((total, result) => total + result.sent, 0)).toBe(1);
+    expect(h.sentEmails).toHaveLength(1);
+    const claim = h.client.db.tables.admission_whatsapp_ops_alerts!.find(
+      (row) => row.alert_key === staffVendorAckBacklogAlertKey(INST_ID, staffOpsAlertCivilDay()),
+    );
+    expect(claim?.metric_value).toBe(3);
+    expect((await notifyStaffVendorAckBacklog({ ...input, failedCount: 9 })).sent).toBe(0);
+    expect(claim?.metric_value).toBe(3);
   });
 
   it("5. A genuinely new IST day follows configured alert policy", async () => {
