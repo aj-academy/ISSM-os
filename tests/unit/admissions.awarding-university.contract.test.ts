@@ -97,6 +97,7 @@ describe("admissions awarding university contracts", () => {
 
   it("shows awarding university in admissions and academics UI surfaces", () => {
     const detail = read("src/components/admissions/application-detail.tsx");
+    const completeModal = read("src/components/admissions/application-complete-modal.tsx");
     const confirm = read("src/components/admissions/application-admission-panel.tsx");
     const workspace = read("src/components/admissions/applications-workspace.tsx");
     const settings = read("src/app/(protected)/admissions/settings/page.tsx");
@@ -108,7 +109,7 @@ describe("admissions awarding university contracts", () => {
     const leadDetailPage = read("src/app/(protected)/admissions/leads/[leadId]/page.tsx");
 
     expect(detail).toContain("Awarding University");
-    expect(detail).toContain("setApplicationAwardingUniversityAction");
+    expect(`${detail}\n${completeModal}`).toContain("setApplicationAwardingUniversityAction");
     expect(detail).toContain("awardingUniversityName=");
     expect(detail).toContain("universityChangeBlockedByOffer");
     expect(confirm).toContain(

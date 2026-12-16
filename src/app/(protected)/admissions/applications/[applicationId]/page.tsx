@@ -125,6 +125,7 @@ async function AdmissionsApplicationDetailStream({
       documentCompleteness={shell.documentChecklist.completeness}
       r1Decision={shell.r1Decision}
       initialBusinessJourney={shell.businessJourney}
+      hasPublishedMetTests={shell.hasPublishedMetTests}
       deferTabPanels
       canWaiveR1={canWaiveAdmissionR1({
         canManageTeam: ctx.canManageTeam,

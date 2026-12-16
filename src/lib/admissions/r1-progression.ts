@@ -31,7 +31,9 @@ export const R1_REVIEW_DETAIL = "Awaiting MET review";
 export const R1_EXPIRED_DETAIL = "MET expired";
 export const R1_FAILED_DETAIL = "Failed attempt";
 export const R1_MET_FAILED_DETAIL = "MET failed";
-export const R1_NOT_REQUIRED_DETAIL = "Not required";
+export const R1_NOT_REQUIRED_DETAIL = "MET not required";
+export const R1_MET_NOT_ATTEMPTED_DETAIL = "MET not attempted";
+export const R1_SKIPPED_WITH_REASON_PREFIX = "Skipped with reason";
 export const R1_NEXT_COMPLETE = "Complete R1 & Move to R2";
 export const R1_NEXT_REMAINING_ASSESSMENTS = "Complete remaining required assessments.";
 export const R1_NEXT_PENDING_REVIEW = "Assessment pending review.";
@@ -331,17 +333,30 @@ export function metRoundOverlay(attempts: R1MetAttemptInput[]): R1RoundProjectio
  */
 export function resolveR1AssessmentState(input: {
   hasRequiredMapping: boolean;
+  hasPublishedMetTests?: boolean;
   attempts: Array<{ result: string | null }>;
   metAttempts?: MetSignal[];
   r1Decision?: R1DecisionValue | null;
+  r1WaiverReason?: string | null;
   /** Detail pages pass the stricter every-mapping result. List pages use any PASS. */
   legacyState?: R1RoundProjection;
 }): R1RoundProjection {
-  if (input.metAttempts === undefined && input.r1Decision == null && !input.legacyState) {
+  if (
+    input.metAttempts === undefined &&
+    input.r1Decision == null &&
+    !input.legacyState &&
+    !input.hasPublishedMetTests
+  ) {
     return legacyAssessmentProjection(input.hasRequiredMapping, input.attempts);
   }
   if (input.r1Decision === "NOT_REQUIRED") {
-    return { state: "not_required", detail: R1_NOT_REQUIRED_DETAIL };
+    const trimmedReason = input.r1WaiverReason?.trim();
+    return {
+      state: "not_required",
+      detail: trimmedReason
+        ? `${R1_SKIPPED_WITH_REASON_PREFIX}: ${trimmedReason}`
+        : R1_NOT_REQUIRED_DETAIL,
+    };
   }
   if (input.r1Decision === "COMPLETED") {
     return { state: "completed", detail: "R1 completed" };
@@ -357,6 +372,9 @@ export function resolveR1AssessmentState(input: {
     return { state: "pending", detail: R1_REMAINING_ASSESSMENTS_DETAIL };
   }
   if (overlay) return overlay;
+  if (legacy.state === "not_required" && input.hasPublishedMetTests) {
+    return { state: "pending", detail: R1_MET_NOT_ATTEMPTED_DETAIL };
+  }
   return legacy;
 }
 
@@ -382,9 +400,11 @@ export function evaluateR1Progression(input: {
   documentsComplete: boolean;
   eligibilityStatus: string | null;
   requiredAssessmentIds: string[];
+  hasPublishedMetTests?: boolean;
   legacyAttempts: R1LegacyAttemptInput[];
   metAttempts: R1MetAttemptInput[];
   decision: R1DecisionValue | null;
+  waiverReason?: string | null;
 }): R1ProgressionEvaluation {
   const applicationOpen =
     input.applicationStatus !== "DRAFT" && input.applicationStatus !== "CANCELLED";
@@ -410,9 +430,11 @@ export function evaluateR1Progression(input: {
 
   const round = resolveR1AssessmentState({
     hasRequiredMapping: input.requiredAssessmentIds.length > 0,
+    hasPublishedMetTests: input.hasPublishedMetTests,
     attempts: input.legacyAttempts,
     metAttempts: input.metAttempts,
     r1Decision: input.decision,
+    r1WaiverReason: input.waiverReason,
     legacyState,
   });
 
