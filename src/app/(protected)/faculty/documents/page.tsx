@@ -1,10 +1,12 @@
 import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
-import { DocumentsWorkspace } from "@/components/academic-documents/documents-workspace";
+import { FacultyDocumentsHub } from "@/components/academic-documents/faculty-documents-hub";
 import { academicsPath } from "@/lib/modules/paths";
 import { parseDocumentsListQuery } from "@/lib/academic/documents-list-query";
+import { parseTeachingMaterialsListQuery } from "@/lib/academic/teaching-materials-list-query";
 import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadDocumentsListPage } from "@/server/services/academic-documents/workspace";
+import { loadFacultyTeachingMaterialsPage } from "@/server/services/academic-teaching-materials/workspace";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +19,11 @@ export default async function FacultyDocumentsPage({
 }) {
   const session = await guardRoleRoute(["FACULTY"]);
   const params = await searchParams;
-  const query = parseDocumentsListQuery(params);
-  const [data, deskAuth] = await Promise.all([
-    loadDocumentsListPage(session, "FACULTY", query, LIST_BASE),
+  const docsQuery = parseDocumentsListQuery(params);
+  const tmQuery = parseTeachingMaterialsListQuery(params);
+  const [teachingMaterials, personalDocuments, deskAuth] = await Promise.all([
+    loadFacultyTeachingMaterialsPage(session, tmQuery),
+    loadDocumentsListPage(session, "FACULTY", docsQuery, LIST_BASE),
     resolveSoftDeskAuthStamp(session, { role: "FACULTY" }),
   ]);
 
@@ -29,12 +33,11 @@ export default async function FacultyDocumentsPage({
       showBack={false}
       backFallbackHref={academicsPath("/academics/faculty")}
     >
-      <div className="space-y-3">
-        <p className="text-[13px] text-[var(--issm-muted)]">
-          Academic document requests are issued to students. This page keeps faculty personal files.
-        </p>
-        <DocumentsWorkspace {...data} deskAuthKey={deskAuth.authKey} embedded />
-      </div>
+      <FacultyDocumentsHub
+        teachingMaterials={teachingMaterials}
+        personalDocuments={personalDocuments}
+        deskAuthKey={deskAuth.authKey}
+      />
     </AcademicsDeskPageChrome>
   );
 }

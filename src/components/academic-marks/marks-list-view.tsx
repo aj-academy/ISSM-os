@@ -27,9 +27,9 @@ import type { AcademicAssessmentType } from "@/types/academic-assessments";
 import { cn } from "@/lib/utils";
 
 const EMPTY: Record<MarksWorkspaceRole, string> = {
-  ACADEMIC_ADMIN: "No completed assessments are ready for marks entry yet.",
-  FACULTY_COORDINATOR: "No completed assessments are available in your academic scope.",
-  FACULTY: "No completed assessments are available for your assigned subjects.",
+  ACADEMIC_ADMIN: "No marks registers have been created yet.",
+  FACULTY_COORDINATOR: "No marks registers are available in your academic scope yet.",
+  FACULTY: "No saved marks registers yet. Use Enter Marks or Import Marks to record marks directly.",
 };
 
 type MarksFilter = "ALL" | MarksListDisplayStatus | "PUBLISHED";

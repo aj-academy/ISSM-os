@@ -996,14 +996,6 @@ export async function updateOwnStudentProfile(input: { mobile?: string | null })
   if (!before) throw new AppError("NOT_FOUND", "Student profile was not found.");
   assertOwnsStudent(session.user.id, before.user_id);
 
-  const alreadyComplete = validateProfilePhoneInput(before.mobile, { required: true }).ok;
-  if (alreadyComplete) {
-    throw new AppError(
-      "FORBIDDEN",
-      "Completed student profiles are locked. Ask Academics Admin for authorized corrections.",
-    );
-  }
-
   const mobileCheck = validateProfilePhoneInput(input.mobile, {
     required: true,
     fieldLabel: "Mobile number",

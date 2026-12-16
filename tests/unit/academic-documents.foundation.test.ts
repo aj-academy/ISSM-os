@@ -39,7 +39,7 @@ describe("Academic Documents foundation", () => {
     expect(read("src/app/(protected)/faculty/teaching-materials/page.tsx")).toContain(
       "FacultyTeachingMaterialsWorkspace",
     );
-    expect(read("src/app/(protected)/faculty/documents/page.tsx")).toContain("DocumentsWorkspace");
+    expect(read("src/app/(protected)/faculty/documents/page.tsx")).toContain("FacultyDocumentsHub");
     expect(read("src/app/(protected)/academics/admin/documents/page.tsx")).toContain(
       "ComplianceHub",
     );

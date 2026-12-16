@@ -19,6 +19,31 @@ export const MARKS_IMPORT_HEADERS = [
   "remarks",
 ] as const;
 
+export const MARKS_REGISTER_TEMPLATE_HEADERS = [
+  "student_profile_id",
+  "register_number",
+  "student_name",
+  "programme",
+  "batch",
+  "semester",
+  "section",
+  "subject",
+  "marks_category",
+  "maximum_marks",
+  "marks_obtained",
+  "attendance_status",
+  "remarks",
+] as const;
+
+export type MarksImportAcademicContext = {
+  programmeLabel: string;
+  batchLabel: string;
+  semesterLabel: string;
+  sectionLabel: string;
+  subjectLabel: string;
+  marksCategory: string;
+};
+
 export type MarksImportRosterStudent = {
   studentProfileId: string;
   registerNumber: string;
@@ -96,7 +121,30 @@ function parseStatus(raw: string): AcademicMarkEntryStatus | null {
 export function buildMarksImportTemplateCsv(input: {
   maximumMarks: number;
   students: MarksImportRosterStudent[];
+  academicContext?: MarksImportAcademicContext;
 }): string {
+  if (input.academicContext) {
+    const ctx = input.academicContext;
+    const header = MARKS_REGISTER_TEMPLATE_HEADERS.join(",");
+    const lines = input.students.map((s) =>
+      [
+        s.studentProfileId,
+        csvEscape(s.registerNumber),
+        csvEscape(s.studentName),
+        csvEscape(ctx.programmeLabel),
+        csvEscape(ctx.batchLabel),
+        csvEscape(ctx.semesterLabel),
+        csvEscape(ctx.sectionLabel),
+        csvEscape(ctx.subjectLabel),
+        csvEscape(ctx.marksCategory),
+        String(input.maximumMarks),
+        "",
+        "NOT_EVALUATED",
+        "",
+      ].join(","),
+    );
+    return [header, ...lines].join("\n");
+  }
   const header = MARKS_IMPORT_HEADERS.join(",");
   const lines = input.students.map((s) =>
     [
@@ -121,6 +169,7 @@ export function parseMarksImportCsv(input: {
   text: string;
   maximumMarks: number;
   students: MarksImportRosterStudent[];
+  academicContext?: MarksImportAcademicContext;
 }): MarksImportPreview {
   const byId = new Map(input.students.map((s) => [s.studentProfileId, s]));
   const byReg = new Map(
@@ -152,6 +201,12 @@ export function parseMarksImportCsv(input: {
   const statusIdx = idx("attendance_status") >= 0 ? idx("attendance_status") : idx("entry_status");
   const remarksIdx = idx("remarks");
   const maxIdx = idx("maximum_marks");
+  const programmeIdx = idx("programme");
+  const batchIdx = idx("batch");
+  const semesterIdx = idx("semester");
+  const sectionIdx = idx("section");
+  const subjectIdx = idx("subject");
+  const categoryIdx = idx("marks_category");
 
   if (idIdx < 0 && regIdx < 0) {
     issues.push({
@@ -184,6 +239,65 @@ export function parseMarksImportCsv(input: {
         code: "MAX_MISMATCH",
         message: `maximum_marks must be ${input.maximumMarks} for this examination.`,
       });
+    }
+
+    if (input.academicContext) {
+      const ctx = input.academicContext;
+      const norm = (v: string) => v.trim().toLowerCase();
+      const rawSubject = subjectIdx >= 0 ? (cols[subjectIdx] ?? "").trim() : "";
+      if (rawSubject && norm(rawSubject) !== norm(ctx.subjectLabel)) {
+        issues.push({
+          rowNumber,
+          code: "SUBJECT_MISMATCH",
+          message: `Subject "${rawSubject}" does not match selected subject "${ctx.subjectLabel}".`,
+        });
+        continue;
+      }
+      const rawSection = sectionIdx >= 0 ? (cols[sectionIdx] ?? "").trim() : "";
+      if (rawSection && norm(rawSection) !== norm(ctx.sectionLabel)) {
+        issues.push({
+          rowNumber,
+          code: "MAPPING_MISMATCH",
+          message: `Section "${rawSection}" does not match selected section "${ctx.sectionLabel}".`,
+        });
+        continue;
+      }
+      const rawProgramme = programmeIdx >= 0 ? (cols[programmeIdx] ?? "").trim() : "";
+      if (rawProgramme && norm(rawProgramme) !== norm(ctx.programmeLabel)) {
+        issues.push({
+          rowNumber,
+          code: "MAPPING_MISMATCH",
+          message: `Programme "${rawProgramme}" does not match selected programme "${ctx.programmeLabel}".`,
+        });
+        continue;
+      }
+      const rawBatch = batchIdx >= 0 ? (cols[batchIdx] ?? "").trim() : "";
+      if (rawBatch && norm(rawBatch) !== norm(ctx.batchLabel)) {
+        issues.push({
+          rowNumber,
+          code: "MAPPING_MISMATCH",
+          message: `Batch "${rawBatch}" does not match selected batch "${ctx.batchLabel}".`,
+        });
+        continue;
+      }
+      const rawSemester = semesterIdx >= 0 ? (cols[semesterIdx] ?? "").trim() : "";
+      if (rawSemester && norm(rawSemester) !== norm(ctx.semesterLabel)) {
+        issues.push({
+          rowNumber,
+          code: "MAPPING_MISMATCH",
+          message: `Semester "${rawSemester}" does not match selected semester "${ctx.semesterLabel}".`,
+        });
+        continue;
+      }
+      const rawCategory = categoryIdx >= 0 ? (cols[categoryIdx] ?? "").trim() : "";
+      if (rawCategory && norm(rawCategory) !== norm(ctx.marksCategory)) {
+        issues.push({
+          rowNumber,
+          code: "CATEGORY_MISMATCH",
+          message: `Marks category "${rawCategory}" does not match selected category "${ctx.marksCategory}".`,
+        });
+        continue;
+      }
     }
 
     let student = rawId ? byId.get(rawId) : undefined;

@@ -624,16 +624,6 @@ export async function updateOwnFacultyProfile(input: {
   if (!before) throw new AppError("NOT_FOUND", "Faculty profile was not found.");
   assertOwnsFaculty(session.user.id, before.user_id);
 
-  const alreadyComplete =
-    String(before.full_name ?? "").trim().length >= 2 &&
-    validateProfilePhoneInput(before.phone, { required: true }).ok;
-  if (alreadyComplete) {
-    throw new AppError(
-      "FORBIDDEN",
-      "Completed faculty profiles are locked. Ask Academics Admin for authorized corrections.",
-    );
-  }
-
   const fullNameRaw = String(input.fullName ?? "").trim();
   if (fullNameRaw.length < 2) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {

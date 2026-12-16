@@ -110,11 +110,6 @@ export default async function StudentOwnProfilePage() {
                 {profile.official_email}
               </p>
               <p>
-                <span className="text-muted-foreground">Mobile</span>
-                <br />
-                {profile.mobile ?? "—"}
-              </p>
-              <p>
                 <span className="text-muted-foreground">Status</span>
                 <br />
                 {STUDENT_STATUS_LABELS[profile.status]}

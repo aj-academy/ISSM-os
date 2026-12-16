@@ -92,5 +92,17 @@ describe("Academics rectification contracts", () => {
 
     const facultyService = read("src/server/services/faculty-management/faculty.ts");
     expect(facultyService).toContain("required: true");
+    expect(facultyService).not.toContain("Completed faculty profiles are locked");
+
+    const facultyForm = read("src/components/people/faculty-self-profile-form.tsx");
+    expect(facultyForm).toContain("Edit Profile");
+    expect(facultyForm).toContain("Save Changes");
+    expect(facultyForm).toContain("Cancel");
+
+    const marksHub = read("src/components/academic-marks/marks-hub-view.tsx");
+    expect(marksHub).toContain("Enter Marks");
+    expect(marksHub).toContain("Import Marks");
+    expect(marksHub).toContain("Download Excel Template");
+    expect(marksHub).toContain("MarksStandaloneRegisterPanel");
   });
 });
