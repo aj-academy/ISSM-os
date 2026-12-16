@@ -342,6 +342,17 @@ export function getAdmissionsNavLinks(
   push(
     links,
     {
+      href: "/admissions/calendar",
+      label: "Shared Calendar",
+      key: "calendar",
+      icon: "CalendarDays",
+      group: "Admissions Process",
+    },
+    showApplications,
+  );
+  push(
+    links,
+    {
       href: "/admissions/counselling",
       label: "Counselling",
       key: "counselling",
