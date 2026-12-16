@@ -55,7 +55,13 @@ function MarksLine({
   }
   return (
     <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]" data-marks="none">
-      {outcome === "NOT_ATTEMPTED" ? "Not attempted" : "Not yet submitted"}
+      {outcome === "NOT_REQUIRED"
+        ? "MET not required"
+        : outcome === "SKIPPED_WITH_REASON"
+          ? "Skipped with reason"
+          : outcome === "NOT_ATTEMPTED"
+            ? "Not attempted"
+            : "Not yet submitted"}
     </p>
   );
 }

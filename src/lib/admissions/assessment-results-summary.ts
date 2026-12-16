@@ -13,6 +13,8 @@ export const ASSESSMENT_RESULT_OUTCOMES = [
   "FAIL",
   "PENDING_REVIEW",
   "NOT_ATTEMPTED",
+  "NOT_REQUIRED",
+  "SKIPPED_WITH_REASON",
   "IN_PROGRESS",
   "SCHEDULED",
   "EXPIRED",
@@ -28,6 +30,8 @@ export const ASSESSMENT_RESULT_OUTCOME_LABELS: Record<AssessmentResultOutcome, s
   FAIL: "Fail",
   PENDING_REVIEW: "Pending review",
   NOT_ATTEMPTED: "Not attempted",
+  NOT_REQUIRED: "MET not required",
+  SKIPPED_WITH_REASON: "Skipped with reason",
   IN_PROGRESS: "In progress",
   SCHEDULED: "Scheduled",
   EXPIRED: "Expired",
@@ -321,12 +325,23 @@ export function buildAssessmentResultsSummary(input: {
   programmeAttempts: AssessmentResultsProgrammeAttempt[];
   r1Decision: R1DecisionValue | null;
   r1WaiverReason?: string | null;
+  metRequired?: boolean;
 }): AssessmentResultsSummary {
   if (!input.canView) return hiddenSummary();
   const required = input.mappings.filter(
     (mapping) => mapping.requirementLevel === "REQUIRED" && mapping.status === "ACTIVE",
   );
-  const met = summarizeMet(input.metAttempts);
+  let met = summarizeMet(input.metAttempts);
+  if (met.outcome === "NOT_ATTEMPTED") {
+    if (input.r1Decision === "NOT_REQUIRED") {
+      met = {
+        ...met,
+        outcome: input.r1WaiverReason?.trim() ? "SKIPPED_WITH_REASON" : "NOT_REQUIRED",
+      };
+    } else if (input.metRequired === false && required.length === 0) {
+      met = { ...met, outcome: "NOT_REQUIRED" };
+    }
+  }
   const metBest = summarizeBestMet(input.metAttempts);
   const metOfficialReady = Boolean(
     met &&
@@ -392,6 +407,7 @@ export function assessmentResultsFromApplication(input: {
   panel: Pick<AdmissionApplicationAssessmentPanel, "mappings" | "attempts">;
   r1Decision: R1DecisionValue | null;
   r1WaiverReason?: string | null;
+  metRequired?: boolean;
 }) {
   return buildAssessmentResultsSummary({
     canView: canViewAdmissionAssessmentResults({
@@ -431,5 +447,6 @@ export function assessmentResultsFromApplication(input: {
     })),
     r1Decision: input.r1Decision,
     r1WaiverReason: input.r1WaiverReason,
+    metRequired: input.metRequired,
   });
 }

@@ -223,6 +223,7 @@ function round(
  */
 export function resolveBatchAssessmentState(input: {
   requiredAssessmentIds: string[];
+  hasPublishedMetTests?: boolean;
   attempts: R1LegacyAttemptInput[];
   metAttempts?: Array<{
     status: string;
@@ -233,6 +234,7 @@ export function resolveBatchAssessmentState(input: {
     passMark?: number | null;
   }>;
   r1Decision?: R1DecisionValue | null;
+  r1WaiverReason?: string | null;
 }): {
   state: BusinessJourneySnapshot["assessmentState"];
   detail?: string | null;
@@ -243,9 +245,11 @@ export function resolveBatchAssessmentState(input: {
   });
   return resolveR1AssessmentState({
     hasRequiredMapping: input.requiredAssessmentIds.length > 0,
+    hasPublishedMetTests: input.hasPublishedMetTests,
     attempts: input.attempts,
     metAttempts: input.metAttempts,
     r1Decision: input.r1Decision,
+    r1WaiverReason: input.r1WaiverReason,
     legacyState,
   });
 }
@@ -277,8 +281,10 @@ export function resolveBatchInterviewState(input: {
 function deriveAssessmentState(
   panel: AdmissionApplicationAssessmentPanel,
   signals?: {
+    hasPublishedMetTests?: boolean;
     metAttempts?: R1MetAttemptInput[];
     r1Decision?: R1DecisionValue | null;
+    r1WaiverReason?: string | null;
   },
 ): {
   state: BusinessJourneySnapshot["assessmentState"];
@@ -298,12 +304,16 @@ function deriveAssessmentState(
     passMarks: attempt.pass_marks,
   }));
   const legacy = projectRequiredAssessmentRound({ requiredAssessmentIds, attempts });
-  if (!signals?.metAttempts && signals?.r1Decision == null) return legacy;
+  if (!signals?.metAttempts && signals?.r1Decision == null && !signals?.hasPublishedMetTests) {
+    return legacy;
+  }
   return resolveR1AssessmentState({
     hasRequiredMapping: requiredAssessmentIds.length > 0,
+    hasPublishedMetTests: signals?.hasPublishedMetTests,
     attempts,
-    metAttempts: signals.metAttempts,
-    r1Decision: signals.r1Decision,
+    metAttempts: signals?.metAttempts,
+    r1Decision: signals?.r1Decision,
+    r1WaiverReason: signals?.r1WaiverReason,
     legacyState: legacy,
   });
 }
@@ -353,13 +363,17 @@ export function businessJourneySnapshotFromPanels(input: {
   handoverPanel: AdmissionApplicationHandoverPanel;
   counsellorDiscussionStatus?: CounsellorDiscussionStatus | null;
   feeDiscussionStatus?: FeeDiscussionStatus | null;
+  hasPublishedMetTests?: boolean;
   metAttempts?: R1MetAttemptInput[];
   r1Decision?: R1DecisionValue | null;
+  r1WaiverReason?: string | null;
   stageWaivers?: readonly AdmissionBusinessRoundId[];
 }): BusinessJourneySnapshot {
   const assessment = deriveAssessmentState(input.assessmentPanel, {
+    hasPublishedMetTests: input.hasPublishedMetTests,
     metAttempts: input.metAttempts,
     r1Decision: input.r1Decision,
+    r1WaiverReason: input.r1WaiverReason,
   });
   const interview = deriveInterviewState(input.interviewPanel);
   return {
