@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Bell, CheckCheck, RefreshCw, Settings, Volume2, VolumeX } from "lucide-react";
 import { useAdmissionsNotifications } from "@/components/notifications/admissions-notification-provider";
@@ -26,13 +27,50 @@ function priorityBadgeClass(priority: NotificationPriorityV1): string {
   }
 }
 
+const DESKTOP_BREAKPOINT = 640;
+const PANEL_WIDTH = 380;
+const VIEWPORT_MARGIN = 12;
+
+type PanelPosition = {
+  top: number;
+  right: number;
+  left?: number;
+  width?: number;
+};
+
+function computePanelPosition(button: HTMLButtonElement | null): PanelPosition {
+  if (typeof window === "undefined" || !button) {
+    return { top: 56, right: VIEWPORT_MARGIN, left: VIEWPORT_MARGIN };
+  }
+  const rect = button.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const top = Math.max(56, Math.round(rect.bottom + 8));
+
+  if (vw < DESKTOP_BREAKPOINT) {
+    return { top, left: VIEWPORT_MARGIN, right: VIEWPORT_MARGIN };
+  }
+
+  const width = Math.min(PANEL_WIDTH, vw - VIEWPORT_MARGIN * 2);
+  const idealRight = Math.round(vw - rect.right);
+  const maxRight = Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN);
+  const right = Math.min(Math.max(VIEWPORT_MARGIN, idealRight), maxRight);
+  return { top, right, width };
+}
+
 export function AdmissionsNotificationBell() {
   const ctx = useAdmissionsNotifications();
   const [open, setOpen] = useState(false);
+  const [panelPos, setPanelPos] = useState<PanelPosition>({
+    top: 56,
+    right: VIEWPORT_MARGIN,
+    left: VIEWPORT_MARGIN,
+  });
   const [soundMuted, setSoundMuted] = useState(() =>
     typeof window === "undefined" ? false : isNotificationSoundMuted(),
   );
   const containerRef = useRef<HTMLDivElement>(null);
+  const bellButtonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
 
   useEffect(() => {
@@ -64,15 +102,27 @@ export function AdmissionsNotificationBell() {
       }
     }
     function onPointerDown(event: MouseEvent) {
-      if (!containerRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node | null;
+      if (
+        target &&
+        !containerRef.current?.contains(target) &&
+        !panelRef.current?.contains(target)
+      ) {
         setOpen(false);
       }
     }
+    function onReposition() {
+      setPanelPos(computePanelPosition(bellButtonRef.current));
+    }
     window.addEventListener("keydown", onKeyDown);
     document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("resize", onReposition);
+    window.addEventListener("scroll", onReposition, { passive: true, capture: true });
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("resize", onReposition);
+      window.removeEventListener("scroll", onReposition, true);
     };
   }, [open]);
 
@@ -108,6 +158,7 @@ export function AdmissionsNotificationBell() {
         )}
       </button>
       <button
+        ref={bellButtonRef}
         type="button"
         className="issm-adm-focus-ring relative inline-flex h-9 w-9 items-center justify-center rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] bg-[var(--issm-surface)] text-[var(--issm-navy)] hover:border-[var(--issm-brand)]"
         aria-expanded={open}
@@ -116,8 +167,11 @@ export function AdmissionsNotificationBell() {
         aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
         onClick={() => {
           const next = !open;
+          if (next) {
+            setPanelPos(computePanelPosition(bellButtonRef.current));
+            void refresh();
+          }
           setOpen(next);
-          if (next) void refresh();
         }}
         data-testid="admissions-notification-bell"
       >
@@ -132,13 +186,22 @@ export function AdmissionsNotificationBell() {
         ) : null}
       </button>
 
-      {open ? (
-        <div
-          id={panelId}
-          role="dialog"
-          aria-label="Recent notifications"
-          className="fixed inset-x-3 top-14 z-50 flex max-h-[min(78vh,520px)] flex-col overflow-hidden rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow)] sm:absolute sm:inset-x-auto sm:right-0 sm:top-11 sm:w-[380px]"
-        >
+      {open && typeof document !== "undefined"
+        ? createPortal(
+            <div
+              ref={panelRef}
+              id={panelId}
+              role="dialog"
+              aria-label="Recent notifications"
+              data-testid="admissions-notification-panel"
+              style={{
+                top: panelPos.top,
+                right: panelPos.right,
+                ...(panelPos.left !== undefined ? { left: panelPos.left } : null),
+                ...(panelPos.width !== undefined ? { width: panelPos.width } : null),
+              }}
+              className="fixed z-[100] flex max-h-[min(78vh,520px)] flex-col overflow-hidden rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow)]"
+            >
           <div className="flex items-center justify-between gap-2 border-b border-[var(--issm-line)] px-3 py-2.5">
             <div className="flex items-center gap-2">
               <h2 className="m-0 text-[13px] font-bold text-[var(--issm-navy)]">Notifications</h2>
@@ -275,8 +338,10 @@ export function AdmissionsNotificationBell() {
               Preferences
             </Link>
           </div>
-        </div>
-      ) : null}
+        </div>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }

@@ -57,6 +57,6 @@ describe("admissions CRM call logging contracts", () => {
   });
 
   it("does not hard-delete calls", () => {
-    expect(service).not.toMatch(/\.from\([^)]*\)\s*\.delete\(/);
+    expect(service).not.toMatch(/(?:supabase|\.from\([^)]*\))[^;]*\.delete\(/);
   });
 });
