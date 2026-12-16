@@ -95,9 +95,9 @@ export function AdmissionsNotificationProvider({
     setArrivals((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (!enabled || !userId || !institutionId) return;
-    if (fetchingRef.current) return;
+  const refreshInbox = useCallback(async (): Promise<boolean> => {
+    if (!enabled || !userId || !institutionId) return false;
+    if (fetchingRef.current) return true;
     fetchingRef.current = true;
     const ownerSnapshot = `${institutionId}:${userId}`;
     setLoading((prev) => (items.length === 0 ? true : prev));
@@ -108,14 +108,15 @@ export function AdmissionsNotificationProvider({
         cache: "no-store",
         credentials: "same-origin",
       });
-      if (activeOwnerRef.current !== ownerSnapshot) return;
-      if (response.status === 401) {
+      if (activeOwnerRef.current !== ownerSnapshot) return false;
+      if (response.status === 401 || response.status === 403) {
         resetLocalState();
-        return;
+        setRealtimeStatus("disabled");
+        return false;
       }
       if (!response.ok) {
         setError("Could not load notifications.");
-        return;
+        return false;
       }
       const data = (await response.json()) as {
         ok?: boolean;
@@ -123,10 +124,11 @@ export function AdmissionsNotificationProvider({
         items?: NotificationItemV1[];
         unreadCount?: number;
       };
-      if (activeOwnerRef.current !== ownerSnapshot) return;
+      if (activeOwnerRef.current !== ownerSnapshot) return false;
       if (data.enabled === false) {
         resetLocalState();
-        return;
+        setRealtimeStatus("disabled");
+        return false;
       }
       const nextItems = Array.isArray(data.items) ? data.items : [];
       setItems(nextItems);
@@ -150,15 +152,21 @@ export function AdmissionsNotificationProvider({
           }
         }
       }
+      return true;
     } catch {
       if (activeOwnerRef.current === ownerSnapshot) {
         setError("Network error while loading notifications.");
       }
+      return false;
     } finally {
       fetchingRef.current = false;
       setLoading(false);
     }
   }, [enabled, institutionId, userId, items.length, resetLocalState]);
+
+  const refresh = useCallback(async () => {
+    await refreshInbox();
+  }, [refreshInbox]);
 
   const markRead = useCallback(
     async (id: string) => {
@@ -257,48 +265,51 @@ export function AdmissionsNotificationProvider({
       }
     };
 
-    // Defer inbox + realtime so primary Academics navigation is not contested on cold load.
+    // Defer inbox + realtime so primary navigation is not contested on cold load.
+    // Check inbox eligibility first so non-pilot users never trigger 404 realtime-token calls.
     const initTimer = window.setTimeout(() => {
       if (cancelled) return;
-      void refresh();
+      void refreshInbox().then((isActive) => {
+        if (cancelled || !isActive) return;
 
-      void fetchTokenConfig().then((cfg) => {
-        if (cancelled) return;
-        if (!cfg || !cfg.realtimeUrl || !cfg.apikey || !cfg.topic || !cfg.accessToken) {
-          setRealtimeStatus("fallback");
-          return;
-        }
+        void fetchTokenConfig().then((cfg) => {
+          if (cancelled) return;
+          if (!cfg || !cfg.realtimeUrl || !cfg.apikey || !cfg.topic || !cfg.accessToken) {
+            setRealtimeStatus("fallback");
+            return;
+          }
 
-        client = new RealtimeClient(cfg.realtimeUrl, {
-          params: { apikey: cfg.apikey },
-          accessToken: async () => {
-            const next = await fetchTokenConfig();
-            return next?.accessToken ?? null;
-          },
-        });
-        client.setAuth(cfg.accessToken);
-        client.connect();
-
-        channel = client.channel(cfg.topic, { config: { private: true } });
-        channel
-          .on("broadcast", { event: "notification.created" }, () => {
-            if (!cancelled) void refresh();
-          })
-          .on("broadcast", { event: "notification.read" }, () => {
-            if (!cancelled) void refresh();
-          })
-          .subscribe((status) => {
-            if (cancelled) return;
-            if (status === "SUBSCRIBED") {
-              setRealtimeStatus("connected");
-            } else if (
-              status === "CHANNEL_ERROR" ||
-              status === "TIMED_OUT" ||
-              status === "CLOSED"
-            ) {
-              setRealtimeStatus("fallback");
-            }
+          client = new RealtimeClient(cfg.realtimeUrl, {
+            params: { apikey: cfg.apikey },
+            accessToken: async () => {
+              const next = await fetchTokenConfig();
+              return next?.accessToken ?? null;
+            },
           });
+          client.setAuth(cfg.accessToken);
+          client.connect();
+
+          channel = client.channel(cfg.topic, { config: { private: true } });
+          channel
+            .on("broadcast", { event: "notification.created" }, () => {
+              if (!cancelled) void refresh();
+            })
+            .on("broadcast", { event: "notification.read" }, () => {
+              if (!cancelled) void refresh();
+            })
+            .subscribe((status) => {
+              if (cancelled) return;
+              if (status === "SUBSCRIBED") {
+                setRealtimeStatus("connected");
+              } else if (
+                status === "CHANNEL_ERROR" ||
+                status === "TIMED_OUT" ||
+                status === "CLOSED"
+              ) {
+                setRealtimeStatus("fallback");
+              }
+            });
+        });
       });
     }, 1_500);
 
@@ -325,7 +336,7 @@ export function AdmissionsNotificationProvider({
       window.removeEventListener(NOTIFICATIONS_LOGOUT_EVENT, onLogoutCleanup);
       cleanupConnection();
     };
-  }, [enabled, institutionId, userId, refresh, resetLocalState]);
+  }, [enabled, institutionId, userId, refresh, refreshInbox, resetLocalState]);
 
   const effectiveRealtimeStatus: NotificationRealtimeStatus =
     !enabled || !userId || !institutionId ? "disabled" : realtimeStatus;

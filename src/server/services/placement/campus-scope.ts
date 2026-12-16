@@ -67,9 +67,17 @@ export async function resolvePlacementSelectedCampusContext(
   return { campusId, campusCode: String(data.code) };
 }
 
+const PLACEMENT_SCOPE_CACHE_TTL_MS = 30_000;
+const regScopeCache = new Map<
+  string,
+  { at: number; value: { registrationIds: Set<string>; studentIds: Set<string> } }
+>();
+const identityScopeCache = new Map<string, { at: number; value: Set<string> }>();
+
 /**
  * Loads student_id values belonging to the selected campus for a given drive
  * (or across drives when driveId is omitted), anchored on placement_registrations.
+ * Cached 30s per institution + campus + drive to eliminate repeated 10k-row scans.
  */
 export async function loadCampusRegisteredStudentIds(
   supabase: AuthedClient,
@@ -77,6 +85,15 @@ export async function loadCampusRegisteredStudentIds(
   campusId: string,
   driveId?: string,
 ): Promise<{ registrationIds: Set<string>; studentIds: Set<string> }> {
+  const cacheKey = `${institutionId}:${campusId}:${driveId ?? ""}`;
+  const hit = regScopeCache.get(cacheKey);
+  if (hit && Date.now() - hit.at <= PLACEMENT_SCOPE_CACHE_TTL_MS) {
+    return {
+      registrationIds: new Set(hit.value.registrationIds),
+      studentIds: new Set(hit.value.studentIds),
+    };
+  }
+  const startedAt = Date.now();
   let req = supabase
     .from("placement_registrations")
     .select("id, student_id")
@@ -97,7 +114,16 @@ export async function loadCampusRegisteredStudentIds(
     if (row.id) registrationIds.add(String(row.id));
     if (row.student_id) studentIds.add(String(row.student_id));
   }
-  return { registrationIds, studentIds };
+  const value = { registrationIds, studentIds };
+  regScopeCache.set(cacheKey, { at: Date.now(), value });
+  const durationMs = Date.now() - startedAt;
+  if (durationMs >= 1_500) {
+    logger.warn("Placement campus registration scope slow", { durationMs, count: registrationIds.size });
+  }
+  return {
+    registrationIds: new Set(registrationIds),
+    studentIds: new Set(studentIds),
+  };
 }
 
 /**
@@ -110,6 +136,11 @@ export async function loadCampusScopedIdentityIds(
   campus: { campusId: string; campusCode: string },
   driveId?: string,
 ): Promise<Set<string>> {
+  const cacheKey = `${institutionId}:${campus.campusId}:${campus.campusCode}:${driveId ?? ""}`;
+  const hit = identityScopeCache.get(cacheKey);
+  if (hit && Date.now() - hit.at <= PLACEMENT_SCOPE_CACHE_TTL_MS) {
+    return new Set(hit.value);
+  }
   const [regScope, qualRes] = await Promise.all([
     loadCampusRegisteredStudentIds(supabase, institutionId, campus.campusId, driveId),
     supabase
@@ -130,5 +161,6 @@ export async function loadCampusScopedIdentityIds(
     if (row.placement_identity_id) ids.add(String(row.placement_identity_id));
     if (row.student_id) ids.add(String(row.student_id));
   }
-  return ids;
+  identityScopeCache.set(cacheKey, { at: Date.now(), value: ids });
+  return new Set(ids);
 }
