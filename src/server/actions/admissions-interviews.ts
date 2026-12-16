@@ -18,7 +18,6 @@ import {
 import {
   cancelInterview,
   finalizeInterview,
-  listEligiblePanelMembers,
   markInterviewNoShow,
   rescheduleInterview,
   scheduleInterview,
