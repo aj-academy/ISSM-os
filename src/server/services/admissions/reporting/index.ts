@@ -3116,7 +3116,7 @@ export async function getDashboardPrimaryAnalytics(
   const primaryStartedAt = Date.now();
   const attentionOnFirstPaint = attentionCountsBlockFirstPaint(ctx.admissionsRole);
 
-  // First paint: lead queues, applications, confirmations, offers, selection, period intelligence.
+  // Single first-paint wave: lead queues, applications, confirmations, offers, selection, period intelligence.
   // Document/task/callback counts stream afterwards unless this role's home cards are those queues.
   const [
     leadQueues,
