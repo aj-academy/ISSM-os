@@ -199,6 +199,23 @@ export async function createFacultyAssignment(input: unknown, requestedInstituti
     },
     reason: parsed.data.changeReason,
   });
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "SUBJECT_FACULTY_ASSIGNED",
+      sourceEntityId: String(data.id),
+      metadata: {
+        facultyProfileId: data.faculty_profile_id,
+        subjectId: data.subject_id,
+        sectionId: data.section_id,
+      },
+    });
+  } catch {
+    // Notification failures must not roll back assignment creation.
+  }
+
   return data as FacultyAssignment;
 }
 
