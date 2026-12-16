@@ -1,7 +1,7 @@
 /**
  * Minimal in-memory PostgREST-style client for unit tests of service-role
  * code paths. Supports the query-builder subset used by Admissions services:
- * select / insert / update, eq / neq / in / is / not(is) / lt / lte / gt / gte,
+ * select / insert / conflict-ignore upsert / update, eq / neq / in / is / not(is) / lt / lte / gt / gte,
  * simple `or()` filters (including `col.in.(...)`), order,
  * limit, maybeSingle / single, head counts, and optional unique constraints.
  */
@@ -53,6 +53,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
   private mode: "select" | "update" | "insert" = "select";
   private patch: Row | null = null;
   private inserts: Row[] = [];
+  private ignoreConflictCols: string[] | null = null;
   private head = false;
   private wantCount = false;
   private singleMode: "one" | "maybe" | null = null;
@@ -73,6 +74,11 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
     this.mode = "insert";
     this.inserts = (Array.isArray(rows) ? rows : [rows]).map((r) => ({ ...r }));
     return this;
+  }
+  upsert(rows: Row | Row[], opts: { onConflict: string; ignoreDuplicates: boolean }) {
+    if (!opts.ignoreDuplicates) throw new Error("memory-supabase: only conflict-ignore upsert is supported");
+    this.ignoreConflictCols = opts.onConflict.split(",").map((col) => col.trim());
+    return this.insert(rows);
   }
   update(patch: Row) {
     this.mode = "update";
@@ -155,15 +161,24 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
     const rows = this.db.tables[this.table]!;
     let result: Row[];
     if (this.mode === "insert") {
+      const constraints = this.db.uniques?.[this.table] ?? [];
+      const target = this.ignoreConflictCols;
+      if (target && !constraints.some((cols) => cols.length === target.length && cols.every((c) => target.includes(c)))) {
+        return { data: null, error: { code: "42P10", message: "missing conflict target" } };
+      }
+      const inserted: Row[] = [];
       for (const insert of this.inserts) {
         insert.id ??= memoryId(this.table);
-        for (const cols of this.db.uniques?.[this.table] ?? []) {
-          const clash = rows.some((row) => cols.every((c) => row[c] === insert[c]));
+        const existing = target ? [...rows, ...inserted] : rows;
+        if (target && existing.some((row) => target.every((c) => row[c] === insert[c]))) continue;
+        for (const cols of constraints) {
+          const clash = existing.some((row) => cols.every((c) => row[c] === insert[c]));
           if (clash) return { data: null, error: { code: "23505", message: "duplicate key" } };
         }
+        inserted.push(insert);
       }
-      rows.push(...this.inserts);
-      result = this.inserts.map((r) => ({ ...r }));
+      rows.push(...inserted);
+      result = inserted.map((r) => ({ ...r }));
     } else if (this.mode === "update") {
       const hits = this.matching();
       for (const row of hits) Object.assign(row, this.patch);
