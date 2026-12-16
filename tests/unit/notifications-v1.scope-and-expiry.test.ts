@@ -105,10 +105,15 @@ function createScopedMockService(state: MockDbState) {
             maybeSingle: async () => ({ data: { id: created.id }, error: null }),
           };
         }
-        if (mode === "insert" && Array.isArray(payload)) {
+        if ((mode === "insert" || mode === "upsert") && Array.isArray(payload)) {
           return Promise.resolve().then(() => {
             const batchKeys = new Set<string>();
+            const eventUsers = new Set<string>();
+            const pending: Array<Record<string, unknown>> = [];
             for (const item of payload) {
+              const eventUserKey = `${item.event_id}:${item.user_id}`;
+              if (mode === "upsert" && (eventUsers.has(eventUserKey) || state.notifications.some((n) => n.event_id === item.event_id && n.user_id === item.user_id))) continue;
+              eventUsers.add(eventUserKey);
               if (item.dedupe_key !== null && item.dedupe_key !== undefined) {
                 const key = `${item.institution_id}:${item.user_id}:${item.dedupe_key}`;
                 const dup = state.notifications.some(
@@ -129,9 +134,10 @@ function createScopedMockService(state: MockDbState) {
                 }
                 batchKeys.add(key);
               }
+              pending.push(item);
             }
             const fresh: Array<{ id: string; user_id: string; created_at: string }> = [];
-            for (const item of payload) {
+            for (const item of pending) {
               const row: Record<string, unknown> = {
                 ...item,
                 id: `notif-${state.notifications.length + 1}`,
@@ -145,16 +151,6 @@ function createScopedMockService(state: MockDbState) {
               });
             }
             return { data: fresh, error: null };
-          });
-        }
-        if (mode === "upsert" && Array.isArray(payload)) {
-          return Promise.resolve({
-            data: null,
-            error: {
-              code: "42P10",
-              message:
-                "there is no unique or exclusion constraint matching the ON CONFLICT specification",
-            },
           });
         }
         return api;
@@ -197,8 +193,12 @@ function createScopedMockService(state: MockDbState) {
         return {
           insert: (rows: Array<Record<string, unknown>>) =>
             buildFilterableQuery(state.notifications, "insert", rows),
-          upsert: (rows: Array<Record<string, unknown>>) =>
-            buildFilterableQuery(state.notifications, "upsert", rows),
+          upsert: (rows: Array<Record<string, unknown>>, opts?: { onConflict?: string; ignoreDuplicates?: boolean }) => {
+            if (opts?.onConflict !== "event_id,user_id" || !opts.ignoreDuplicates) {
+              return { select: async () => ({ data: null, error: { code: "42P10", message: "invalid conflict target" } }) };
+            }
+            return buildFilterableQuery(state.notifications, "upsert", rows);
+          },
         };
       }
       return buildFilterableQuery([], "select");
