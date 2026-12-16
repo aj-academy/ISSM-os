@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
 import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listAcademicSelectOptions } from "@/server/services/academic-mapping/options";
@@ -433,6 +434,12 @@ export async function exportAcademicReportDataset(input: {
       const batch = (data ?? []) as T[];
       rows.push(...batch);
       if (batch.length < EXPORT_PAGE_SIZE) break;
+    }
+    if (rows.length >= EXPORT_MAX_ROWS) {
+      logger.warn("Academics report export reached safety ceiling", {
+        category: input.category,
+        maxRows: EXPORT_MAX_ROWS,
+      });
     }
     return rows;
   }

@@ -11,6 +11,8 @@ import {
   rescheduleFollowup,
 } from "@/server/services/admissions/lead-followups";
 import { logCall } from "@/server/services/admissions/lead-calls";
+import { invalidateAdmissionsReportsForInstitution } from "@/server/services/admissions/reporting";
+import { invalidateWorkloadCountsForInstitution } from "@/server/services/admissions/workload-counts";
 import {
   cancelCrmTask,
   completeCrmTask,
@@ -192,11 +194,17 @@ export async function cancelFollowupAction(formData: FormData) {
 }
 
 export async function logCallAction(formData: FormData) {
-  return run(
+  const institutionId = String(formData.get("institutionId") ?? "");
+  const res = await run(
     "Call logged.",
-    () => logCall(formObject(formData), String(formData.get("institutionId") ?? "")),
+    () => logCall(formObject(formData), institutionId),
     actionOptions(formData, false),
   );
+  if (res.ok && institutionId) {
+    invalidateWorkloadCountsForInstitution(institutionId);
+    invalidateAdmissionsReportsForInstitution(institutionId);
+  }
+  return res;
 }
 
 /**
@@ -280,6 +288,11 @@ export async function logLeadListCallOutcomeAction(formData: FormData): Promise<
           staffName: call.staff_name ?? null,
         };
       }
+    }
+
+    if (institutionId) {
+      invalidateWorkloadCountsForInstitution(institutionId);
+      invalidateAdmissionsReportsForInstitution(institutionId);
     }
 
     if (!clientManaged) {

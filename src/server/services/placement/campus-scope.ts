@@ -94,25 +94,31 @@ export async function loadCampusRegisteredStudentIds(
     };
   }
   const startedAt = Date.now();
-  let req = supabase
-    .from("placement_registrations")
-    .select("id, student_id")
-    .eq("institution_id", institutionId)
-    .eq("campus_id", campusId)
-    .limit(10000);
-  if (driveId) {
-    req = req.eq("drive_id", driveId);
-  }
-  const { data, error } = await req;
-  if (error) {
-    logger.error("Placement campus registration scope lookup failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR");
-  }
   const registrationIds = new Set<string>();
   const studentIds = new Set<string>();
-  for (const row of data ?? []) {
-    if (row.id) registrationIds.add(String(row.id));
-    if (row.student_id) studentIds.add(String(row.student_id));
+  const pageSize = 5000;
+  for (let from = 0; ; from += pageSize) {
+    let req = supabase
+      .from("placement_registrations")
+      .select("id, student_id")
+      .eq("institution_id", institutionId)
+      .eq("campus_id", campusId)
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (driveId) {
+      req = req.eq("drive_id", driveId);
+    }
+    const { data, error } = await req;
+    if (error) {
+      logger.error("Placement campus registration scope lookup failed", { code: error.code });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    const batch = data ?? [];
+    for (const row of batch) {
+      if (row.id) registrationIds.add(String(row.id));
+      if (row.student_id) studentIds.add(String(row.student_id));
+    }
+    if (batch.length < pageSize) break;
   }
   const value = { registrationIds, studentIds };
   regScopeCache.set(cacheKey, { at: Date.now(), value });

@@ -39,6 +39,16 @@ export function clearWorkloadCountCacheForTests(): void {
   workloadCountCache.clear();
 }
 
+export function invalidateWorkloadCountsForInstitution(institutionId: string): void {
+  if (!institutionId) return;
+  const prefix = `${institutionId}:`;
+  for (const key of workloadCountCache.keys()) {
+    if (key.startsWith(prefix)) {
+      workloadCountCache.delete(key);
+    }
+  }
+}
+
 /**
  * Counts active assigned leads per staff user using indexed `head: true, count: "exact"`
  * queries (0 row payload transferred) with actor-scoped 30s caching.
@@ -79,6 +89,30 @@ export async function countActiveAssignedLeadsByUsers(input: {
       writeCachedCount(cacheKey(input.institutionId, input.actorUserId, userId), 0);
     }
     return counts;
+  }
+
+  // Prefer single-pass scoped PostgreSQL GROUP BY RPC when deployed.
+  if (access && typeof access.supabase.rpc === "function") {
+    const { data: rpcCounts, error: rpcError } = await access.supabase.rpc(
+      "admissions_staff_workload_counts_agg",
+      {
+        p_institution_id: input.institutionId,
+        p_user_ids: missingIds,
+        p_assigned_to_user_id: access.assignedToUserId ?? null,
+        p_scope_ids: access.scopeIds,
+        p_include_unscoped: access.includeUnscoped,
+      },
+    );
+    if (!rpcError && rpcCounts && typeof rpcCounts === "object") {
+      const map = rpcCounts as Record<string, number>;
+      for (const userId of missingIds) {
+        const value = Number(map[userId] ?? 0);
+        const safeCount = Number.isFinite(value) ? value : 0;
+        counts.set(userId, safeCount);
+        writeCachedCount(cacheKey(input.institutionId, input.actorUserId, userId), safeCount);
+      }
+      return counts;
+    }
   }
 
   const client = access?.supabase ?? input.fallbackClient;

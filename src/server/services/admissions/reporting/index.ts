@@ -99,6 +99,14 @@ function writeCachedReport(key: string, result: AdmissionsReportResult): Admissi
   return result;
 }
 
+export function invalidateAdmissionsReportsForInstitution(institutionId: string): void {
+  if (!institutionId) return;
+  const marker = `"inst":"${institutionId}"`;
+  for (const key of reportResultCache.keys()) {
+    if (key.includes(marker)) reportResultCache.delete(key);
+  }
+}
+
 function throwReportQueryError(
   error: { code?: string; message?: string } | null | undefined,
   reportId: AdmissionsReportId,
@@ -652,6 +660,79 @@ export async function getCounsellorPerformanceReport(
   );
   const programmeFilterIds = resolveProgrammeFilterIds(filters);
 
+  // Prefer single-pass PostgreSQL GROUP BY RPC when deployed (zero truncation, <100ms).
+  if (leadAccess && !leadAccess.empty && typeof leadAccess.supabase.rpc === "function") {
+    const { data: rpcRows, error: rpcError } = await leadAccess.supabase.rpc(
+      "admissions_report_counsellor_agg",
+      {
+        p_institution_id: institutionId,
+        p_counsellor_ids: counsellorIds,
+        p_assigned_to_user_id: leadAccess.assignedToUserId ?? null,
+        p_scope_ids: leadAccess.scopeIds,
+        p_include_unscoped: leadAccess.includeUnscoped,
+        p_from: dateRange.fromIso,
+        p_to: dateRange.toIso,
+        p_programme_ids: programmeFilterIds.length > 0 ? programmeFilterIds : null,
+        p_source: filters.source ?? null,
+        p_offering_ids: cycleOfferingIds !== null ? cycleOfferingIds : null,
+      },
+    );
+    if (!rpcError && Array.isArray(rpcRows)) {
+      const nameById = new Map(counsellors.map((c) => [c.id, c.name]));
+      const rows: AdmissionsReportRow[] = (rpcRows as Array<Record<string, unknown>>).map((r) => {
+        const cid = String(r.counsellorUserId ?? "");
+        const assignedLeads = Number(r.assignedLeads ?? 0);
+        const confirmed = Number(r.confirmedAdmissions ?? 0);
+        return {
+          counsellorUserId: cid,
+          counsellor: nameById.get(cid) ?? "Unknown",
+          assignedLeads,
+          callsLogged: Number(r.callsLogged ?? 0),
+          connectedCalls: Number(r.connectedCalls ?? 0),
+          followUpsCompleted: Number(r.followUpsCompleted ?? 0),
+          overdueFollowUps: Number(r.overdueFollowUps ?? 0),
+          applications: Number(r.applications ?? 0),
+          selected: Number(r.selected ?? 0),
+          confirmedAdmissions: confirmed,
+          conversionRate: toConversionPercent(confirmed, assignedLeads) ?? "—",
+        };
+      });
+      const result: AdmissionsReportResult = {
+        reportId: "COUNSELLOR",
+        title: ADMISSIONS_REPORT_LABELS.COUNSELLOR,
+        dateRangeLabel: dateRange.label,
+        columns: [
+          { key: "counsellor", label: "Counsellor" },
+          { key: "assignedLeads", label: "Assigned Leads" },
+          { key: "callsLogged", label: "Calls Logged" },
+          { key: "connectedCalls", label: "Connected Calls" },
+          { key: "followUpsCompleted", label: "Follow-ups Completed" },
+          { key: "overdueFollowUps", label: "Overdue Follow-ups" },
+          { key: "applications", label: "Applications" },
+          { key: "selected", label: "Selected" },
+          { key: "confirmedAdmissions", label: "Confirmed Admissions" },
+          { key: "conversionRate", label: "Lead → Admission %" },
+        ],
+        rows,
+        summary: [
+          { label: "Counsellors", value: rows.length },
+          {
+            label: "Total assigned leads",
+            value: rows.reduce((sum, r) => sum + (r.assignedLeads as number), 0),
+          },
+          {
+            label: "Confirmed admissions",
+            value: rows.reduce((sum, r) => sum + (r.confirmedAdmissions as number), 0),
+          },
+        ],
+        appliedFilters: filters,
+        truncated: false,
+      };
+      logSlowReport("COUNSELLOR", startedAt, rows.length);
+      return writeCachedReport(cacheKey, result);
+    }
+  }
+
   // Paginate through ALL matching rows — never silently truncate at 2,000 records.
   const [assignmentRows, currentOwnerLeads, followupRows, callRows] = await Promise.all([
     paginateAllRows<{ lead_id: string | null; new_owner_user_id: string | null }>(
@@ -941,6 +1022,84 @@ export async function getSourcePerformanceReport(
     filters.cycleId,
   );
   const programmeFilterIds = resolveProgrammeFilterIds(filters);
+
+  // Prefer single-pass PostgreSQL GROUP BY RPC when deployed (zero truncation, <100ms).
+  if (leadAccess && !leadAccess.empty && typeof leadAccess.supabase.rpc === "function") {
+    const { data: rpcRows, error: rpcError } = await leadAccess.supabase.rpc(
+      "admissions_report_source_agg",
+      {
+        p_institution_id: institutionId,
+        p_assigned_to_user_id: leadAccess.assignedToUserId ?? null,
+        p_scope_ids: leadAccess.scopeIds,
+        p_include_unscoped: leadAccess.includeUnscoped,
+        p_from: dateRange.fromIso,
+        p_to: dateRange.toIso,
+        p_programme_ids: programmeFilterIds.length > 0 ? programmeFilterIds : null,
+        p_source: filters.source ?? null,
+        p_offering_ids: cycleOfferingIds !== null ? cycleOfferingIds : null,
+      },
+    );
+    if (!rpcError && Array.isArray(rpcRows)) {
+      const rows: AdmissionsReportRow[] = (rpcRows as Array<Record<string, unknown>>).map((r) => {
+        const leads = Number(r.leads ?? 0);
+        const applications = Number(r.applications ?? 0);
+        const confirmed = Number(r.confirmedAdmissions ?? 0);
+        const category = typeof r.category === "string" ? r.category : null;
+        return {
+          source: String(r.source ?? "OTHER"),
+          label: String(r.label ?? r.source ?? "OTHER"),
+          category,
+          kind: category === "VENDOR" || category === "PARTNER" ? "VENDOR" : "INTEGRATION",
+          leads,
+          touchpoints: Number(r.touchpoints ?? 0),
+          vendorSubmissions: Number(r.vendorSubmissions ?? 0),
+          duplicates: Number(r.duplicates ?? 0),
+          closingSourceConversions: Number(r.closingSourceConversions ?? 0),
+          applications,
+          selected: Number(r.selected ?? 0),
+          confirmedAdmissions: confirmed,
+          leadToApplication: toConversionPercent(applications, leads) ?? "—",
+          leadToAdmission: toConversionPercent(confirmed, leads) ?? "—",
+        };
+      });
+      const result: AdmissionsReportResult = {
+        reportId: "SOURCE",
+        title: ADMISSIONS_REPORT_LABELS.SOURCE,
+        dateRangeLabel: dateRange.label,
+        columns: [
+          { key: "source", label: "Primary Source" },
+          { key: "leads", label: "Primary Source Leads" },
+          { key: "touchpoints", label: "Source Touchpoints" },
+          { key: "vendorSubmissions", label: "Vendor Submissions" },
+          { key: "duplicates", label: "Existing/Duplicate Leads" },
+          { key: "closingSourceConversions", label: "Closing Source Conversions" },
+          { key: "applications", label: "Applications" },
+          { key: "selected", label: "Selected" },
+          { key: "confirmedAdmissions", label: "Confirmed Admissions" },
+          { key: "leadToApplication", label: "Lead → Application %" },
+          { key: "leadToAdmission", label: "Lead → Admission %" },
+        ],
+        rows,
+        summary: [
+          { label: "Sources", value: rows.length },
+          { label: "Unique new leads", value: rows.reduce((sum, r) => sum + (r.leads as number), 0) },
+          {
+            label: "Source touchpoints",
+            value: rows.reduce((sum, r) => sum + (r.touchpoints as number), 0),
+          },
+          {
+            label: "Confirmed admissions",
+            value: rows.reduce((sum, r) => sum + (r.confirmedAdmissions as number), 0),
+          },
+        ],
+        appliedFilters: filters,
+        truncated: false,
+      };
+      logSlowReport("SOURCE", startedAt, rows.length);
+      return writeCachedReport(cacheKey, result);
+    }
+  }
+
   const leadRows: LeadAggRow[] = leadAccess?.empty
     ? []
     : await paginateAllRows<LeadAggRow>("SOURCE", "leads", (from, to) => {
@@ -1050,9 +1209,9 @@ export async function getSourcePerformanceReport(
       .from("admission_lead_source_attributions")
       .select("source_id, origin")
       .eq("institution_id", institutionId)
-      .gte("seen_at", dateRange.fromIso)
-      .lte("seen_at", dateRange.toIso)
-      .order("seen_at", { ascending: true })
+      .gte("last_seen_at", dateRange.fromIso)
+      .lte("last_seen_at", dateRange.toIso)
+      .order("last_seen_at", { ascending: true })
       .range(from, from + pageSize - 1);
     if (attrError) break;
     const page = attrs ?? [];
@@ -1253,6 +1412,70 @@ export async function getProgrammePerformanceReport(
   }
 
   const programmeFilterIds = resolveProgrammeFilterIds(filters);
+
+  // Prefer single-pass PostgreSQL GROUP BY RPC when deployed (zero truncation, <100ms).
+  if (leadAccess && !leadAccess.empty && typeof leadAccess.supabase.rpc === "function") {
+    const { data: rpcRows, error: rpcError } = await leadAccess.supabase.rpc(
+      "admissions_report_programme_agg",
+      {
+        p_institution_id: institutionId,
+        p_assigned_to_user_id: leadAccess.assignedToUserId ?? null,
+        p_scope_ids: leadAccess.scopeIds,
+        p_include_unscoped: leadAccess.includeUnscoped,
+        p_from: dateRange.fromIso,
+        p_to: dateRange.toIso,
+        p_programme_ids: programmeFilterIds.length > 0 ? programmeFilterIds : null,
+        p_source: filters.source ?? null,
+        p_offering_id: filters.offeringId ?? null,
+        p_offering_ids: cycleOfferingIds !== null && !filters.offeringId ? cycleOfferingIds : null,
+      },
+    );
+    if (!rpcError && Array.isArray(rpcRows)) {
+      const rows: AdmissionsReportRow[] = (rpcRows as Array<Record<string, unknown>>).map((r) => {
+        const leads = Number(r.leads ?? 0);
+        const confirmed = Number(r.confirmed ?? 0);
+        return {
+          programmeId: String(r.programmeId ?? ""),
+          programme: String(r.label ?? "Unknown"),
+          leads,
+          applications: Number(r.applications ?? 0),
+          eligible: Number(r.eligible ?? 0),
+          interviewed: Number(r.interviewed ?? 0),
+          selected: Number(r.selected ?? 0),
+          offers: Number(r.offers ?? 0),
+          confirmed,
+          conversionRate: toConversionPercent(confirmed, leads) ?? "—",
+        };
+      });
+      const result: AdmissionsReportResult = {
+        reportId: "PROGRAMME",
+        title: ADMISSIONS_REPORT_LABELS.PROGRAMME,
+        dateRangeLabel: dateRange.label,
+        columns: [
+          { key: "programme", label: "Programme / Offering" },
+          { key: "leads", label: "Leads" },
+          { key: "applications", label: "Applications" },
+          { key: "eligible", label: "Eligible" },
+          { key: "interviewed", label: "Interviewed" },
+          { key: "selected", label: "Selected" },
+          { key: "offers", label: "Offers" },
+          { key: "confirmed", label: "Confirmed" },
+          { key: "conversionRate", label: "Lead → Admission %" },
+        ],
+        rows,
+        summary: [
+          { label: "Programmes", value: rows.length },
+          { label: "Total leads", value: rows.reduce((sum, r) => sum + (r.leads as number), 0) },
+          { label: "Confirmed", value: rows.reduce((sum, r) => sum + (r.confirmed as number), 0) },
+        ],
+        appliedFilters: filters,
+        truncated: false,
+      };
+      logSlowReport("PROGRAMME", startedAt, rows.length);
+      return writeCachedReport(cacheKey, result);
+    }
+  }
+
   const leadData: ProgrammeLeadRow[] = leadAccess?.empty
     ? []
     : await paginateAllRows<ProgrammeLeadRow>("PROGRAMME", "leads", (from, to) => {

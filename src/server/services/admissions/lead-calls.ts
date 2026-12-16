@@ -1,6 +1,6 @@
 import "server-only";
 
-import { buildCallsSummary } from "@/lib/admissions/calls-summary";
+import { buildCallsSummary, emptyCallsOutcomeBreakdown } from "@/lib/admissions/calls-summary";
 import { resolveDateRangePreset } from "@/lib/admissions/date-range-presets";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
@@ -192,6 +192,7 @@ export async function logCall(
     const crmEvents = Array.isArray(payload.crm_events)
       ? (payload.crm_events as AdmissionLeadCrmEvent[])
       : [];
+    invalidateCallsSummaryForInstitution(ctx.session.user.institution_id);
     return {
       ...call,
       staff_name: staffName,
@@ -320,6 +321,7 @@ export async function logCall(
     }
   }
 
+  invalidateCallsSummaryForInstitution(ctx.session.user.institution_id);
   return {
     ...(row as AdmissionLeadCall),
     createdFollowupId,
@@ -413,6 +415,16 @@ function writeCallsSummaryCache(key: string, summary: AdmissionCallsSummary): vo
     }
   }
   callsSummaryCache.set(key, { at: Date.now(), summary });
+}
+
+export function invalidateCallsSummaryForInstitution(institutionId: string): void {
+  if (!institutionId) return;
+  const marker = `"institutionId":"${institutionId}"`;
+  for (const key of callsSummaryCache.keys()) {
+    if (key.includes(marker)) {
+      callsSummaryCache.delete(key);
+    }
+  }
 }
 
 function applyCallScopeFilter(
@@ -512,6 +524,70 @@ export async function listCalls(input: unknown): Promise<AdmissionCallsListResul
 
   const loadSummary = async (): Promise<AdmissionCallsSummary> => {
     if (cachedSummary) return cachedSummary;
+
+    // Prefer single-pass PostgreSQL GROUP BY RPC when deployed (zero row-limit truncation).
+    if (access && typeof access.supabase.rpc === "function") {
+      const range = resolveDateRangePreset(
+        scopedQuery.datePreset,
+        scopedQuery.dateFrom,
+        scopedQuery.dateTo,
+        new Date(),
+        timeZone,
+      );
+      const staffFilter =
+        scopedQuery.scope === "MY"
+          ? [ctx.session.user.id]
+          : scopedQuery.counsellorIds.length > 0
+            ? scopedQuery.counsellorIds
+            : null;
+      const { data: rpcSummary, error: rpcError } = await access.supabase.rpc(
+        "admissions_calls_summary_agg",
+        {
+          p_institution_id: institutionId,
+          p_scope_ids: access.scopeIds,
+          p_include_unscoped: access.includeUnscoped,
+          p_staff_user_ids: staffFilter,
+          p_outcomes: scopedQuery.outcomes.length > 0 ? scopedQuery.outcomes : null,
+          p_programme_id: scopedQuery.programmeId ?? null,
+          p_from: range.from ?? null,
+          p_to: range.to ?? null,
+          p_search: scopedQuery.search ? sanitizeSearchTerm(scopedQuery.search) : null,
+        },
+      );
+      if (!rpcError && rpcSummary && typeof rpcSummary === "object") {
+        const raw = rpcSummary as Record<string, unknown>;
+        const totalCalls = Number(raw.totalCalls ?? 0);
+        const connected = Number(raw.connected ?? 0);
+        const durationSum = Number(raw.durationSum ?? 0);
+        const durationCount = Number(raw.durationCount ?? 0);
+        const outcomeBreakdown = emptyCallsOutcomeBreakdown();
+        const rawBreakdown = (raw.outcomeBreakdown ?? {}) as Record<string, unknown>;
+        for (const key of Object.keys(outcomeBreakdown)) {
+          if (key in rawBreakdown) {
+            outcomeBreakdown[key as keyof typeof outcomeBreakdown] = Number(rawBreakdown[key] ?? 0);
+          }
+        }
+        const computed: AdmissionCallsSummary = {
+          totalCalls,
+          connected,
+          connectedRate: totalCalls > 0 ? connected / totalCalls : null,
+          noAnswer: Number(raw.noAnswer ?? 0),
+          callbackRequired: Number(raw.callbackRequired ?? 0),
+          uniqueLeads: Number(raw.uniqueLeads ?? 0),
+          averageDurationSeconds: durationCount > 0 ? durationSum / durationCount : null,
+          outcomeBreakdown,
+          counsellorStats: Array.isArray(raw.counsellorStats)
+            ? (raw.counsellorStats as AdmissionCallsSummary["counsellorStats"])
+            : [],
+          dailyTrend: Array.isArray(raw.dailyTrend)
+            ? (raw.dailyTrend as AdmissionCallsSummary["dailyTrend"])
+            : [],
+        };
+        writeCallsSummaryCache(summaryCacheKey, computed);
+        return computed;
+      }
+    }
+
     const aggRows: Array<{
       outcome: string;
       duration_seconds: number | null;
@@ -549,6 +625,12 @@ export async function listCalls(input: unknown): Promise<AdmissionCallsListResul
       }>;
       aggRows.push(...batch);
       if (batch.length < CALLS_SUMMARY_CHUNK_SIZE) break;
+    }
+    if (aggRows.length >= CALLS_SUMMARY_MAX_ROWS) {
+      logger.warn("Admissions call summary fallback reached safety ceiling", {
+        maxRows: CALLS_SUMMARY_MAX_ROWS,
+        scope: scopedQuery.scope,
+      });
     }
 
     const staffIds = [...new Set(aggRows.map((r) => r.staff_user_id).filter(Boolean))];

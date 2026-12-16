@@ -15,6 +15,8 @@ import {
   updateLead,
 } from "@/server/services/admissions/leads";
 import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
+import { invalidateAdmissionsReportsForInstitution } from "@/server/services/admissions/reporting";
+import { invalidateWorkloadCountsForInstitution } from "@/server/services/admissions/workload-counts";
 import type { AdmissionLeadFollowupRecord, AdmissionLeadStatus } from "@/types/admissions";
 
 export type AdmissionsLeadsCrmDelta = {
@@ -199,11 +201,16 @@ async function run(
 }
 
 export async function createLeadAction(formData: FormData): Promise<AdmissionsLeadsActionResult> {
+  const institutionId = String(formData.get("institutionId") ?? "");
   try {
     const result = await createLead(
       formObject(formData),
-      String(formData.get("institutionId") ?? ""),
+      institutionId,
     );
+    if (institutionId) {
+      invalidateWorkloadCountsForInstitution(institutionId);
+      invalidateAdmissionsReportsForInstitution(institutionId);
+    }
     revalidatePath(LEADS_PATH);
     revalidatePath("/admissions/dashboard");
     if (result.outcome === "CREATED" && result.lead) {
@@ -270,15 +277,16 @@ export async function updateLeadAction(formData: FormData) {
 
 export async function changeLeadStatusAction(formData: FormData) {
   const id = String(formData.get("id") ?? "");
+  const institutionId = String(formData.get("institutionId") ?? "");
   const clientManaged = formData.get("clientManaged") === "true";
-  return runCrmLeadAction(
+  const res = await runCrmLeadAction(
     "Lead status updated.",
     () =>
       changeLeadStatus(
         admissionsFormPayload(formData, {
           omit: ["clientManaged", "clientRequestId", "currentStatus", "leadStatus"],
         }),
-        String(formData.get("institutionId") ?? ""),
+        institutionId,
       ),
     {
       leadPath: id ? `${LEADS_PATH}/${id}` : null,
@@ -288,6 +296,11 @@ export async function changeLeadStatusAction(formData: FormData) {
       revalidateDashboard: !clientManaged,
     },
   );
+  if (res.ok && institutionId) {
+    invalidateWorkloadCountsForInstitution(institutionId);
+    invalidateAdmissionsReportsForInstitution(institutionId);
+  }
+  return res;
 }
 
 function revalidateAfterLeadArchive() {
@@ -405,11 +418,17 @@ export async function bulkDeleteLeadsAction(formData: FormData): Promise<Admissi
 
 export async function assignLeadAction(formData: FormData) {
   const id = String(formData.get("id") ?? "");
-  return run(
+  const institutionId = String(formData.get("institutionId") ?? "");
+  const res = await run(
     "Lead assigned.",
-    () => assignLead(formObject(formData), String(formData.get("institutionId") ?? "")),
+    () => assignLead(formObject(formData), institutionId),
     id ? [`${LEADS_PATH}/${id}`] : [],
   );
+  if (res.ok && institutionId) {
+    invalidateWorkloadCountsForInstitution(institutionId);
+    invalidateAdmissionsReportsForInstitution(institutionId);
+  }
+  return res;
 }
 
 export async function addLeadFollowupAction(formData: FormData) {
