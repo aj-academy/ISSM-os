@@ -19,6 +19,7 @@ import {
   validateAcademicComplianceUploadInput,
 } from "@/lib/validation/academic-document-compliance";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { maybeNotifyAcademicUsers } from "@/server/services/notifications/academics-notify";
 import {
   ACADEMIC_DOCUMENTS_BUCKET,
   ACADEMIC_DOCUMENTS_SIGNED_URL_TTL_SECONDS,
@@ -343,7 +344,21 @@ export async function transitionAcademicDocumentSubmission(
     p_expected_version: input.expectedVersion,
   });
   if (error) return mapAcademicComplianceDbError(error);
-  return { ok: true, data: toSubmission(data as SubmissionRow) };
+  const submission = toSubmission(data as SubmissionRow);
+  if (input.toStatus === "VERIFIED") {
+    await maybeNotifyAcademicUsers({
+      eventKey: "DOCUMENT_VERIFIED",
+      sourceEntityId: submission.id,
+      metadata: { version: submission.version },
+    });
+  } else if (input.toStatus === "REJECTED" || input.toStatus === "CORRECTION_REQUIRED") {
+    await maybeNotifyAcademicUsers({
+      eventKey: "DOCUMENT_REJECTED",
+      sourceEntityId: submission.id,
+      metadata: { version: submission.version, status: input.toStatus },
+    });
+  }
+  return { ok: true, data: submission };
 }
 
 export async function getAcademicDocumentSubmissionSignedUrl(

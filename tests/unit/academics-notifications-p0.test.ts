@@ -1,0 +1,72 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+function read(rel: string) {
+  return readFileSync(resolve(process.cwd(), rel), "utf8");
+}
+
+describe("Academics Notifications P0 contracts (static & security)", () => {
+  const migration = read(
+    "supabase/migrations/20261216180000_academics_notifications_cross_role_fix.sql",
+  );
+
+  it("enforces strict ALL-match assignment authorization rejecting mixed arrays", () => {
+    expect(migration).toContain("create or replace function public.notification_caller_can_manage_assignments");
+    expect(migration).toContain("where u.id is null");
+    expect(migration).toContain("return v_matched = v_expected;");
+    expect(migration).toContain("public.operational_scope_visible(fa.scope_id)");
+    expect(migration).toContain("public.current_app_user_has_campus_access(s.campus_id)");
+    expect(migration).toContain(
+      "revoke all on function public.notification_caller_can_manage_assignments(uuid[]) from public, anon;",
+    );
+  });
+
+  it("enforces published-only guard and deduplication for MARKS_PUBLISHED", () => {
+    expect(migration).toContain("if p_event_key = 'MARKS_PUBLISHED' then");
+    expect(migration).toContain("if v_published_at is null then");
+    expect(migration).toContain("raise exception 'NOTIFICATION_SOURCE_NOT_PUBLISHED'");
+    expect(migration).toContain("v_dedupe := 'marks-published:' || p_source_entity_id::text;");
+    expect(migration).toContain("p_event_key <> 'MARKS_PUBLISHED'");
+    expect(migration).toContain("or raw.kind = 'STUDENT'");
+
+    const marksNotify = read("src/server/services/notifications/marks-notify.ts");
+    expect(marksNotify).toContain("/academics/student/results/${input.assessmentId}");
+  });
+
+  it("routes Coordinators to Coordinator CTAs with campus & scope isolation on MARKS_SUBMITTED", () => {
+    expect(migration).toContain("'/academics/coordinator/marks/' || p_source_entity_id::text");
+    expect(migration).toContain("'/academics/admin/marks/' || p_source_entity_id::text");
+    expect(migration).toContain("'/academics/coordinator/attendance'");
+    expect(migration).toContain("from public.coordinator_scopes cs");
+    expect(migration).toContain("from public.user_campus_access uca");
+    expect(migration).toContain("r.code in ('SUPER_ADMIN', 'GLOBAL_SUPER_ADMIN')");
+    expect(migration).toContain("if v_marks_status is distinct from 'SUBMITTED' then");
+  });
+
+  it("wires DOCUMENT_REQUESTED, DOCUMENT_VERIFIED, and DOCUMENT_REJECTED end-to-end", () => {
+    expect(migration).toContain("'DOCUMENT_REQUESTED'");
+    expect(migration).toContain("'DOCUMENT_VERIFIED'");
+    expect(migration).toContain("'DOCUMENT_REJECTED'");
+    expect(migration).toContain("academic_compliance_coordinator_can_review_student");
+    expect(migration).toContain("v_cta := '/academics/student/documents';");
+    expect(migration).toContain(":v' || v_sub_version::text");
+
+    const notify = read("src/server/services/notifications/academics-notify.ts");
+    expect(notify).toContain('"DOCUMENT_REQUESTED"');
+    expect(notify).toContain('"DOCUMENT_VERIFIED"');
+    expect(notify).toContain('"DOCUMENT_REJECTED"');
+
+    const reqs = read("src/server/services/academic-document-compliance/requirements.ts");
+    expect(reqs).toContain('eventKey: "DOCUMENT_REQUESTED"');
+
+    const subs = read("src/server/services/academic-document-compliance/submissions.ts");
+    expect(subs).toContain('eventKey: "DOCUMENT_VERIFIED"');
+    expect(subs).toContain('eventKey: "DOCUMENT_REJECTED"');
+  });
+
+  it("keeps migration out of production allowlist until Owner approval", () => {
+    const allowlist = read("scripts/production-migration-allowlist.txt");
+    expect(allowlist).not.toContain("20261216180000_academics_notifications_cross_role_fix.sql");
+  });
+});
