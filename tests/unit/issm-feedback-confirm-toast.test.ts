@@ -45,7 +45,10 @@ describe("ISSM feedback wiring", () => {
     const source = read("src/components/feedback/confirm-submit-button.tsx");
     expect(source).toContain("useIssmConfirm");
     expect(source).toContain("requestSubmit");
-    expect(source).toContain('type="button"');
+    // type="submit" so requestSubmit(submitter) honors button formAction after confirm.
+    expect(source).toContain('type="submit"');
+    expect(source).toContain("event.preventDefault()");
+    expect(source).toContain('issmConfirmBypass');
   });
 
   it("wires confirm on faculty/student self-profile and people save", () => {
