@@ -2,6 +2,8 @@
 -- ISSM-OS — Approved Admission Journey Refinement (Stage 7: Idempotent Domain Events)
 --
 -- Reuses existing admission_domain_events transactional outbox & async workers.
+-- Adds CAMPUS_VISIT_SCHEDULED / RESCHEDULED / CANCELLED events while preserving
+-- all existing Production event types (including LEAD_STATUS_CHANGED).
 -- Never sends emails synchronously inside business transactions.
 -- Never enables Production automation rules.
 -- =============================================================================
@@ -14,7 +16,7 @@ begin
     alter table public.admission_domain_events
       add constraint admission_domain_events_type_check check (
         event_type in (
-          'LEAD_CREATED','LEAD_ASSIGNED','LEAD_REASSIGNED','LEAD_QUALIFIED','LEAD_CONVERTED',
+          'LEAD_CREATED','LEAD_ASSIGNED','LEAD_REASSIGNED','LEAD_QUALIFIED','LEAD_STATUS_CHANGED','LEAD_CONVERTED',
           'APPLICATION_CREATED','APPLICATION_INVITED','APPLICATION_STARTED','APPLICATION_SUBMITTED',
           'APPLICATION_DOCUMENTS_REQUIRED',
           'DOCUMENT_UPLOADED','DOCUMENT_UNDER_REVIEW','DOCUMENT_VERIFIED','DOCUMENT_REJECTED','DOCUMENT_REUPLOAD_REQUIRED',
@@ -24,7 +26,6 @@ begin
           'COUNSELLOR_DISCUSSION_SCHEDULED','COUNSELLOR_DISCUSSION_RESCHEDULED',
           'CAMPUS_VISIT_SCHEDULED','CAMPUS_VISIT_RESCHEDULED','CAMPUS_VISIT_CANCELLED',
           'FEE_DISCUSSION_SCHEDULED','FEE_DISCUSSION_RESCHEDULED',
-          'BOOKING_PAYMENT_VERIFIED','BOOKING_PAYMENT_REJECTED',
           'SELECTION_RECORDED','SELECTION_SELECTED','SELECTION_WAITLISTED','SELECTION_REJECTED','SELECTION_HOLD',
           'OFFER_CREATED','OFFER_ISSUED','OFFER_REISSUED','OFFER_ACCEPTED','OFFER_DECLINED','OFFER_EXPIRED','OFFER_WITHDRAWN',
           'ADMISSION_CONFIRMED','ADMISSION_CANCELLED',
@@ -34,59 +35,6 @@ begin
       );
   end if;
 end $$;
-
-create or replace function public.admission_booking_payments_emit_domain_events()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-declare
-  v_event_type text;
-  v_event_key text;
-begin
-  if tg_op = 'UPDATE' and old.verification_status is distinct from new.verification_status then
-    if new.verification_status = 'VERIFIED' then
-      v_event_type := 'BOOKING_PAYMENT_VERIFIED';
-    elsif new.verification_status = 'REJECTED' then
-      v_event_type := 'BOOKING_PAYMENT_REJECTED';
-    else
-      return new;
-    end if;
-
-    v_event_key := v_event_type || ':' || new.id::text || ':' || coalesce(new.verified_at::text, now()::text);
-
-    perform public.admissions_emit_domain_event(
-      new.institution_id,
-      v_event_type,
-      'ADMISSION_APPLICATION',
-      new.application_id,
-      v_event_key,
-      jsonb_build_object(
-        'booking_payment_id', new.id,
-        'application_id', new.application_id,
-        'amount_received', new.amount_received,
-        'currency_code', new.currency_code,
-        'payment_mode', new.payment_mode,
-        'transaction_reference', new.transaction_reference,
-        'verification_status', new.verification_status
-      )
-    );
-  end if;
-
-  return new;
-end;
-$$;
-
-revoke all on function public.admission_booking_payments_emit_domain_events()
-  from public, anon, authenticated;
-
-drop trigger if exists admission_booking_payments_emit_domain_events_trg
-  on public.admission_booking_payments;
-create trigger admission_booking_payments_emit_domain_events_trg
-  after update of verification_status on public.admission_booking_payments
-  for each row
-  execute function public.admission_booking_payments_emit_domain_events();
 
 create or replace function public.admission_campus_visit_emit_domain_events()
 returns trigger

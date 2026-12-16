@@ -193,7 +193,7 @@ grant execute on function public.admission_application_selection_gate_ok(uuid)
 
 -- ---------------------------------------------------------------------------
 -- Refine Confirmation Gate (Stage 1): Documents are optional & non-blocking.
--- (Stage 6 adds completed fee discussion & verified booking payment checks.)
+-- (Subsequent confirmation-gate migration adds completed fee discussion & external booking acknowledgement checks.)
 -- ---------------------------------------------------------------------------
 create or replace function public.admission_application_confirmation_gate_ok(
   p_application_id uuid,

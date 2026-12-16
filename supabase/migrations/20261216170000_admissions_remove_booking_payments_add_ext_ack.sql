@@ -8,18 +8,24 @@
 -- once all required stages and fee discussion are complete.
 -- =============================================================================
 
--- 1. Remove booking payment domain event trigger & function
-drop trigger if exists admission_booking_payments_emit_domain_events_trg
-  on public.admission_booking_payments;
+-- 1. Defensive cleanup for environments (such as QA) that previously ran the
+--    interim booking payment draft; safe no-op on clean Production databases.
+do $$
+begin
+  if to_regclass('public.admission_booking_payments') is not null then
+    drop trigger if exists admission_booking_payments_emit_domain_events_trg
+      on public.admission_booking_payments;
+  end if;
+end $$;
 drop function if exists public.admission_booking_payments_emit_domain_events();
 
--- 2. Remove booking payment RPCs, verifier helper & gate function
+-- 2. Remove any legacy booking payment RPCs, verifier helper & gate function (no-op on Prod)
 drop function if exists public.verify_admission_booking_payment(uuid, text, text, text);
 drop function if exists public.record_admission_booking_payment(uuid, numeric, date, text, text, text, text, text);
 drop function if exists public.is_admissions_booking_payment_verifier();
 drop function if exists public.admission_application_booking_payment_gate_ok(uuid);
 
--- 3. Remove booking payment tables & offering booking-amount columns
+-- 3. Remove any legacy booking payment tables & offering columns (no-op on Prod)
 drop table if exists public.admission_booking_payment_events;
 drop table if exists public.admission_booking_payments;
 
@@ -28,7 +34,7 @@ alter table public.admission_program_offerings
   drop column if exists required_booking_amount,
   drop column if exists booking_currency_code;
 
--- 4. Restore capability override check constraint (remove booking_payment_verifier)
+-- 4. Ensure capability override check constraint remains bulk_lead_import only
 delete from public.admission_staff_capability_overrides
 where capability = 'booking_payment_verifier';
 
@@ -38,8 +44,7 @@ alter table public.admission_staff_capability_overrides
   add constraint admission_staff_capability_overrides_capability_check
   check (capability in ('bulk_lead_import'));
 
--- 5. Clean up any QA test payment domain events & restore domain event type check
---    (keeps CAMPUS_VISIT_SCHEDULED / RESCHEDULED / CANCELLED; removes BOOKING_PAYMENT_*)
+-- 5. Preserve Production domain event types (including LEAD_STATUS_CHANGED) + CAMPUS_VISIT_*
 delete from public.admission_domain_events
 where event_type in ('BOOKING_PAYMENT_VERIFIED', 'BOOKING_PAYMENT_REJECTED');
 
@@ -51,7 +56,7 @@ begin
     alter table public.admission_domain_events
       add constraint admission_domain_events_type_check check (
         event_type in (
-          'LEAD_CREATED','LEAD_ASSIGNED','LEAD_REASSIGNED','LEAD_QUALIFIED','LEAD_CONVERTED',
+          'LEAD_CREATED','LEAD_ASSIGNED','LEAD_REASSIGNED','LEAD_QUALIFIED','LEAD_STATUS_CHANGED','LEAD_CONVERTED',
           'APPLICATION_CREATED','APPLICATION_INVITED','APPLICATION_STARTED','APPLICATION_SUBMITTED',
           'APPLICATION_DOCUMENTS_REQUIRED',
           'DOCUMENT_UPLOADED','DOCUMENT_UNDER_REVIEW','DOCUMENT_VERIFIED','DOCUMENT_REJECTED','DOCUMENT_REUPLOAD_REQUIRED',
