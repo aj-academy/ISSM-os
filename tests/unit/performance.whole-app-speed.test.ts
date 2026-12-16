@@ -69,7 +69,7 @@ describe("Performance whole-app speed — query shape", () => {
     expect(shell).toContain("NotificationBell");
     expect(shell).not.toMatch(/await[\s\S]{0,80}[Nn]otif/);
     expect(bell).toMatch(/["']use client["']/);
-    expect(bell).toContain("/api/notifications");
+    expect(bell).toContain("/api/academics/notifications/unread-count");
     expect(bell).toContain("useEffect");
     // Security contract preserved: count still comes from auth-gated own inbox API.
     expect(api).toContain("listOwnNotificationsPaginated");
