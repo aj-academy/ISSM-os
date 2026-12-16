@@ -99,6 +99,14 @@ describe("Next-stage DB performance migration, RPC wiring, and cache invalidatio
     }
     expect(sql).toContain("SET search_path = pg_catalog, public");
     expect(sql).not.toMatch(/GRANT EXECUTE ON FUNCTION[\s\S]{0,120}TO authenticated/i);
+    // Verify ChatGPT review fixes: EXISTS semi-joins (no row multiplication), scoped_leads joins, and dual scope checks
+    expect(sql).toContain("JOIN scoped_leads sl ON sl.id = c.lead_id");
+    expect(sql).toContain("JOIN scoped_leads sl ON sl.id = f.lead_id");
+    expect(sql).toContain("JOIN scoped_leads sl ON sl.id = a.lead_id");
+    expect(sql).toContain("JOIN scoped_leads sl ON sl.id = d.existing_lead_id");
+    expect(sql).toContain("AND EXISTS (");
+    expect(sql).toContain("AND l.scope_id = ANY");
+    expect(sql).toContain("p_assigned_to_user_id IS NULL OR c.staff_user_id = p_assigned_to_user_id");
   });
 
   it("wires all 5 RPCs, fixes last_seen_at, and invalidates caches on lead/assignment/call mutations", () => {

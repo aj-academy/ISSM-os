@@ -552,6 +552,8 @@ export async function listCalls(input: unknown): Promise<AdmissionCallsListResul
           p_from: range.from ?? null,
           p_to: range.to ?? null,
           p_search: scopedQuery.search ? sanitizeSearchTerm(scopedQuery.search) : null,
+          p_assigned_to_user_id: access.assignedToUserId ?? null,
+          p_time_zone: timeZone ?? "UTC",
         },
       );
       if (!rpcError && rpcSummary && typeof rpcSummary === "object") {

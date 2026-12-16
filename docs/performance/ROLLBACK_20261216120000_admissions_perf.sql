@@ -4,6 +4,7 @@
 -- Run DROP INDEX CONCURRENTLY statements individually outside any transaction block.
 
 DROP FUNCTION IF EXISTS public.admissions_staff_workload_counts_agg(uuid, uuid[], uuid, uuid[], boolean);
+DROP FUNCTION IF EXISTS public.admissions_calls_summary_agg(uuid, uuid[], boolean, uuid[], text[], uuid, timestamptz, timestamptz, text, uuid, text);
 DROP FUNCTION IF EXISTS public.admissions_calls_summary_agg(uuid, uuid[], boolean, uuid[], text[], uuid, timestamptz, timestamptz, text);
 DROP FUNCTION IF EXISTS public.admissions_report_counsellor_agg(uuid, uuid[], uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], text, uuid[]);
 DROP FUNCTION IF EXISTS public.admissions_report_source_agg(uuid, uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], text, uuid[]);

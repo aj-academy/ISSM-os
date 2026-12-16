@@ -1,12 +1,15 @@
--- Next-Stage Production Performance Optimization:
+-- Next-Stage Production Performance Optimization (Corrected):
 -- 1) 4 missing composite covering indexes (run each CREATE INDEX CONCURRENTLY outside a transaction block)
 -- 2) 5 scoped SECURITY DEFINER PostgreSQL aggregation RPCs (service_role only, fixed search_path)
 --
--- Security model (matches count_admission_lead_queues_scoped):
+-- Security & accuracy guarantees:
 --   - Every RPC requires p_institution_id IS NOT NULL.
 --   - App layer verifies requireAdmissionsUser / requireAdmissionsReportsViewer + loadServiceLeadReadAccess
 --     before invoking via service_role.
---   - REAL/TEST scope + counsellor assigned-lead isolation are enforced inside SQL predicates.
+--   - REAL/TEST scope_id + deleted_at IS NULL + counsellor assigned-lead isolation are consistently enforced
+--     across leads, calls, follow-ups, source touchpoints, duplicate submissions, and import batches.
+--   - Downstream 1-to-many tables (eligibility, interviews, selections, offers, confirmations) use EXISTS
+--     semi-joins so lead/application counts can NEVER be inflated by multiple child records.
 --   - REVOKE ALL FROM PUBLIC, anon, authenticated; GRANT EXECUTE TO service_role.
 --
 -- IMPORTANT FOR PRODUCTION EXECUTION (Supabase SQL Editor):
@@ -93,7 +96,11 @@ REVOKE ALL ON FUNCTION public.admissions_staff_workload_counts_agg(uuid, uuid[],
 GRANT EXECUTE ON FUNCTION public.admissions_staff_workload_counts_agg(uuid, uuid[], uuid, uuid[], boolean)
   TO service_role;
 
--- 2. Call Activity Summary Aggregation (zero row-limit truncation)
+-- 2. Call Activity Summary Aggregation (matches app authz, REAL/TEST scope on calls + leads, zero truncation)
+DROP FUNCTION IF EXISTS public.admissions_calls_summary_agg(
+  uuid, uuid[], boolean, uuid[], text[], uuid, timestamptz, timestamptz, text
+);
+
 CREATE OR REPLACE FUNCTION public.admissions_calls_summary_agg(
   p_institution_id uuid,
   p_scope_ids uuid[] DEFAULT NULL,
@@ -103,7 +110,9 @@ CREATE OR REPLACE FUNCTION public.admissions_calls_summary_agg(
   p_programme_id uuid DEFAULT NULL,
   p_from timestamptz DEFAULT NULL,
   p_to timestamptz DEFAULT NULL,
-  p_search text DEFAULT NULL
+  p_search text DEFAULT NULL,
+  p_assigned_to_user_id uuid DEFAULT NULL,
+  p_time_zone text DEFAULT 'UTC'
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -113,6 +122,7 @@ SET search_path = pg_catalog, public
 AS $$
 DECLARE
   v_search text := nullif(btrim(coalesce(p_search, '')), '');
+  v_tz text := coalesce(nullif(btrim(coalesce(p_time_zone, '')), ''), 'UTC');
   v_result jsonb;
 BEGIN
   IF p_institution_id IS NULL THEN
@@ -132,16 +142,22 @@ BEGIN
      AND l.institution_id = c.institution_id
     WHERE c.institution_id = p_institution_id
       AND l.deleted_at IS NULL
+      -- Enforce REAL/TEST scope on both call row and parent lead row
       AND (
         CASE
           WHEN coalesce(p_include_unscoped, false) = false THEN
             c.scope_id = ANY (coalesce(p_scope_ids, ARRAY[]::uuid[]))
+            AND l.scope_id = ANY (coalesce(p_scope_ids, ARRAY[]::uuid[]))
           WHEN coalesce(cardinality(p_scope_ids), 0) = 0 THEN
             c.scope_id IS NULL
+            AND l.scope_id IS NULL
           ELSE
-            c.scope_id IS NULL OR c.scope_id = ANY (p_scope_ids)
+            (c.scope_id IS NULL OR c.scope_id = ANY (p_scope_ids))
+            AND (l.scope_id IS NULL OR l.scope_id = ANY (p_scope_ids))
         END
       )
+      -- Counsellor-scoped callers only see their own logged calls on accessible leads
+      AND (p_assigned_to_user_id IS NULL OR c.staff_user_id = p_assigned_to_user_id)
       AND (p_staff_user_ids IS NULL OR c.staff_user_id = ANY (p_staff_user_ids))
       AND (p_outcomes IS NULL OR c.outcome = ANY (p_outcomes))
       AND (p_programme_id IS NULL OR l.programme_id = p_programme_id)
@@ -210,7 +226,7 @@ BEGIN
       '[]'::jsonb
     ) AS trend
     FROM (
-      SELECT to_char(called_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day_key, count(*)::int AS cnt
+      SELECT to_char(called_at AT TIME ZONE v_tz, 'YYYY-MM-DD') AS day_key, count(*)::int AS cnt
       FROM filtered
       GROUP BY 1
     ) d
@@ -234,12 +250,12 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.admissions_calls_summary_agg(uuid, uuid[], boolean, uuid[], text[], uuid, timestamptz, timestamptz, text)
+REVOKE ALL ON FUNCTION public.admissions_calls_summary_agg(uuid, uuid[], boolean, uuid[], text[], uuid, timestamptz, timestamptz, text, uuid, text)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.admissions_calls_summary_agg(uuid, uuid[], boolean, uuid[], text[], uuid, timestamptz, timestamptz, text)
+GRANT EXECUTE ON FUNCTION public.admissions_calls_summary_agg(uuid, uuid[], boolean, uuid[], text[], uuid, timestamptz, timestamptz, text, uuid, text)
   TO service_role;
 
--- 3. Counsellor Performance Report Aggregation (zero truncation, single SQL pass)
+-- 3. Counsellor Performance Report Aggregation (consistent scoped-lead filtering on calls & follow-ups, EXISTS semi-joins)
 CREATE OR REPLACE FUNCTION public.admissions_report_counsellor_agg(
   p_institution_id uuid,
   p_counsellor_ids uuid[],
@@ -307,19 +323,27 @@ BEGIN
   lead_metrics AS (
     SELECT
       cl.counsellor_id,
-      count(DISTINCT cl.lead_id)::int AS assigned_leads,
-      count(DISTINCT cl.converted_application_id) FILTER (WHERE cl.converted_application_id IS NOT NULL)::int AS applications,
-      count(DISTINCT sd.application_id)::int AS selected,
-      count(DISTINCT ac.application_id)::int AS confirmed
+      count(*)::int AS assigned_leads,
+      count(cl.converted_application_id)::int AS applications,
+      count(*) FILTER (
+        WHERE cl.converted_application_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM public.admission_selection_decisions sd
+            WHERE sd.institution_id = p_institution_id
+              AND sd.application_id = cl.converted_application_id
+              AND sd.decision = 'SELECTED'
+          )
+      )::int AS selected,
+      count(*) FILTER (
+        WHERE cl.converted_application_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM public.admission_confirmations ac
+            WHERE ac.institution_id = p_institution_id
+              AND ac.application_id = cl.converted_application_id
+              AND ac.status = 'CONFIRMED'
+          )
+      )::int AS confirmed
     FROM counsellor_leads cl
-    LEFT JOIN public.admission_selection_decisions sd
-      ON sd.institution_id = p_institution_id
-     AND sd.application_id = cl.converted_application_id
-     AND sd.decision = 'SELECTED'
-    LEFT JOIN public.admission_confirmations ac
-      ON ac.institution_id = p_institution_id
-     AND ac.application_id = cl.converted_application_id
-     AND ac.status = 'CONFIRMED'
     GROUP BY cl.counsellor_id
   ),
   call_metrics AS (
@@ -328,10 +352,21 @@ BEGIN
       count(*)::int AS calls_logged,
       count(*) FILTER (WHERE c.outcome = 'CONNECTED')::int AS connected_calls
     FROM public.admission_lead_calls c
+    JOIN scoped_leads sl ON sl.id = c.lead_id
     WHERE c.institution_id = p_institution_id
       AND c.staff_user_id = ANY (coalesce(p_counsellor_ids, ARRAY[]::uuid[]))
       AND (p_from IS NULL OR c.called_at >= p_from)
       AND (p_to IS NULL OR c.called_at <= p_to)
+      AND (
+        CASE
+          WHEN coalesce(p_include_unscoped, false) = false THEN
+            c.scope_id = ANY (coalesce(p_scope_ids, ARRAY[]::uuid[]))
+          WHEN coalesce(cardinality(p_scope_ids), 0) = 0 THEN
+            c.scope_id IS NULL
+          ELSE
+            c.scope_id IS NULL OR c.scope_id = ANY (p_scope_ids)
+        END
+      )
     GROUP BY c.staff_user_id
   ),
   followup_metrics AS (
@@ -340,10 +375,21 @@ BEGIN
       count(*) FILTER (WHERE f.status = 'COMPLETED')::int AS followups_completed,
       count(*) FILTER (WHERE f.status = 'OPEN' AND f.due_at IS NOT NULL AND f.due_at < now())::int AS overdue_followups
     FROM public.admission_lead_followups f
+    JOIN scoped_leads sl ON sl.id = f.lead_id
     WHERE f.institution_id = p_institution_id
       AND f.created_by = ANY (coalesce(p_counsellor_ids, ARRAY[]::uuid[]))
       AND (p_from IS NULL OR f.created_at >= p_from)
       AND (p_to IS NULL OR f.created_at <= p_to)
+      AND (
+        CASE
+          WHEN coalesce(p_include_unscoped, false) = false THEN
+            f.scope_id = ANY (coalesce(p_scope_ids, ARRAY[]::uuid[]))
+          WHEN coalesce(cardinality(p_scope_ids), 0) = 0 THEN
+            f.scope_id IS NULL
+          ELSE
+            f.scope_id IS NULL OR f.scope_id = ANY (p_scope_ids)
+        END
+      )
     GROUP BY f.created_by
   )
   SELECT coalesce(
@@ -377,7 +423,7 @@ REVOKE ALL ON FUNCTION public.admissions_report_counsellor_agg(uuid, uuid[], uui
 GRANT EXECUTE ON FUNCTION public.admissions_report_counsellor_agg(uuid, uuid[], uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], text, uuid[])
   TO service_role;
 
--- 4. Primary Lead Source Performance Report Aggregation (uses last_seen_at, zero truncation)
+-- 4. Primary Lead Source Performance Report Aggregation (EXISTS semi-joins prevent count inflation; full counsellor & REAL/TEST isolation on touchpoints & duplicates)
 CREATE OR REPLACE FUNCTION public.admissions_report_source_agg(
   p_institution_id uuid,
   p_assigned_to_user_id uuid DEFAULT NULL,
@@ -402,36 +448,19 @@ BEGIN
     RAISE EXCEPTION 'Forbidden: institution required' USING ERRCODE = '42501';
   END IF;
 
-  WITH lead_buckets AS (
+  WITH scoped_leads AS (
     SELECT
-      coalesce(ps.code, nullif(btrim(l.source), ''), 'OTHER') AS source_code,
-      count(*)::int AS leads,
-      count(l.converted_application_id)::int AS applications,
-      count(*) FILTER (
-        WHERE l.status = 'CONVERTED'
-          AND cs.code IS NOT NULL
-          AND cs.code = coalesce(ps.code, nullif(btrim(l.source), ''), 'OTHER')
-      )::int AS closing_conversions,
-      count(DISTINCT sd.application_id)::int AS selected,
-      count(DISTINCT ac.application_id)::int AS confirmed
+      l.id,
+      l.source,
+      l.primary_source_id,
+      l.closing_source_id,
+      l.status,
+      l.converted_application_id,
+      l.created_at
     FROM public.admission_leads l
-    LEFT JOIN public.admission_lead_sources ps
-      ON ps.id = l.primary_source_id AND ps.institution_id = p_institution_id
-    LEFT JOIN public.admission_lead_sources cs
-      ON cs.id = l.closing_source_id AND cs.institution_id = p_institution_id
-    LEFT JOIN public.admission_selection_decisions sd
-      ON sd.institution_id = p_institution_id
-     AND sd.application_id = l.converted_application_id
-     AND sd.decision = 'SELECTED'
-    LEFT JOIN public.admission_confirmations ac
-      ON ac.institution_id = p_institution_id
-     AND ac.application_id = l.converted_application_id
-     AND ac.status = 'CONFIRMED'
     WHERE l.institution_id = p_institution_id
       AND l.deleted_at IS NULL
       AND (p_assigned_to_user_id IS NULL OR l.assigned_to_user_id = p_assigned_to_user_id)
-      AND (p_from IS NULL OR l.created_at >= p_from)
-      AND (p_to IS NULL OR l.created_at <= p_to)
       AND (p_programme_ids IS NULL OR l.programme_id = ANY (p_programme_ids))
       AND (p_source IS NULL OR l.source = p_source)
       AND (p_offering_ids IS NULL OR l.admission_program_offering_id = ANY (p_offering_ids))
@@ -445,6 +474,42 @@ BEGIN
             l.scope_id IS NULL OR l.scope_id = ANY (p_scope_ids)
         END
       )
+  ),
+  lead_buckets AS (
+    SELECT
+      coalesce(ps.code, nullif(btrim(l.source), ''), 'OTHER') AS source_code,
+      count(*)::int AS leads,
+      count(l.converted_application_id)::int AS applications,
+      count(*) FILTER (
+        WHERE l.status = 'CONVERTED'
+          AND cs.code IS NOT NULL
+          AND cs.code = coalesce(ps.code, nullif(btrim(l.source), ''), 'OTHER')
+      )::int AS closing_conversions,
+      count(*) FILTER (
+        WHERE l.converted_application_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM public.admission_selection_decisions sd
+            WHERE sd.institution_id = p_institution_id
+              AND sd.application_id = l.converted_application_id
+              AND sd.decision = 'SELECTED'
+          )
+      )::int AS selected,
+      count(*) FILTER (
+        WHERE l.converted_application_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM public.admission_confirmations ac
+            WHERE ac.institution_id = p_institution_id
+              AND ac.application_id = l.converted_application_id
+              AND ac.status = 'CONFIRMED'
+          )
+      )::int AS confirmed
+    FROM scoped_leads l
+    LEFT JOIN public.admission_lead_sources ps
+      ON ps.id = l.primary_source_id AND ps.institution_id = p_institution_id
+    LEFT JOIN public.admission_lead_sources cs
+      ON cs.id = l.closing_source_id AND cs.institution_id = p_institution_id
+    WHERE (p_from IS NULL OR l.created_at >= p_from)
+      AND (p_to IS NULL OR l.created_at <= p_to)
     GROUP BY 1
   ),
   touchpoints AS (
@@ -453,6 +518,7 @@ BEGIN
       count(*)::int AS touchpoints,
       count(*) FILTER (WHERE upper(coalesce(s.category, '')) IN ('VENDOR', 'PARTNER'))::int AS vendor_submissions
     FROM public.admission_lead_source_attributions a
+    JOIN scoped_leads sl ON sl.id = a.lead_id
     LEFT JOIN public.admission_lead_sources s
       ON s.id = a.source_id AND s.institution_id = p_institution_id
     WHERE a.institution_id = p_institution_id
@@ -463,17 +529,31 @@ BEGIN
   duplicates AS (
     SELECT source_code, sum(dups)::int AS duplicates
     FROM (
-      SELECT coalesce(nullif(btrim(fixed_source), ''), 'OTHER') AS source_code, coalesce(duplicate_rows, 0)::int AS dups
-      FROM public.admission_lead_import_batches
-      WHERE institution_id = p_institution_id
-        AND (p_from IS NULL OR uploaded_at >= p_from)
-        AND (p_to IS NULL OR uploaded_at <= p_to)
+      -- Batch-level duplicates: team-level only (never leak across counsellor-scoped views) + REAL/TEST scope guard
+      SELECT coalesce(nullif(btrim(b.fixed_source), ''), 'OTHER') AS source_code, coalesce(b.duplicate_rows, 0)::int AS dups
+      FROM public.admission_lead_import_batches b
+      WHERE p_assigned_to_user_id IS NULL
+        AND b.institution_id = p_institution_id
+        AND (p_from IS NULL OR b.uploaded_at >= p_from)
+        AND (p_to IS NULL OR b.uploaded_at <= p_to)
+        AND (
+          CASE
+            WHEN coalesce(p_include_unscoped, false) = false THEN
+              b.scope_id = ANY (coalesce(p_scope_ids, ARRAY[]::uuid[]))
+            WHEN coalesce(cardinality(p_scope_ids), 0) = 0 THEN
+              b.scope_id IS NULL
+            ELSE
+              b.scope_id IS NULL OR b.scope_id = ANY (p_scope_ids)
+          END
+        )
       UNION ALL
-      SELECT coalesce(nullif(btrim(source_code), ''), 'OTHER') AS source_code, 1 AS dups
-      FROM public.admission_lead_duplicate_submissions
-      WHERE institution_id = p_institution_id
-        AND (p_from IS NULL OR created_at >= p_from)
-        AND (p_to IS NULL OR created_at <= p_to)
+      -- Duplicate inbox rows: strictly scoped to visible scoped_leads (counsellor + REAL/TEST + non-deleted)
+      SELECT coalesce(nullif(btrim(d.source_code), ''), 'OTHER') AS source_code, 1 AS dups
+      FROM public.admission_lead_duplicate_submissions d
+      JOIN scoped_leads sl ON sl.id = d.existing_lead_id
+      WHERE d.institution_id = p_institution_id
+        AND (p_from IS NULL OR d.created_at >= p_from)
+        AND (p_to IS NULL OR d.created_at <= p_to)
     ) d
     GROUP BY 1
   ),
@@ -520,7 +600,7 @@ REVOKE ALL ON FUNCTION public.admissions_report_source_agg(uuid, uuid, uuid[], b
 GRANT EXECUTE ON FUNCTION public.admissions_report_source_agg(uuid, uuid, uuid[], boolean, timestamptz, timestamptz, uuid[], text, uuid[])
   TO service_role;
 
--- 5. Programme Performance Report Aggregation (zero truncation, single SQL pass)
+-- 5. Programme Performance Report Aggregation (EXISTS semi-joins prevent count inflation from multiple interviews/offers/reviews)
 CREATE OR REPLACE FUNCTION public.admissions_report_programme_agg(
   p_institution_id uuid,
   p_assigned_to_user_id uuid DEFAULT NULL,
@@ -569,32 +649,52 @@ BEGIN
       l.programme_id,
       count(*)::int AS leads,
       count(l.converted_application_id)::int AS applications,
-      count(DISTINCT er.application_id)::int AS eligible,
-      count(DISTINCT iv.application_id)::int AS interviewed,
-      count(DISTINCT sd.application_id)::int AS selected,
-      count(DISTINCT ofr.application_id)::int AS offers,
-      count(DISTINCT ac.application_id)::int AS confirmed
+      count(*) FILTER (
+        WHERE l.converted_application_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM public.admission_eligibility_reviews er
+            WHERE er.institution_id = p_institution_id
+              AND er.application_id = l.converted_application_id
+              AND er.status IN ('ELIGIBLE', 'CONDITIONALLY_ELIGIBLE')
+          )
+      )::int AS eligible,
+      count(*) FILTER (
+        WHERE l.converted_application_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM public.admission_interviews iv
+            WHERE iv.institution_id = p_institution_id
+              AND iv.application_id = l.converted_application_id
+              AND iv.status = 'COMPLETED'
+          )
+      )::int AS interviewed,
+      count(*) FILTER (
+        WHERE l.converted_application_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM public.admission_selection_decisions sd
+            WHERE sd.institution_id = p_institution_id
+              AND sd.application_id = l.converted_application_id
+              AND sd.decision = 'SELECTED'
+          )
+      )::int AS selected,
+      count(*) FILTER (
+        WHERE l.converted_application_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM public.admission_offers ofr
+            WHERE ofr.institution_id = p_institution_id
+              AND ofr.application_id = l.converted_application_id
+              AND ofr.status IN ('ISSUED', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN')
+          )
+      )::int AS offers,
+      count(*) FILTER (
+        WHERE l.converted_application_id IS NOT NULL
+          AND EXISTS (
+            SELECT 1 FROM public.admission_confirmations ac
+            WHERE ac.institution_id = p_institution_id
+              AND ac.application_id = l.converted_application_id
+              AND ac.status = 'CONFIRMED'
+          )
+      )::int AS confirmed
     FROM public.admission_leads l
-    LEFT JOIN public.admission_eligibility_reviews er
-      ON er.institution_id = p_institution_id
-     AND er.application_id = l.converted_application_id
-     AND er.status IN ('ELIGIBLE', 'CONDITIONALLY_ELIGIBLE')
-    LEFT JOIN public.admission_interviews iv
-      ON iv.institution_id = p_institution_id
-     AND iv.application_id = l.converted_application_id
-     AND iv.status = 'COMPLETED'
-    LEFT JOIN public.admission_selection_decisions sd
-      ON sd.institution_id = p_institution_id
-     AND sd.application_id = l.converted_application_id
-     AND sd.decision = 'SELECTED'
-    LEFT JOIN public.admission_offers ofr
-      ON ofr.institution_id = p_institution_id
-     AND ofr.application_id = l.converted_application_id
-     AND ofr.status IN ('ISSUED', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN')
-    LEFT JOIN public.admission_confirmations ac
-      ON ac.institution_id = p_institution_id
-     AND ac.application_id = l.converted_application_id
-     AND ac.status = 'CONFIRMED'
     WHERE l.institution_id = p_institution_id
       AND l.deleted_at IS NULL
       AND l.programme_id IS NOT NULL
