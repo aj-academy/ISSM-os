@@ -12,6 +12,11 @@ import {
 } from "react";
 import { RealtimeClient, type RealtimeChannel } from "@supabase/realtime-js";
 import { NOTIFICATIONS_LOGOUT_EVENT } from "@/lib/notifications/client-device";
+import {
+  clearRealtimeTokenClientCache,
+  fetchRealtimeTokenConfig,
+  type RealtimeTokenConfig,
+} from "@/lib/notifications/realtime-token-client";
 import { playNotificationArrivalBeeps } from "@/lib/notifications/arrival-beep";
 import { ADMISSIONS_NOTIFICATION_ARRIVAL_DISMISS_MS } from "@/lib/notifications/arrival-toast-autodismiss";
 import { NotificationArrivalToasts } from "@/components/notifications/notification-arrival-toast";
@@ -40,16 +45,6 @@ export function useAdmissionsNotifications() {
 }
 
 const FALLBACK_COOLDOWN_MS = 30_000;
-
-type RealtimeTokenPayload = {
-  ok?: boolean;
-  realtimeUrl?: string;
-  apikey?: string;
-  topic?: string;
-  accessToken?: string;
-  userId?: string;
-  institutionId?: string;
-};
 
 export function AdmissionsNotificationProvider({
   enabled,
@@ -218,6 +213,7 @@ export function AdmissionsNotificationProvider({
     const nextOwner = `${institutionId}:${userId}`;
     if (activeOwnerRef.current !== nextOwner) {
       activeOwnerRef.current = nextOwner;
+      clearRealtimeTokenClientCache();
       resetLocalState();
     }
   }, [institutionId, userId, resetLocalState]);
@@ -243,26 +239,15 @@ export function AdmissionsNotificationProvider({
       client = null;
     };
 
-    const fetchTokenConfig = async (): Promise<RealtimeTokenPayload | null> => {
-      try {
-        const res = await fetch("/api/notifications/realtime-token", {
-          method: "GET",
-          cache: "no-store",
-          credentials: "same-origin",
-        });
-        if (!res.ok) return null;
-        const json = (await res.json()) as RealtimeTokenPayload;
-        if (!json.ok || !json.realtimeUrl || !json.apikey || !json.topic || !json.accessToken) {
-          return null;
-        }
-        if (json.userId !== userId || json.institutionId !== institutionId) {
-          resetLocalState();
-          return null;
-        }
-        return json;
-      } catch {
+    const fetchTokenConfig = async (): Promise<RealtimeTokenConfig | null> => {
+      const json = await fetchRealtimeTokenConfig({ userId, institutionId });
+      if (!json) return null;
+      if (json.userId !== userId || json.institutionId !== institutionId) {
+        clearRealtimeTokenClientCache();
+        resetLocalState();
         return null;
       }
+      return json;
     };
 
     // Defer inbox + realtime so primary navigation is not contested on cold load.
@@ -321,6 +306,7 @@ export function AdmissionsNotificationProvider({
     };
 
     const onLogoutCleanup = () => {
+      clearRealtimeTokenClientCache();
       resetLocalState();
       setRealtimeStatus("disabled");
       cleanupConnection();

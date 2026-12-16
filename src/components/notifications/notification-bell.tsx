@@ -35,7 +35,7 @@ export function NotificationBell({
     let cancelled = false;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void fetch("/api/notifications?limit=1&page=1", {
+      void fetch("/api/notifications?view=count", {
         method: "GET",
         cache: "no-store",
         credentials: "same-origin",

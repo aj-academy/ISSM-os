@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
-import { listOwnNotificationsPaginated } from "@/server/services/notifications/v1-inbox";
+import { countOwnUnreadNotifications, listOwnNotificationsPaginated } from "@/server/services/notifications/v1-inbox";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +16,13 @@ export async function GET(request: Request) {
   }
   try {
     const url = new URL(request.url);
+    if (url.searchParams.get("view") === "count") {
+      const counted = await countOwnUnreadNotifications();
+      return NextResponse.json(
+        { ok: true, enabled: counted.enabled, items: [], unreadCount: counted.unreadCount, total: 0, page: 1, pageSize: 0, hasMore: false },
+        { status: 200, headers: NO_STORE_HEADERS },
+      );
+    }
     const filter = url.searchParams.get("filter") === "unread" ? "unread" : "all";
     const pageRaw = Number(url.searchParams.get("page") ?? "1");
     const limitRaw = Number(url.searchParams.get("limit") ?? "20");
