@@ -132,3 +132,6 @@
 
 # Security hardening: revoke anon/authenticated EXECUTE on bulk import college stamp RPC.
 20261214163000_admissions_bulk_import_stamp_college_fields_grants_lockdown.sql
+
+# [NIKHILESH] P0 Admissions call outcome 12-value frontend/DB compatibility hotfix (authorized 2026-12-16).
+20261216120000_admissions_call_outcomes_12_compat_hotfix.sql

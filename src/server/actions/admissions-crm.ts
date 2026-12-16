@@ -212,8 +212,19 @@ export async function logLeadListCallOutcomeAction(formData: FormData): Promise<
       callOutcome?: import("@/types/admissions").AdmissionLeadCallOutcome;
       calledAt?: string;
       staffName?: string | null;
+      idempotentReplay?: boolean;
     }
-  | { ok: false; message: string; fieldErrors?: Record<string, string> }
+  | {
+      ok: false;
+      message: string;
+      fieldErrors?: Record<string, string>;
+      callSaved?: boolean;
+      leadId?: string;
+      leadStatus?: AdmissionLeadStatus;
+      callOutcome?: import("@/types/admissions").AdmissionLeadCallOutcome;
+      calledAt?: string;
+      staffName?: string | null;
+    }
 > {
   const institutionId = String(formData.get("institutionId") ?? "");
   const leadId = String(formData.get("leadId") ?? "");
@@ -230,19 +241,45 @@ export async function logLeadListCallOutcomeAction(formData: FormData): Promise<
     let leadStatus: AdmissionLeadStatus | undefined =
       (call.leadStatus as AdmissionLeadStatus | undefined) ?? undefined;
 
+    // Compare against the post-call status (e.g. NEW auto-advanced to CONTACTED
+    // after CONNECTED/INTERESTED) so we never trigger a redundant same-status
+    // transition that fails with "Lead is already CONTACTED."
+    const effectiveCurrentStatus = leadStatus ?? currentStatusRaw;
     const shouldUpdateStatus =
       Boolean(leadId) &&
       Boolean(nextStatusRaw) &&
-      nextStatusRaw !== currentStatusRaw &&
+      nextStatusRaw !== effectiveCurrentStatus &&
       nextStatusRaw !== "CONVERTED";
 
     if (shouldUpdateStatus) {
-      const { changeLeadStatus } = await import("@/server/services/admissions/leads");
-      const updated = await changeLeadStatus(
-        { id: leadId, status: nextStatusRaw },
-        institutionId,
-      );
-      leadStatus = updated.status as AdmissionLeadStatus;
+      try {
+        const { changeLeadStatus } = await import("@/server/services/admissions/leads");
+        const updated = await changeLeadStatus(
+          { id: leadId, status: nextStatusRaw },
+          institutionId,
+        );
+        leadStatus = updated.status as AdmissionLeadStatus;
+      } catch (statusError) {
+        const safeStatus = toSafeClientError(statusError);
+        if (safeStatus.code === "INTERNAL_ERROR") {
+          logger.error("Admissions lead-list call outcome status update failed after call log");
+        }
+        if (!clientManaged) {
+          revalidatePath(WORK_PATH);
+          revalidatePath(LEADS_PATH);
+        }
+        return {
+          ok: false,
+          message: `Call was logged, but lead status could not be updated: ${safeStatus.message}`,
+          fieldErrors: safeStatus.fieldErrors,
+          callSaved: true,
+          leadId,
+          leadStatus,
+          callOutcome: call.outcome,
+          calledAt: call.called_at,
+          staffName: call.staff_name ?? null,
+        };
+      }
     }
 
     if (!clientManaged) {
@@ -250,14 +287,21 @@ export async function logLeadListCallOutcomeAction(formData: FormData): Promise<
       revalidatePath(LEADS_PATH);
     }
 
+    const statusUpdated =
+      shouldUpdateStatus ||
+      (Boolean(nextStatusRaw) &&
+        nextStatusRaw !== currentStatusRaw &&
+        leadStatus === nextStatusRaw);
+
     return {
       ok: true,
-      message: shouldUpdateStatus ? "Call logged and status updated." : "Call logged.",
+      message: statusUpdated ? "Call logged and status updated." : "Call logged.",
       leadId,
       leadStatus,
       callOutcome: call.outcome,
       calledAt: call.called_at,
       staffName: call.staff_name ?? null,
+      idempotentReplay: call.idempotentReplay,
     };
   } catch (error) {
     const safe = toSafeClientError(error);

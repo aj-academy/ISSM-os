@@ -29,7 +29,12 @@ import {
 } from "@/server/services/admissions/reporting/metrics";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import { businessRoundPresentation } from "@/lib/admissions/business-journey";
-import type { AdmissionApplicationStatus } from "@/types/admissions";
+import { isSuccessfulCallOutcome } from "@/lib/admissions/first-contact-sla";
+import {
+  ADMISSION_LEAD_CALL_OUTCOME_LABELS,
+  ADMISSION_LEAD_CALL_OUTCOMES,
+  type AdmissionApplicationStatus,
+} from "@/types/admissions";
 import {
   emptyDeferredBusinessJourney,
   type BusinessJourneyDashboardAnalytics,
@@ -846,7 +851,7 @@ export async function getCounsellorPerformanceReport(
         f.due_at < nowIso,
     ).length;
     const myCalls = (callRows ?? []).filter((c) => c.staff_user_id === counsellor.id);
-    const connectedCalls = myCalls.filter((c) => c.outcome === "CONNECTED");
+    const connectedCalls = myCalls.filter((c) => isSuccessfulCallOutcome(c.outcome as string));
     return {
       counsellorUserId: counsellor.id,
       counsellor: counsellor.name,
@@ -2462,14 +2467,10 @@ export async function getCallActivityReport(
     ],
     rows,
     summary: [
-      { label: "Attempted", value: rows.filter((r) => r.outcome === "ATTEMPTED").length },
-      { label: "Connected", value: rows.filter((r) => r.outcome === "CONNECTED").length },
-      { label: "No Answer", value: rows.filter((r) => r.outcome === "NO_ANSWER").length },
-      { label: "Busy", value: rows.filter((r) => r.outcome === "BUSY").length },
-      {
-        label: "Callback Requested",
-        value: rows.filter((r) => r.outcome === "CALLBACK_REQUESTED").length,
-      },
+      ...ADMISSION_LEAD_CALL_OUTCOMES.map((outcome) => ({
+        label: ADMISSION_LEAD_CALL_OUTCOME_LABELS[outcome],
+        value: rows.filter((r) => r.outcome === outcome).length,
+      })),
       { label: "Total calls", value: count ?? rows.length },
     ],
     appliedFilters: filters,

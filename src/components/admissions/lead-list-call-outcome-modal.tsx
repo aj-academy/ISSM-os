@@ -199,6 +199,13 @@ function LeadListCallOutcomeModalForm({
   const [priority, setPriority] = useState<LeadCallPriority | "">("");
   const [error, setError] = useState<string | null>(null);
   const requestIdRef = useRef<string | null>(null);
+  const callSavedRef = useRef(false);
+
+  function resetRequestIdIfUnsaved() {
+    if (!callSavedRef.current) {
+      requestIdRef.current = null;
+    }
+  }
 
   const statusChoices = statusOptionsFor(initialCallOutcomeLeadStatus(pending.leadStatus));
 
@@ -265,6 +272,21 @@ function LeadListCallOutcomeModalForm({
         const result = await logLeadListCallOutcomeAction(form);
         if (!result.ok) {
           const message = result.message || "Could not save call outcome.";
+          if (result.callSaved) {
+            callSavedRef.current = true;
+            const savedOutcome = result.callOutcome ?? submittedOutcome;
+            onSaved?.({
+              leadId: result.leadId || targetLeadId,
+              ...(result.leadStatus ? { leadStatus: result.leadStatus } : null),
+              callOutcome: savedOutcome,
+              callSummary: {
+                state: callVisualStateFromOutcome(savedOutcome),
+                outcome: savedOutcome,
+                occurredAt: result.calledAt ?? calledAtIso,
+                staffName: result.staffName ?? null,
+              },
+            });
+          }
           setError(message);
           report({ ok: false, message });
           return;
@@ -277,6 +299,7 @@ function LeadListCallOutcomeModalForm({
           staffName: result.staffName ?? null,
         };
         requestIdRef.current = null;
+        callSavedRef.current = false;
         clearLeadPostCallPending();
         onClose();
         report({ ok: true, message: result.message || "Call logged." });
@@ -332,7 +355,7 @@ function LeadListCallOutcomeModalForm({
             required
             value={outcome}
             onChange={(event) => {
-              requestIdRef.current = null;
+              resetRequestIdIfUnsaved();
               setOutcome(event.target.value as AdmissionLeadCallOutcome | "");
             }}
             className={cn(
@@ -356,7 +379,7 @@ function LeadListCallOutcomeModalForm({
             maxLength={1000}
             value={notes}
             onChange={(event) => {
-              requestIdRef.current = null;
+              resetRequestIdIfUnsaved();
               setNotes(event.target.value);
             }}
             className={admissionsTextareaClassName}
@@ -372,7 +395,7 @@ function LeadListCallOutcomeModalForm({
             pattern="[0-9]*"
             value={durationSeconds}
             onChange={(event) => {
-              requestIdRef.current = null;
+              resetRequestIdIfUnsaved();
               setDurationSeconds(event.target.value.replace(/[^\d]/g, ""));
             }}
             className={admissionsControlClassName}
@@ -385,7 +408,7 @@ function LeadListCallOutcomeModalForm({
             id="lead-list-call-status"
             value={leadStatus}
             onChange={(event) => {
-              requestIdRef.current = null;
+              resetRequestIdIfUnsaved();
               setLeadStatus(event.target.value as AdmissionLeadStatus);
             }}
             className={admissionsControlClassName}
@@ -404,7 +427,7 @@ function LeadListCallOutcomeModalForm({
             id="lead-list-call-priority"
             value={priority}
             onChange={(event) => {
-              requestIdRef.current = null;
+              resetRequestIdIfUnsaved();
               setPriority(event.target.value as LeadCallPriority | "");
             }}
             className={admissionsControlClassName}

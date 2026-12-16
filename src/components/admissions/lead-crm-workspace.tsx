@@ -793,18 +793,23 @@ function NoteModal({
 
 const CALL_OUTCOME_FORM_OPTIONS = [
   { value: "CONNECTED", label: "Connected" },
+  { value: "INTERESTED", label: "Interested" },
   { value: "NO_ANSWER", label: "No Answer" },
   { value: "BUSY", label: "Busy" },
   { value: "CALLBACK_REQUESTED", label: "Call Back Requested" },
+  { value: "FOLLOW_UP_REQUIRED", label: "Follow-Up Required" },
+  { value: "VOICEMAIL", label: "Voicemail" },
+  { value: "NOT_INTERESTED", label: "Not Interested" },
   { value: "WRONG_NUMBER", label: "Wrong Number" },
-  { value: "OTHER", label: "Other" },
+  { value: "CALL_DISCONNECTED", label: "Call Disconnected" },
+  { value: "SWITCH_OFF", label: "Switch Off" },
+  { value: "OTHER", label: "Other (Attempted)" },
 ] as const;
 
 function mapCallOutcomeFormValue(value: string): {
   outcome: (typeof ADMISSION_LEAD_CALL_OUTCOMES)[number];
   remarksPrefix: string | null;
 } {
-  if (value === "WRONG_NUMBER") return { outcome: "ATTEMPTED", remarksPrefix: "Wrong number." };
   if (value === "OTHER") return { outcome: "ATTEMPTED", remarksPrefix: null };
   if ((ADMISSION_LEAD_CALL_OUTCOMES as readonly string[]).includes(value)) {
     return {
@@ -963,19 +968,26 @@ function CallModal({
         </AdmissionsField>
         <AdmissionsField
           id="crm-call-callback-due"
-          label="Next follow-up (optional)"
+          label={
+            outcomeUi === "CALLBACK_REQUESTED" || outcomeUi === "FOLLOW_UP_REQUIRED"
+              ? "Next follow-up"
+              : "Next follow-up (optional)"
+          }
+          required={outcomeUi === "CALLBACK_REQUESTED" || outcomeUi === "FOLLOW_UP_REQUIRED"}
           className="sm:col-span-2"
           help={
             outcomeUi === "CALLBACK_REQUESTED"
               ? "Required for Call Back Requested"
-              : "Creates one scheduled follow-up for My Work"
+              : outcomeUi === "FOLLOW_UP_REQUIRED"
+                ? "Required for Follow-Up Required"
+                : "Creates one scheduled follow-up for My Work"
           }
         >
           <Input
             id="crm-call-callback-due"
             name="followupDueAt"
             type="datetime-local"
-            required={outcomeUi === "CALLBACK_REQUESTED"}
+            required={outcomeUi === "CALLBACK_REQUESTED" || outcomeUi === "FOLLOW_UP_REQUIRED"}
             value={followupDueAt}
             onChange={(event) => setFollowupDueAt(event.target.value)}
           />
