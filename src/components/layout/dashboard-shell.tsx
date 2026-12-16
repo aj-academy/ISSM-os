@@ -95,7 +95,7 @@ export async function DashboardShell({
     if (link.key === "data-protection-disaster-recovery" && !drCenterEnabled) return false;
     return true;
   });
-  const showNotifications = module === "ACADEMICS" && roleLabel !== "Global Super Admin";
+  const showNotifications = module === "ACADEMICS";
   /** Same Academics ops chrome for all Academics roles (visual only — authz unchanged). */
   const academicAdminChrome =
     module === "ACADEMICS" &&

@@ -363,7 +363,20 @@ export async function lockMarks(
   });
   if (error) return mutationFail(error);
   const id = (data as { id?: string } | null)?.id ?? assessmentId;
-  return { ok: true, data: await getMarksWorkspaceAssessment(id) };
+  const workspace = await getMarksWorkspaceAssessment(id);
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "MARKS_LOCKED",
+      sourceEntityId: id,
+      metadata: { assessmentTitle: workspace.title },
+    });
+  } catch {
+    // Notification failures must not roll back locking.
+  }
+  return { ok: true, data: workspace };
 }
 
 export async function publishMarks(
@@ -402,7 +415,20 @@ export async function requestMarksCorrection(
     p_reason: reason,
   });
   if (error) return mutationFail(error);
-  return { ok: true, data: data as AcademicAssessmentMarkCorrectionRequest };
+  const req = data as AcademicAssessmentMarkCorrectionRequest;
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "MARKS_CORRECTION_REQUESTED",
+      sourceEntityId: req.id,
+      metadata: { assessmentId },
+    });
+  } catch {
+    // Notification failures must not roll back correction request.
+  }
+  return { ok: true, data: req };
 }
 
 export async function reviewMarksCorrection(
@@ -417,7 +443,20 @@ export async function reviewMarksCorrection(
     p_review_note: reviewNote ?? null,
   });
   if (error) return mutationFail(error);
-  return { ok: true, data: data as AcademicAssessmentMarkCorrectionRequest };
+  const req = data as AcademicAssessmentMarkCorrectionRequest;
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "MARKS_CORRECTION_DECIDED",
+      sourceEntityId: req.id,
+      metadata: { decision },
+    });
+  } catch {
+    // Notification failures must not roll back correction review.
+  }
+  return { ok: true, data: req };
 }
 
 export type StudentPublishedResult = {

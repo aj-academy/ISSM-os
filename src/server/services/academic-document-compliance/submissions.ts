@@ -284,7 +284,13 @@ export async function uploadAcademicDocumentSubmission(
     return mapAcademicComplianceDbError(error);
   }
 
-  return { ok: true, data: toSubmission(data as SubmissionRow) };
+  const submission = toSubmission(data as SubmissionRow);
+  await maybeNotifyAcademicUsers({
+    eventKey: "DOCUMENT_SUBMITTED",
+    sourceEntityId: submission.id,
+    metadata: { version: submission.version },
+  });
+  return { ok: true, data: submission };
 }
 
 export async function transitionAcademicDocumentSubmission(

@@ -65,8 +65,31 @@ describe("Academics Notifications P0 contracts (static & security)", () => {
     expect(subs).toContain('eventKey: "DOCUMENT_REJECTED"');
   });
 
-  it("keeps migration out of production allowlist until Owner approval", () => {
+  it("keeps unapproved migrations out of production allowlist until Owner approval", () => {
     const allowlist = read("scripts/production-migration-allowlist.txt");
     expect(allowlist).not.toContain("20261216180000_academics_notifications_cross_role_fix.sql");
+    expect(allowlist).not.toContain("20261216210000_academics_wide_notification_events.sql");
+  });
+
+  it("provides common Notification UI across all 5 Academics roles with date/time and live bell sync", () => {
+    const shell = read("src/components/layout/dashboard-shell.tsx");
+    expect(shell).toContain('const showNotifications = module === "ACADEMICS";');
+
+    const adminPage = read("src/app/(protected)/academics/admin/notifications/page.tsx");
+    expect(adminPage).toContain('"MODULE_ADMIN"');
+    expect(adminPage).toContain('"GLOBAL_SUPER_ADMIN"');
+
+    const inbox = read("src/components/notifications/notification-inbox.tsx");
+    expect(inbox).toContain("formatDisplayDateTime");
+    expect(inbox).toContain("notifyAcademicsBellChanged");
+    expect(inbox).toContain("Mark all read");
+    expect(inbox).toContain("Unread (");
+
+    const bell = read("src/components/notifications/notification-bell.tsx");
+    expect(bell).toContain("ACADEMICS_NOTIFICATIONS_UPDATED_EVENT");
+
+    const reqs = read("src/server/services/academic-document-compliance/requirements.ts");
+    const deactivateIdx = reqs.indexOf("deactivateAcademicDocumentRequirement");
+    expect(reqs.slice(deactivateIdx)).not.toContain("DOCUMENT_REQUESTED");
   });
 });

@@ -7,7 +7,7 @@ import { guardRoleRoute } from "@/server/authz/guard-route";
 export const dynamic = "force-dynamic";
 
 export default async function SuperAdminNotificationsPage() {
-  await guardRoleRoute(["SUPER_ADMIN"]);
+  await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   return (
     <AcademicsDeskPageChrome
       title="Notifications"

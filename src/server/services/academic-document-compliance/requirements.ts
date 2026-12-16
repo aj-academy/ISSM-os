@@ -209,11 +209,5 @@ export async function deactivateAcademicDocumentRequirement(
     p_id: requirementId,
   });
   if (error) return mapAcademicComplianceDbError(error);
-  const requirement = toRequirement(data as RequirementRow);
-  await maybeNotifyAcademicUsers({
-    eventKey: "DOCUMENT_REQUESTED",
-    sourceEntityId: requirement.id,
-    metadata: { title: requirement.title },
-  });
-  return { ok: true, data: requirement };
+  return { ok: true, data: toRequirement(data as RequirementRow) };
 }
