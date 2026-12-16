@@ -240,51 +240,44 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
         }
         if (table === "notifications") {
           return {
-            upsert: (_rows: Array<Record<string, unknown>>, opts?: { onConflict?: string }) => ({
+            upsert: (rows: Array<Record<string, unknown>>, opts?: { onConflict?: string; ignoreDuplicates?: boolean }) => ({
               select: async () => {
-                if (opts?.onConflict === "institution_id,user_id,dedupe_key") {
+                if (opts?.onConflict !== "event_id,user_id" || !opts.ignoreDuplicates) {
                   return {
                     data: null,
-                    error: {
-                      code: "42P10",
-                      message:
-                        "there is no unique or exclusion constraint matching the ON CONFLICT specification",
-                    },
+                    error: { code: "42P10", message: "invalid conflict target" },
                   };
                 }
-                return { data: [], error: null };
-              },
-            }),
-            insert: (rows: Array<Record<string, unknown>>) => ({
-              select: async () => {
-                const keysInBatch = new Set<string>();
-                for (const r of rows) {
-                  if (r.dedupe_key !== null && r.dedupe_key !== undefined) {
-                    const k = `${r.institution_id}:${r.user_id}:${r.dedupe_key}`;
-                    if (seenDedupe.has(k) || keysInBatch.has(k)) {
+                const eventUsers = new Set<string>();
+                const batchKeys = new Set<string>();
+                const pending: Array<Record<string, unknown>> = [];
+                for (const row of rows) {
+                  const eventUserKey = `${row.event_id}:${row.user_id}`;
+                  if (insertedNotifications.some((n) => n.event_id === row.event_id && n.user_id === row.user_id) || eventUsers.has(eventUserKey)) continue;
+                  eventUsers.add(eventUserKey);
+                  if (row.dedupe_key != null) {
+                    const key = `${row.institution_id}:${row.user_id}:${row.dedupe_key}`;
+                    if (seenDedupe.has(key) || batchKeys.has(key)) {
                       return {
                         data: null,
                         error: {
                           code: "23505",
-                          message:
-                            'duplicate key value violates unique constraint "notifications_inst_user_dedupe_uidx"',
+                          message: 'duplicate key value violates unique constraint "notifications_inst_user_dedupe_uidx"',
                         },
                       };
                     }
-                    keysInBatch.add(k);
+                    batchKeys.add(key);
                   }
+                  pending.push(row);
                 }
                 const fresh: Array<{ id: string; user_id: string; created_at: string }> = [];
-                for (const r of rows) {
-                  if (r.dedupe_key !== null && r.dedupe_key !== undefined) {
-                    seenDedupe.add(`${r.institution_id}:${r.user_id}:${r.dedupe_key}`);
+                for (const row of pending) {
+                  if (row.dedupe_key != null) {
+                    seenDedupe.add(`${row.institution_id}:${row.user_id}:${row.dedupe_key}`);
                   }
-                  insertedNotifications.push(r);
-                  fresh.push({
-                    id: `notif-${insertedNotifications.length}`,
-                    user_id: String(r.user_id),
-                    created_at: new Date().toISOString(),
-                  });
+                  insertedNotifications.push(row);
+                  const id = `notif-${insertedNotifications.length}`;
+                  fresh.push({ id, user_id: String(row.user_id), created_at: new Date().toISOString() });
                 }
                 return { data: fresh, error: null };
               },
@@ -516,23 +509,11 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
         }
         if (table === "notifications") {
           return {
-            upsert: (_rows: Array<Record<string, unknown>>, opts?: { onConflict?: string }) => ({
+            upsert: (rows: Array<Record<string, unknown>>, opts?: { onConflict?: string; ignoreDuplicates?: boolean }) => ({
               select: async () => {
-                if (opts?.onConflict === "institution_id,user_id,dedupe_key") {
-                  return {
-                    data: null,
-                    error: {
-                      code: "42P10",
-                      message:
-                        "there is no unique or exclusion constraint matching the ON CONFLICT specification",
-                    },
-                  };
+                if (opts?.onConflict !== "event_id,user_id" || !opts.ignoreDuplicates) {
+                  return { data: null, error: { code: "42P10", message: "invalid conflict target" } };
                 }
-                return { data: [], error: null };
-              },
-            }),
-            insert: (rows: Array<Record<string, unknown>>) => ({
-              select: async () => {
                 insertAttempt += 1;
                 const currentAttempt = insertAttempt;
                 await tick();
@@ -547,18 +528,10 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
                 // 2) notifications_inst_user_dedupe_uidx UNIQUE (institution_id, user_id, dedupe_key) WHERE dedupe_key IS NOT NULL
                 const batchEventUsers = new Set<string>();
                 const batchKeys = new Set<string>();
+                const pending: Array<Record<string, unknown>> = [];
                 for (const row of rows) {
                   const eventUserKey = `${row.event_id}:${row.user_id}`;
-                  if (seenEventUser.has(eventUserKey) || batchEventUsers.has(eventUserKey)) {
-                    return {
-                      data: null,
-                      error: {
-                        code: "23505",
-                        message:
-                          'duplicate key value violates unique constraint "notifications_event_user_uidx"',
-                      },
-                    };
-                  }
+                  if (seenEventUser.has(eventUserKey) || batchEventUsers.has(eventUserKey)) continue;
                   batchEventUsers.add(eventUserKey);
 
                   if (row.dedupe_key !== null && row.dedupe_key !== undefined) {
@@ -575,10 +548,11 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
                     }
                     batchKeys.add(key);
                   }
+                  pending.push(row);
                 }
 
                 const created: Array<{ id: string; user_id: string; created_at: string }> = [];
-                for (const row of rows) {
+                for (const row of pending) {
                   seenEventUser.add(`${row.event_id}:${row.user_id}`);
                   if (row.dedupe_key !== null && row.dedupe_key !== undefined) {
                     seenNotificationDedupe.add(`${row.institution_id}:${row.user_id}:${row.dedupe_key}`);
@@ -609,6 +583,7 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
       seenEventUser,
       seenNotificationDedupe,
       realtimeBroadcasts,
+      get insertAttempts() { return insertAttempt; },
     };
   }
 
@@ -747,6 +722,7 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
     );
     expect(partialSameEvtInit.createdNotificationCount).toBe(1);
 
+    const attemptsBeforeReplay = harness.insertAttempts;
     const partialSameEvtRecover = await dispatchNotificationEvent(
       {
         institutionId: INST_A,
@@ -768,6 +744,7 @@ describe("Notifications V1 server-side dispatch, isolation, deduplication, and s
       createdNotificationCount: 1,
       realtimeSentCount: 1,
     });
+    expect(harness.insertAttempts - attemptsBeforeReplay).toBe(1);
     expect(harness.realtimeBroadcasts).toHaveLength(4);
     expect(harness.realtimeBroadcasts[3]?.topic).toBe(`notifications:${INST_A}:${USER_B}`);
 
