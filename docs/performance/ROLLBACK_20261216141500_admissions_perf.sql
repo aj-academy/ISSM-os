@@ -1,4 +1,4 @@
--- Rollback for 20261216120000_admissions_perf_indexes_and_agg_rpcs.sql
+-- Rollback for 20261216141500_admissions_perf_indexes_and_agg_rpcs.sql
 -- Safe and non-destructive: drops only the additive RPCs and additive indexes.
 -- Application code automatically falls back to indexed queries when RPCs are absent.
 -- Run DROP INDEX CONCURRENTLY statements individually outside any transaction block.

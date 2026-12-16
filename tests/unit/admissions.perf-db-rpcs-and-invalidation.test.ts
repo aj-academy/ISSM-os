@@ -76,9 +76,9 @@ describe("Next-stage DB performance migration, RPC wiring, and cache invalidatio
 
   it("defines CONCURRENTLY indexes and service_role-only SECURITY DEFINER RPCs with fixed search_path", () => {
     const sql = read(
-      "supabase/migrations/20261216120000_admissions_perf_indexes_and_agg_rpcs.sql",
+      "supabase/migrations/20261216141500_admissions_perf_indexes_and_agg_rpcs.sql",
     );
-    const rollback = read("docs/performance/ROLLBACK_20261216120000_admissions_perf.sql");
+    const rollback = read("docs/performance/ROLLBACK_20261216141500_admissions_perf.sql");
 
     expect(sql).toContain("CREATE INDEX CONCURRENTLY IF NOT EXISTS admission_lead_assignment_events_inst_owner_perf_idx");
     expect(sql).toContain("CREATE INDEX CONCURRENTLY IF NOT EXISTS admission_lead_calls_inst_staff_called_idx");
@@ -107,6 +107,10 @@ describe("Next-stage DB performance migration, RPC wiring, and cache invalidatio
     expect(sql).toContain("AND EXISTS (");
     expect(sql).toContain("AND l.scope_id = ANY");
     expect(sql).toContain("p_assigned_to_user_id IS NULL OR c.staff_user_id = p_assigned_to_user_id");
+    expect(sql).toContain("outcome IN ('CONNECTED', 'INTERESTED')");
+    expect(sql).toContain("outcome IN ('CALLBACK_REQUESTED', 'FOLLOW_UP_REQUIRED')");
+    expect(sql).toContain("count(DISTINCT l.converted_application_id)");
+    expect(sql).toContain("count(DISTINCT cl.converted_application_id)");
   });
 
   it("wires all 5 RPCs, fixes last_seen_at, and invalidates caches on lead/assignment/call mutations", () => {

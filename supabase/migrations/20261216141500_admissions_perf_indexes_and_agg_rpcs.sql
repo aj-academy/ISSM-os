@@ -174,9 +174,9 @@ BEGIN
   totals AS (
     SELECT
       count(*)::int AS total_calls,
-      count(*) FILTER (WHERE outcome = 'CONNECTED')::int AS connected,
+      count(*) FILTER (WHERE outcome IN ('CONNECTED', 'INTERESTED'))::int AS connected,
       count(*) FILTER (WHERE outcome = 'NO_ANSWER')::int AS no_answer,
-      count(*) FILTER (WHERE outcome = 'CALLBACK_REQUESTED')::int AS callback_required,
+      count(*) FILTER (WHERE outcome IN ('CALLBACK_REQUESTED', 'FOLLOW_UP_REQUIRED'))::int AS callback_required,
       count(DISTINCT lead_id)::int AS unique_leads,
       coalesce(sum(duration_seconds) FILTER (WHERE duration_seconds IS NOT NULL AND duration_seconds >= 0), 0)::bigint AS duration_sum,
       count(*) FILTER (WHERE duration_seconds IS NOT NULL AND duration_seconds >= 0)::int AS duration_count
@@ -209,8 +209,8 @@ BEGIN
       SELECT
         staff_user_id,
         count(*)::int AS calls,
-        count(*) FILTER (WHERE outcome = 'CONNECTED')::int AS connected,
-        count(*) FILTER (WHERE outcome = 'CALLBACK_REQUESTED')::int AS callback_requested,
+        count(*) FILTER (WHERE outcome IN ('CONNECTED', 'INTERESTED'))::int AS connected,
+        count(*) FILTER (WHERE outcome IN ('CALLBACK_REQUESTED', 'FOLLOW_UP_REQUIRED'))::int AS callback_requested,
         count(DISTINCT lead_id)::int AS unique_leads
       FROM filtered
       GROUP BY staff_user_id
@@ -324,8 +324,8 @@ BEGIN
     SELECT
       cl.counsellor_id,
       count(*)::int AS assigned_leads,
-      count(cl.converted_application_id)::int AS applications,
-      count(*) FILTER (
+      count(DISTINCT cl.converted_application_id)::int AS applications,
+      count(DISTINCT cl.converted_application_id) FILTER (
         WHERE cl.converted_application_id IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM public.admission_selection_decisions sd
@@ -334,7 +334,7 @@ BEGIN
               AND sd.decision = 'SELECTED'
           )
       )::int AS selected,
-      count(*) FILTER (
+      count(DISTINCT cl.converted_application_id) FILTER (
         WHERE cl.converted_application_id IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM public.admission_confirmations ac
@@ -350,7 +350,7 @@ BEGIN
     SELECT
       c.staff_user_id AS counsellor_id,
       count(*)::int AS calls_logged,
-      count(*) FILTER (WHERE c.outcome = 'CONNECTED')::int AS connected_calls
+      count(*) FILTER (WHERE c.outcome IN ('CONNECTED', 'INTERESTED'))::int AS connected_calls
     FROM public.admission_lead_calls c
     JOIN scoped_leads sl ON sl.id = c.lead_id
     WHERE c.institution_id = p_institution_id
@@ -479,13 +479,13 @@ BEGIN
     SELECT
       coalesce(ps.code, nullif(btrim(l.source), ''), 'OTHER') AS source_code,
       count(*)::int AS leads,
-      count(l.converted_application_id)::int AS applications,
+      count(DISTINCT l.converted_application_id)::int AS applications,
       count(*) FILTER (
         WHERE l.status = 'CONVERTED'
           AND cs.code IS NOT NULL
           AND cs.code = coalesce(ps.code, nullif(btrim(l.source), ''), 'OTHER')
       )::int AS closing_conversions,
-      count(*) FILTER (
+      count(DISTINCT l.converted_application_id) FILTER (
         WHERE l.converted_application_id IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM public.admission_selection_decisions sd
@@ -494,7 +494,7 @@ BEGIN
               AND sd.decision = 'SELECTED'
           )
       )::int AS selected,
-      count(*) FILTER (
+      count(DISTINCT l.converted_application_id) FILTER (
         WHERE l.converted_application_id IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM public.admission_confirmations ac
@@ -648,8 +648,8 @@ BEGIN
     SELECT
       l.programme_id,
       count(*)::int AS leads,
-      count(l.converted_application_id)::int AS applications,
-      count(*) FILTER (
+      count(DISTINCT l.converted_application_id)::int AS applications,
+      count(DISTINCT l.converted_application_id) FILTER (
         WHERE l.converted_application_id IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM public.admission_eligibility_reviews er
@@ -658,7 +658,7 @@ BEGIN
               AND er.status IN ('ELIGIBLE', 'CONDITIONALLY_ELIGIBLE')
           )
       )::int AS eligible,
-      count(*) FILTER (
+      count(DISTINCT l.converted_application_id) FILTER (
         WHERE l.converted_application_id IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM public.admission_interviews iv
@@ -667,7 +667,7 @@ BEGIN
               AND iv.status = 'COMPLETED'
           )
       )::int AS interviewed,
-      count(*) FILTER (
+      count(DISTINCT l.converted_application_id) FILTER (
         WHERE l.converted_application_id IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM public.admission_selection_decisions sd
@@ -676,7 +676,7 @@ BEGIN
               AND sd.decision = 'SELECTED'
           )
       )::int AS selected,
-      count(*) FILTER (
+      count(DISTINCT l.converted_application_id) FILTER (
         WHERE l.converted_application_id IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM public.admission_offers ofr
@@ -685,7 +685,7 @@ BEGIN
               AND ofr.status IN ('ISSUED', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN')
           )
       )::int AS offers,
-      count(*) FILTER (
+      count(DISTINCT l.converted_application_id) FILTER (
         WHERE l.converted_application_id IS NOT NULL
           AND EXISTS (
             SELECT 1 FROM public.admission_confirmations ac
