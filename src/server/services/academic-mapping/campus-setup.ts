@@ -518,7 +518,19 @@ export async function assignAcademicHouseMentor(input: {
     p_reason: input.reason?.trim() || null,
   });
   if (error) throwDb(error, "assign_academic_house_mentor failed");
-  return { id: data as string };
+  const assignmentId = String(data);
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "MENTOR_ASSIGNED",
+      sourceEntityId: assignmentId,
+    });
+  } catch {
+    // Notification failures must not roll back mentor assignment.
+  }
+  return { id: assignmentId };
 }
 
 export async function listCampusAcademicsFaculty(): Promise<CampusFacultyOption[]> {
@@ -654,7 +666,19 @@ export async function assignSectionClassTeacher(input: {
     p_reason: input.reason?.trim() || null,
   });
   if (error) throwDb(error, "assign_section_class_teacher failed");
-  return { id: data as string };
+  const assignmentId = String(data);
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "CLASS_TEACHER_ASSIGNED",
+      sourceEntityId: assignmentId,
+    });
+  } catch {
+    // Notification failures must not roll back class-teacher assignment.
+  }
+  return { id: assignmentId };
 }
 
 export async function assignStudentAcademicHouse(input: {

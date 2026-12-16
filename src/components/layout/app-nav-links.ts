@@ -140,9 +140,9 @@ export const facultyNavLinks: NavLink[] = [
     group: "My Work",
   },
   {
-    href: academicsPath("/academics/faculty/documents"),
-    label: "Documents",
-    key: "documents",
+    href: academicsPath("/academics/faculty/teaching-materials"),
+    label: "Teaching Materials",
+    key: "teaching-materials",
     icon: "FolderOpen",
     group: "My Work",
   },
@@ -210,6 +210,13 @@ export const studentNavLinks: NavLink[] = [
     label: "Documents",
     key: "documents",
     icon: "FolderOpen",
+    group: "My Academics",
+  },
+  {
+    href: academicsPath("/academics/student/teaching-materials"),
+    label: "Teaching Materials",
+    key: "teaching-materials",
+    icon: "BookOpen",
     group: "My Academics",
   },
   {

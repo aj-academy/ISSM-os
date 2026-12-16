@@ -124,6 +124,18 @@ export async function requestAttendanceCorrection(
     reason: parsed.data.reason.trim(),
   });
 
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "ATTENDANCE_CORRECTION_REQUESTED",
+      sourceEntityId: String(data.id),
+    });
+  } catch {
+    // Notification failures must not roll back correction request.
+  }
+
   return data as AcademicAttendanceCorrectionRequest;
 }
 
@@ -202,6 +214,18 @@ export async function approveAttendanceCorrection(
     },
   });
 
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "ATTENDANCE_CORRECTION_DECIDED",
+      sourceEntityId: String(row.id),
+    });
+  } catch {
+    // Notification failures must not roll back approval.
+  }
+
   return row;
 }
 
@@ -255,6 +279,18 @@ export async function rejectAttendanceCorrection(
     after: row as unknown as Record<string, unknown>,
     reason: parsed.data.reviewComment ?? null,
   });
+
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "ATTENDANCE_CORRECTION_DECIDED",
+      sourceEntityId: String(row.id),
+    });
+  } catch {
+    // Notification failures must not roll back rejection.
+  }
 
   return row;
 }

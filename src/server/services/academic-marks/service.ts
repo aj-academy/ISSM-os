@@ -311,7 +311,21 @@ export async function submitMarks(
   });
   if (error) return mutationFail(error);
   const id = (data as { id?: string } | null)?.id ?? assessmentId;
-  return { ok: true, data: await getMarksWorkspaceAssessment(id) };
+  const workspace = await getMarksWorkspaceAssessment(id);
+  try {
+    const { maybeNotifyMarksSubmitted } = await import(
+      "@/server/services/notifications/marks-notify"
+    );
+    await maybeNotifyMarksSubmitted({
+      assessmentId: id,
+      assessmentTitle: workspace.title,
+      subjectLabel: workspace.subjectLabel,
+      sectionLabel: workspace.sectionLabel,
+    });
+  } catch {
+    // Notification failures must not roll back submission.
+  }
+  return { ok: true, data: workspace };
 }
 
 export async function lockMarks(
@@ -335,7 +349,21 @@ export async function publishMarks(
   });
   if (error) return mutationFail(error);
   const id = (data as { id?: string } | null)?.id ?? assessmentId;
-  return { ok: true, data: await getMarksWorkspaceAssessment(id) };
+  const workspace = await getMarksWorkspaceAssessment(id);
+  try {
+    const { maybeNotifyMarksPublished } = await import(
+      "@/server/services/notifications/marks-notify"
+    );
+    await maybeNotifyMarksPublished({
+      assessmentId: id,
+      assessmentTitle: workspace.title,
+      subjectLabel: workspace.subjectLabel,
+      sectionLabel: workspace.sectionLabel,
+    });
+  } catch {
+    // Notification failures must not roll back publication.
+  }
+  return { ok: true, data: workspace };
 }
 
 export async function requestMarksCorrection(

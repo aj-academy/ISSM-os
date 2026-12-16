@@ -129,3 +129,8 @@
 
 # Bulk import college stamp helper (fills college_name/degree after ACCEPTED rows).
 20261214130000_admissions_bulk_import_stamp_college_fields.sql
+
+# Owner-approved Academics database release 2026-12-16.
+# Apply-one only, in this order, after ledger reconcile. Do not reapply atomic timetable or class labels.
+20261215210000_academic_teaching_materials.sql
+20261215220000_academics_notification_event_keys.sql
