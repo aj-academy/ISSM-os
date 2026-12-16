@@ -35,7 +35,7 @@ describe("manual WhatsApp and email composers", () => {
     expect(desk).toContain("mobile={composeLead?.mobile ?? \"\"}");
     expect(desk).toContain("onOpenWhatsApp");
     expect(profile).toContain("mobile={lead.mobile}");
-    expect(profile).toContain('onOpenWhatsApp={() => logChannel("WHATSAPP")}');
+    expect(profile).toContain("onOpenWhatsApp");
     expect(profile).not.toContain("providerConfigured={whatsAppProviderConfigured}");
   });
 

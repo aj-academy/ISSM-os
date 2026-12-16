@@ -127,7 +127,7 @@ describe("Academics setup + syllabus + calendar", () => {
     expect(manager).toContain("Week");
     expect(manager).toContain("Calendar");
     expect(manager).toContain("Select date");
-    expect(manager).toContain("Assign Timetable");
+    expect(manager).toContain("TimetableSlotAssignDialog");
     expect(manager).toContain("Reschedule");
     expect(manager).toContain("Cancel class");
     expect(manager).toContain("Edit");

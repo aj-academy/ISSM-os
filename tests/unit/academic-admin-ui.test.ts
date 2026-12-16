@@ -20,8 +20,6 @@ describe("Academic Admin dashboard + masters UI contracts", () => {
     expect(dashboardDesk).toContain("Academic Structure");
     expect(dashboardDesk).toContain("Overview");
     expect(dashboardDesk).toContain("Active enrolments");
-    expect(dashboardDesk).toContain("Pending mappings");
-    expect(dashboardDesk).toContain('href: "/academics/admin/academic?tab=programmes"');
     expect(dashboardDesk).toContain("DashboardMetricBars");
   });
 

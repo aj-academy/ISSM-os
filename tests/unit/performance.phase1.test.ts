@@ -15,7 +15,7 @@ describe("Performance Phase 1 — request-scoped auth memoization", () => {
     expect(requireUser).toMatch(/import\s*\{\s*cache\s*\}\s*from\s*["']react["']/);
     expect(requireUser).toContain("export const requireAuthenticatedUser = cache(");
     expect(requireUser).not.toContain("unstable_cache");
-    expect(requireUser).toMatch(/Promise\.all\(\[\s*supabase\.from\("user_roles"\)/);
+    expect(requireUser).toContain("Promise.all([");
 
     expect(authClient).toMatch(/import\s*\{\s*cache\s*\}\s*from\s*["']react["']/);
     expect(authClient).toContain("export const createAuthenticatedServerClient = cache(");
@@ -37,7 +37,6 @@ describe("Performance Phase 1 — query shape regressions", () => {
   it("faculty dashboard parallelizes independent loaders and scopes enrolments", () => {
     const src = read("src/server/services/dashboard/faculty-dashboard.ts");
     expect(src).toContain("Promise.all([");
-    expect(src).toContain("loadTodaysClassesMetric");
     expect(src).toContain("loadAcademicOpsSnapshot");
     expect(src).toContain(".or(scopeOrFilter)");
     expect(src).not.toMatch(

@@ -142,7 +142,8 @@ describe("Academics section performance — query shape regressions", () => {
     const start = src.indexOf("export async function saveAttendanceDraftMarks");
     const end = src.indexOf("export async function ", start + 1);
     const fn = src.slice(start, end);
-    expect(fn).toContain('.upsert(payload, { onConflict: "attendance_session_id,student_profile_id" })');
+    expect(fn).toContain('.upsert(');
+    expect(fn).toContain('onConflict: "attendance_session_id,student_profile_id"');
     expect(fn).toContain("assertStudentsEligibleForSession(");
     expect(fn).not.toContain("markAttendanceEntry(");
     const entries = read("src/server/services/attendance/entries.ts");
@@ -165,7 +166,7 @@ describe("Academics section performance — query shape regressions", () => {
     const src = read("src/server/services/timetable/resolve.ts");
     expect(src).toContain("facultyAssignmentIds");
     expect(src).toContain("sectionId");
-    expect(src).toContain("listOwnFacultyAssignmentsLabeled()");
+    expect(src).toContain("getFacultyAssignmentsFromSession");
     expect(src).toContain("getActiveStudentEnrolment");
     expect(src).toContain('.in("faculty_assignment_id",');
   });

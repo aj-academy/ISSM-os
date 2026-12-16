@@ -25,7 +25,6 @@ import {
   sessionMayInitiateAcademicCampusTransfer,
 } from "@/server/services/campuses/transfer";
 import { listCampusAcademicsFaculty } from "@/server/services/academic-mapping/campus-setup";
-import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { getStudentById } from "@/server/services/student-management/students";
 import type { AcademicComplianceSubmissionStatus, AcademicDocumentAllowedMime } from "@/types/academic-document-compliance";
 import type { AcademicDocumentUploadInput } from "@/types/academic-documents";
@@ -1572,7 +1571,7 @@ export async function loadStudentFacultyMentoringPreview(input: {
   let classTeacherUserId: string | null = null;
   let classTeacherName: string | null = null;
   let classTeacherEffectiveFrom: string | null = null;
-  let classTeacherInaccessible = false;
+  const classTeacherInaccessible = false;
   if (!classTeacherRes.error && classTeacherRes.data) {
     classTeacherUserId = textOrNull(classTeacherRes.data.faculty_user_id);
     const user = one(
@@ -1580,26 +1579,6 @@ export async function loadStudentFacultyMentoringPreview(input: {
     );
     classTeacherName = textOrNull(user?.full_name);
     classTeacherEffectiveFrom = textOrNull(classTeacherRes.data.effective_from);
-  } else {
-    // Authenticated RLS may hide ACTIVE null-scope Class Teacher rows from TEST actors.
-    // Service-role existence check is read-only and used only to avoid a misleading "Not assigned".
-    try {
-      const service = createServiceRoleClient();
-      const { data: hidden } = await service
-        .from("section_class_teacher_assignments")
-        .select("id, faculty_user_id, scope_id, status")
-        .eq("section_id", input.sectionId)
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .order("effective_from", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (hidden?.id) {
-        classTeacherInaccessible = true;
-      }
-    } catch {
-      // Leave inaccessible=false when service role is unavailable.
-    }
   }
 
   const { count: sectionStudentCount } = await supabase
