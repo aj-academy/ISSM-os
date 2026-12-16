@@ -30,7 +30,6 @@ import { AssessmentReportsWorkspace } from "@/components/academic-assessments/as
 import { AssessmentListView } from "@/components/academic-assessments/assessment-views";
 import { EMPTY_ASSESSMENT_SCOPE_OPTIONS } from "@/lib/academic/assessment-form";
 import {
-  ADMIN_ASSESSMENT_REPORTS_PATH,
   COORDINATOR_ASSESSMENT_REPORTS_PATH,
   FACULTY_ASSESSMENT_REPORTS_PATH,
   assessmentReportCopyIsMarksFree,
