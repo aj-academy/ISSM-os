@@ -41,6 +41,10 @@ import {
   emptyDeferredBusinessJourney,
   type BusinessJourneyDashboardAnalytics,
 } from "@/server/services/admissions/business-journey-analytics";
+import {
+  applyApplicationOwnerFilter,
+  resolveApplicationListOwnerFilter,
+} from "@/server/services/admissions/application-access";
 import { isCounsellorLeadScoped } from "@/server/services/admissions/lead-access";
 import {
   applyLeadReadAccess,
@@ -2941,6 +2945,8 @@ async function resolveDashboardContext(
     counsellorLeadOwnerId: ctx.canViewTeamReports && !isCounsellorLeadScoped(ctx)
       ? null
       : ctx.session.user.id,
+    /** Canonical application portfolio scope for dashboard application KPIs. */
+    applicationOwnerScope: resolveApplicationListOwnerFilter(ctx),
   };
 }
 
@@ -3101,6 +3107,7 @@ export async function getDashboardPrimaryAnalytics(
     todayEnd,
     scope: resolvedScope,
     counsellorLeadOwnerId,
+    applicationOwnerScope,
   } = await resolveDashboardContext(rawFilters, scope);
   // Auth already enforced above — service-role indexed heads avoid RLS re-eval on stock KPIs.
   const supabase = isServiceRoleConfigured()
@@ -3126,11 +3133,14 @@ export async function getDashboardPrimaryAnalytics(
       todayEnd,
       profile: "dashboard",
     }),
-    supabase
-      .from("admission_applications")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .not("status", "in", '("DRAFT","CANCELLED")'),
+    applyApplicationOwnerFilter(
+      supabase
+        .from("admission_applications")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .not("status", "in", '("DRAFT","CANCELLED")'),
+      applicationOwnerScope,
+    ),
     supabase
       .from("admission_confirmations")
       .select("id", { count: "exact", head: true })
@@ -3156,6 +3166,7 @@ export async function getDashboardPrimaryAnalytics(
       todayEnd,
       scope: resolvedScope,
       counsellorLeadOwnerId,
+      applicationOwnerScope,
     }) : Promise.resolve(null),
     loadDashboardPrimaryIntelligence({
       institutionId,
@@ -3167,6 +3178,7 @@ export async function getDashboardPrimaryAnalytics(
       counsellorLeadOwnerId,
       actorUserId: ctx.session.user.id,
       canViewUnassignedLeads: Boolean(ctx.canViewUnassignedLeads),
+      applicationOwnerScope,
       includeCommunicationHealth: false,
       confirmationPending: 0,
     }).catch((error: unknown) => {
