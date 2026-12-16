@@ -589,7 +589,7 @@ export async function listCalls(input: unknown): Promise<AdmissionCallsListResul
         writeCallsSummaryCache(summaryCacheKey, computed);
         return computed;
       }
-      if (isStatementTimeoutError(rpcError)) {
+      if (rpcError && isStatementTimeoutError(rpcError)) {
         throwCallListError(rpcError, "aggregate");
       }
     }

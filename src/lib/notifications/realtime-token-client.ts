@@ -82,6 +82,7 @@ export async function fetchRealtimeTokenConfig(input: {
 
   const fetcher = input.fetcher ?? fetch;
   const startedEpoch = sessionEpoch;
+  const slot: { promise?: Promise<RealtimeTokenConfig | null> } = {};
   const promise = (async (): Promise<RealtimeTokenConfig | null> => {
     try {
       const res = await fetcher("/api/notifications/realtime-token", {
@@ -106,9 +107,10 @@ export async function fetchRealtimeTokenConfig(input: {
     } catch {
       return null;
     } finally {
-      if (inflight?.promise === promise) inflight = null;
+      if (inflight?.promise === slot.promise) inflight = null;
     }
   })();
+  slot.promise = promise;
 
   inflight = { key, promise };
   return promise;

@@ -11,9 +11,7 @@ function timeoutFields(error: unknown): TimeoutLike {
   return { code: record.code ?? null, message: record.message ?? null };
 }
 
-export function isStatementTimeoutError(
-  error: unknown,
-): error is { code?: string | null; message?: string | null } {
+export function isStatementTimeoutError(error: unknown): boolean {
   const { code, message } = timeoutFields(error);
   return (
     code === "57014" ||

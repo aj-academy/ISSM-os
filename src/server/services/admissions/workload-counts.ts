@@ -115,7 +115,7 @@ export async function countActiveAssignedLeadsByUsers(input: {
       }
       return counts;
     }
-    if (isStatementTimeoutError(rpcError)) {
+    if (rpcError && isStatementTimeoutError(rpcError)) {
       logger.warn("Admissions active workload RPC timed out", { code: rpcError.code });
       throw new AppError(
         "INTERNAL_ERROR",
