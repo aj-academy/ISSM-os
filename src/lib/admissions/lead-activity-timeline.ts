@@ -45,7 +45,7 @@ export const CRM_TIMELINE_TITLES: Partial<
   LEAD_IMPORTED: "Lead imported",
   LEAD_CREATED_FROM_INTEGRATION: "Lead created from integration",
   INTEGRATION_DUPLICATE: "Repeat enquiry from integration (duplicate)",
-  PHONE_ACTION_OPENED: "Phone dialer opened",
+  PHONE_ACTION_OPENED: "Call initiated",
   EMAIL_COMPOSE_OPENED: "Email compose opened",
   WHATSAPP_OPENED: "WhatsApp opened",
   WHATSAPP_INBOUND_RECEIVED: "WhatsApp message received",
@@ -172,9 +172,17 @@ export function buildLeadActivityEntries({
       tone:
         call.outcome === "CONNECTED" || call.outcome === "INTERESTED"
           ? ("success" as const)
-          : call.outcome === "NO_ANSWER" || call.outcome === "BUSY"
-            ? ("warning" as const)
-            : ("neutral" as const),
+          : call.outcome === "WRONG_NUMBER" || call.outcome === "NOT_INTERESTED"
+            ? ("danger" as const)
+            : call.outcome === "NO_ANSWER" ||
+                call.outcome === "BUSY" ||
+                call.outcome === "CALLBACK_REQUESTED" ||
+                call.outcome === "FOLLOW_UP_REQUIRED" ||
+                call.outcome === "VOICEMAIL" ||
+                call.outcome === "CALL_DISCONNECTED" ||
+                call.outcome === "SWITCH_OFF"
+              ? ("warning" as const)
+              : ("neutral" as const),
       time: call.called_at,
     })),
     ...tasks.map((task) => ({
@@ -218,6 +226,29 @@ export function buildLeadActivityEntries({
           event.event_type === "NOTE_ADDED" && event.remarks
             ? event.remarks.replace(/^Note:\s*/, "")
             : event.remarks;
+        const whatsappStatus =
+          event.event_type === "WHATSAPP_OPENED"
+            ? String(event.from_value ?? "").trim().toUpperCase()
+            : "";
+        const title =
+          event.event_type === "WHATSAPP_OPENED"
+            ? whatsappStatus === "WHATSAPP_SENT_MANUAL"
+              ? "WhatsApp sent — manually confirmed"
+              : whatsappStatus === "WHATSAPP_COMPOSED"
+                ? "WhatsApp message composed"
+                : "WhatsApp opened"
+            : CRM_TIMELINE_TITLES[event.event_type]!;
+        const whatsappDetail =
+          event.event_type === "WHATSAPP_OPENED"
+            ? [
+                event.to_value && event.to_value.startsWith("+")
+                  ? `To: ${event.to_value}`
+                  : null,
+                event.remarks?.trim() || null,
+              ]
+                .filter(Boolean)
+                .join(" · ") || null
+            : null;
         const displayTime =
           event.event_type === "LEAD_RECEIVED" && intakeReceivedAt
             ? intakeReceivedAt
@@ -227,18 +258,22 @@ export function buildLeadActivityEntries({
         return {
           id: `crm-event-${event.id}`,
           kind: "crm" as const,
-          title: CRM_TIMELINE_TITLES[event.event_type]!,
-          detail: statusDetail ?? noteDetail ?? undefined,
+          title,
+          detail: statusDetail ?? whatsappDetail ?? noteDetail ?? undefined,
           meta: `${formatAdmissionDateTime(displayTime, timeZone)}${
             event.performed_by_name ? ` · ${event.performed_by_name}` : ""
           }`,
           tone:
-            event.event_type === "INTEGRATION_DUPLICATE" ||
-            event.event_type === "PHONE_ACTION_OPENED" ||
-            event.event_type === "EMAIL_COMPOSE_OPENED" ||
-            event.event_type === "WHATSAPP_OPENED"
-              ? ("warning" as const)
-              : ("neutral" as const),
+            event.event_type === "WHATSAPP_OPENED" && whatsappStatus === "WHATSAPP_SENT_MANUAL"
+              ? ("success" as const)
+              : event.event_type === "WHATSAPP_OPENED" && whatsappStatus === "WHATSAPP_COMPOSED"
+                ? ("neutral" as const)
+                : event.event_type === "INTEGRATION_DUPLICATE" ||
+                    event.event_type === "PHONE_ACTION_OPENED" ||
+                    event.event_type === "EMAIL_COMPOSE_OPENED" ||
+                    event.event_type === "WHATSAPP_OPENED"
+                  ? ("warning" as const)
+                  : ("neutral" as const),
           time: displayTime,
         };
       }),
@@ -246,7 +281,17 @@ export function buildLeadActivityEntries({
       id: `comm-job-${job.id}`,
       kind: "crm" as const,
       title: communicationJobTitle(job),
-      detail: job.custom_subject || job.last_error_message || undefined,
+      detail:
+        job.channel === "WHATSAPP" && (job.status === "SENT" || job.status === "DELIVERED")
+          ? [
+              job.status === "DELIVERED"
+                ? "Delivered — provider verified"
+                : "Sent — provider verified",
+              job.custom_subject || null,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : job.custom_subject || job.last_error_message || undefined,
       meta: formatAdmissionDateTime(job.delivered_at ?? job.sent_at ?? job.created_at, timeZone),
       tone:
         job.status === "FAILED"

@@ -201,6 +201,11 @@ export type LeadDeskDataTableProps = {
     currentOwnerId: string | null;
     currentOwnerName: string | null;
   }) => void;
+  onCallInitiated?: (
+    leadId: string,
+    summary: import("@/lib/admissions/lead-communication-status").LeadCallSummary,
+  ) => void;
+  onWhatsAppCompose?: (lead: AdmissionLeadListItem) => void;
   onArchived?: () => void | Promise<void>;
   onQueryChange: (query: {
     page: number;
@@ -236,6 +241,8 @@ export function LeadDeskDataTable({
   onClearSelection,
   onOpenDesk,
   onAssign,
+  onCallInitiated,
+  onWhatsAppCompose,
   onArchived,
   onQueryChange,
   toolbarLeft,
@@ -682,9 +689,17 @@ export function LeadDeskDataTable({
                   leadId={lead.id}
                   leadLabel={`${name} · ${lead.lead_number}`}
                   institutionId={institutionId}
+                  mobile={lead.mobile}
                   status={lead.status}
                   canManageLeads={canManageLeads}
                   convertedApplicationId={lead.converted_application_id}
+                  timeZone={timeZone}
+                  callSummary={lead.call_summary ?? null}
+                  whatsappSummary={lead.whatsapp_summary ?? null}
+                  onCallInitiated={onCallInitiated}
+                  onWhatsAppCompose={
+                    onWhatsAppCompose ? () => onWhatsAppCompose(lead) : undefined
+                  }
                   onArchived={onArchived}
                 />
               </td>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsField,
@@ -9,6 +9,10 @@ import {
   admissionsTextareaClassName,
 } from "@/components/admissions/ui";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
+import {
+  callVisualStateFromOutcome,
+  type LeadCallSummary,
+} from "@/lib/admissions/lead-communication-status";
 import {
   initialCallOutcomeLeadStatus,
   leadCallOutcomeFormKey,
@@ -39,6 +43,7 @@ export type LeadPostCallSaved = {
   leadId: string;
   leadStatus?: AdmissionLeadStatus;
   callOutcome?: AdmissionLeadCallOutcome;
+  callSummary?: LeadCallSummary;
 };
 
 export const LEAD_CALL_PRIORITIES = ["HOT", "WARM", "COLD"] as const;
@@ -187,11 +192,13 @@ function LeadListCallOutcomeModalForm({
   const [pendingSave, startSave] = useTransition();
   const [outcome, setOutcome] = useState<AdmissionLeadCallOutcome | "">("");
   const [notes, setNotes] = useState("");
+  const [durationSeconds, setDurationSeconds] = useState("");
   const [leadStatus, setLeadStatus] = useState<AdmissionLeadStatus>(() =>
     initialCallOutcomeLeadStatus(pending.leadStatus),
   );
   const [priority, setPriority] = useState<LeadCallPriority | "">("");
   const [error, setError] = useState<string | null>(null);
+  const requestIdRef = useRef<string | null>(null);
 
   const statusChoices = statusOptionsFor(initialCallOutcomeLeadStatus(pending.leadStatus));
 
@@ -201,24 +208,40 @@ function LeadListCallOutcomeModalForm({
   }
 
   function save() {
+    if (pendingSave) return;
     if (!outcome) {
       setError("Select a call outcome.");
       return;
     }
+    const trimmedDuration = durationSeconds.trim();
+    if (trimmedDuration && (!/^\d+$/.test(trimmedDuration) || Number(trimmedDuration) > 86400)) {
+      setError("Enter call duration in seconds between 0 and 86400.");
+      return;
+    }
     setError(null);
+
+    if (!requestIdRef.current) {
+      requestIdRef.current = createClientRequestId();
+    }
 
     const remarkParts: string[] = [];
     if (priority) remarkParts.push(`Priority: ${LEAD_CALL_PRIORITY_LABELS[priority]}.`);
     if (notes.trim()) remarkParts.push(notes.trim());
 
+    const calledAtIso = Number.isFinite(pending.startedAt)
+      ? new Date(pending.startedAt).toISOString()
+      : new Date().toISOString();
+
     const form = new FormData();
     form.set("institutionId", pending.institutionId);
     form.set("leadId", pending.leadId);
     form.set("outcome", outcome);
+    form.set("calledAt", calledAtIso);
     form.set("clientManaged", "true");
-    form.set("clientRequestId", createClientRequestId());
+    form.set("clientRequestId", requestIdRef.current);
     form.set("currentStatus", pending.leadStatus);
     form.set("leadStatus", leadStatus);
+    if (trimmedDuration) form.set("durationSeconds", trimmedDuration);
     if (remarkParts.length > 0) form.set("remarks", remarkParts.join(" "));
 
     // List modal has no due-date field — schedule +1 day when outcome needs a follow-up.
@@ -233,32 +256,40 @@ function LeadListCallOutcomeModalForm({
       );
     }
 
-    const optimisticLeadId = pending.leadId;
-    const optimisticStatus = leadStatus;
-    const optimisticOutcome = outcome;
+    const targetLeadId = pending.leadId;
+    const submittedOutcome = outcome;
 
-    // Hide modal + paint Journey badge immediately; persist in the background.
-    clearLeadPostCallPending();
-    onClose();
-    onSaved?.({
-      leadId: optimisticLeadId,
-      leadStatus: optimisticStatus,
-      callOutcome: optimisticOutcome,
-    });
-
+    // Wait for confirmed persistence before closing modal or updating row indicators.
     startSave(async () => {
-      const result = await logLeadListCallOutcomeAction(form);
-      if (!result.ok) {
-        report({ ok: false, message: result.message || "Could not save call outcome." });
-        return;
-      }
-      report({ ok: true, message: result.message || "Call logged." });
-      if (result.leadStatus && result.leadStatus !== optimisticStatus) {
+      try {
+        const result = await logLeadListCallOutcomeAction(form);
+        if (!result.ok) {
+          const message = result.message || "Could not save call outcome.";
+          setError(message);
+          report({ ok: false, message });
+          return;
+        }
+        const savedOutcome = result.callOutcome ?? submittedOutcome;
+        const callSummary: LeadCallSummary = {
+          state: callVisualStateFromOutcome(savedOutcome),
+          outcome: savedOutcome,
+          occurredAt: result.calledAt ?? calledAtIso,
+          staffName: result.staffName ?? null,
+        };
+        requestIdRef.current = null;
+        clearLeadPostCallPending();
+        onClose();
+        report({ ok: true, message: result.message || "Call logged." });
         onSaved?.({
-          leadId: result.leadId || optimisticLeadId,
-          leadStatus: result.leadStatus,
-          callOutcome: result.callOutcome ?? optimisticOutcome,
+          leadId: result.leadId || targetLeadId,
+          leadStatus: result.leadStatus ?? leadStatus,
+          callOutcome: savedOutcome,
+          callSummary,
         });
+      } catch {
+        const message = "Could not save call outcome. Please retry.";
+        setError(message);
+        report({ ok: false, message });
       }
     });
   }
@@ -300,9 +331,10 @@ function LeadListCallOutcomeModalForm({
             id="lead-list-call-outcome"
             required
             value={outcome}
-            onChange={(event) =>
-              setOutcome(event.target.value as AdmissionLeadCallOutcome | "")
-            }
+            onChange={(event) => {
+              requestIdRef.current = null;
+              setOutcome(event.target.value as AdmissionLeadCallOutcome | "");
+            }}
             className={cn(
               admissionsControlClassName,
               !outcome && "border-[var(--issm-amber-border)]",
@@ -323,9 +355,28 @@ function LeadListCallOutcomeModalForm({
             rows={3}
             maxLength={1000}
             value={notes}
-            onChange={(event) => setNotes(event.target.value)}
+            onChange={(event) => {
+              requestIdRef.current = null;
+              setNotes(event.target.value);
+            }}
             className={admissionsTextareaClassName}
             placeholder="What was discussed?"
+          />
+        </AdmissionsField>
+
+        <AdmissionsField id="lead-list-call-duration" label="Duration (seconds)">
+          <input
+            id="lead-list-call-duration"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            value={durationSeconds}
+            onChange={(event) => {
+              requestIdRef.current = null;
+              setDurationSeconds(event.target.value.replace(/[^\d]/g, ""));
+            }}
+            className={admissionsControlClassName}
+            placeholder="Optional (e.g. 120)"
           />
         </AdmissionsField>
 
@@ -333,7 +384,10 @@ function LeadListCallOutcomeModalForm({
           <select
             id="lead-list-call-status"
             value={leadStatus}
-            onChange={(event) => setLeadStatus(event.target.value as AdmissionLeadStatus)}
+            onChange={(event) => {
+              requestIdRef.current = null;
+              setLeadStatus(event.target.value as AdmissionLeadStatus);
+            }}
             className={admissionsControlClassName}
             disabled={pending.leadStatus === "CONVERTED"}
           >
@@ -349,7 +403,10 @@ function LeadListCallOutcomeModalForm({
           <select
             id="lead-list-call-priority"
             value={priority}
-            onChange={(event) => setPriority(event.target.value as LeadCallPriority | "")}
+            onChange={(event) => {
+              requestIdRef.current = null;
+              setPriority(event.target.value as LeadCallPriority | "");
+            }}
             className={admissionsControlClassName}
           >
             <option value="">Not set</option>

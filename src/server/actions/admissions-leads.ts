@@ -24,6 +24,8 @@ export type AdmissionsLeadsCrmDelta = {
   leadStatus?: AdmissionLeadStatus;
   nextFollowUpAt?: string | null;
   idempotentReplay?: boolean;
+  callSummary?: import("@/lib/admissions/lead-communication-status").LeadCallSummary | null;
+  whatsappSummary?: import("@/lib/admissions/lead-communication-status").LeadWhatsAppSummary | null;
 };
 
 export type AdmissionsLeadsActionResult =
@@ -79,6 +81,14 @@ function extractLeadCrmDelta(result: unknown): AdmissionsLeadsCrmDelta | undefin
         : undefined;
   const idempotentReplay =
     typeof r.idempotentReplay === "boolean" ? r.idempotentReplay : undefined;
+  const callSummary =
+    r.callSummary && typeof r.callSummary === "object"
+      ? (r.callSummary as import("@/lib/admissions/lead-communication-status").LeadCallSummary)
+      : undefined;
+  const whatsappSummary =
+    r.whatsappSummary && typeof r.whatsappSummary === "object"
+      ? (r.whatsappSummary as import("@/lib/admissions/lead-communication-status").LeadWhatsAppSummary)
+      : undefined;
 
   if ("followup" in r && "crmEvent" in r) {
     return {
@@ -106,8 +116,21 @@ function extractLeadCrmDelta(result: unknown): AdmissionsLeadsCrmDelta | undefin
       idempotentReplay,
     };
   }
-  if (crmEvents || leadStatus || nextFollowUpAt !== undefined) {
-    return { crmEvents, leadStatus, nextFollowUpAt, idempotentReplay };
+  if (
+    crmEvents ||
+    leadStatus ||
+    nextFollowUpAt !== undefined ||
+    callSummary !== undefined ||
+    whatsappSummary !== undefined
+  ) {
+    return {
+      crmEvents,
+      leadStatus,
+      nextFollowUpAt,
+      idempotentReplay,
+      callSummary,
+      whatsappSummary,
+    };
   }
   return undefined;
 }
@@ -417,27 +440,48 @@ export async function addLeadNoteAction(formData: FormData) {
 }
 
 /**
- * Logs phone / WhatsApp / email deep-link open (no send/connect claim).
- * Used when staff opens tel: / wa.me / mailto from Lead Desk.
+ * Logs phone / WhatsApp / email deep-link open or WhatsApp composed/manual-sent confirmation.
+ * Used when staff opens tel: / wa.me / mailto from Lead Desk or confirms a WhatsApp send.
  */
 export async function logLeadChannelInitiationAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
   const channel = String(formData.get("channel") ?? "").toUpperCase();
   const clientRequestId = String(formData.get("clientRequestId") ?? "").trim() || undefined;
+  const recipient = String(formData.get("recipient") ?? "").trim() || undefined;
+  const messageBodyRaw = formData.get("messageBody");
+  const messageBody = typeof messageBodyRaw === "string" ? messageBodyRaw : undefined;
+  const whatsappStatusRaw = String(formData.get("whatsappStatus") ?? "").trim().toUpperCase();
+  const whatsappStatus =
+    whatsappStatusRaw === "WHATSAPP_COMPOSED" ||
+    whatsappStatusRaw === "WHATSAPP_OPENED" ||
+    whatsappStatusRaw === "WHATSAPP_SENT_MANUAL"
+      ? (whatsappStatusRaw as "WHATSAPP_COMPOSED" | "WHATSAPP_OPENED" | "WHATSAPP_SENT_MANUAL")
+      : undefined;
   const kind =
     channel === "PHONE" ? "PHONE" : channel === "EMAIL" ? "EMAIL" : "WHATSAPP";
   const summary =
     kind === "PHONE"
-      ? "Phone dialer opened"
+      ? "Call initiated"
       : kind === "EMAIL"
         ? "Email compose opened"
-        : "WhatsApp opened";
+        : whatsappStatus === "WHATSAPP_SENT_MANUAL"
+          ? "WhatsApp sent — manually confirmed"
+          : whatsappStatus === "WHATSAPP_COMPOSED"
+            ? "WhatsApp message composed"
+            : "WhatsApp opened";
   const { logLeadChannelOpened } = await import("@/server/services/admissions/leads");
   return runCrmLeadAction(
     summary,
     () =>
       logLeadChannelOpened(
-        { leadId, channel: kind, clientRequestId },
+        {
+          leadId,
+          channel: kind,
+          clientRequestId,
+          recipient,
+          messageBody,
+          whatsappStatus,
+        },
         String(formData.get("institutionId") ?? ""),
       ),
     {

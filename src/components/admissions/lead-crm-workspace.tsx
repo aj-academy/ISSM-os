@@ -3031,7 +3031,65 @@ export function LeadCrmWorkspace({
         onClose={() => setWhatsAppComposerOpen(false)}
         studentName={admissionLeadDisplayName(lead) || lead.lead_number}
         mobile={lead.mobile}
-        onOpenWhatsApp={() => logChannel("WHATSAPP")}
+        onOpenWhatsApp={async (payload) => {
+          if (!canManageLeads) return { ok: false, message: "Writer access required." };
+          const formData = new FormData();
+          formData.set("institutionId", institutionId);
+          formData.set("leadId", lead.id);
+          formData.set("channel", "WHATSAPP");
+          formData.set("clientManaged", "true");
+          formData.set("clientRequestId", payload.clientRequestId);
+          formData.set("recipient", payload.recipient);
+          formData.set("messageBody", payload.messageBody);
+          formData.set("whatsappStatus", "WHATSAPP_OPENED");
+          const result = await logLeadChannelInitiationAction(formData);
+          if (result.ok) {
+            applyCrmDelta(result.delta);
+            return { ok: true };
+          }
+          report({ ok: false, message: result.message || "Could not record WhatsApp activity." });
+          return { ok: false, message: result.message || "Could not record WhatsApp activity." };
+        }}
+        onSaveDraft={async (payload) => {
+          if (!canManageLeads) return { ok: false, message: "Writer access required." };
+          const formData = new FormData();
+          formData.set("institutionId", institutionId);
+          formData.set("leadId", lead.id);
+          formData.set("channel", "WHATSAPP");
+          formData.set("clientManaged", "true");
+          formData.set("clientRequestId", payload.clientRequestId);
+          formData.set("recipient", payload.recipient);
+          formData.set("messageBody", payload.messageBody);
+          formData.set("whatsappStatus", "WHATSAPP_COMPOSED");
+          const result = await logLeadChannelInitiationAction(formData);
+          if (result.ok) {
+            applyCrmDelta(result.delta);
+            report({ ok: true, message: result.message });
+            return { ok: true };
+          }
+          report({ ok: false, message: result.message || "Could not save WhatsApp draft." });
+          return { ok: false, message: result.message || "Could not save WhatsApp draft." };
+        }}
+        onConfirmSent={async (payload) => {
+          if (!canManageLeads) return { ok: false, message: "Writer access required." };
+          const formData = new FormData();
+          formData.set("institutionId", institutionId);
+          formData.set("leadId", lead.id);
+          formData.set("channel", "WHATSAPP");
+          formData.set("clientManaged", "true");
+          formData.set("clientRequestId", payload.clientRequestId);
+          formData.set("recipient", payload.recipient);
+          formData.set("messageBody", payload.messageBody);
+          formData.set("whatsappStatus", "WHATSAPP_SENT_MANUAL");
+          const result = await logLeadChannelInitiationAction(formData);
+          if (result.ok) {
+            applyCrmDelta(result.delta);
+            report({ ok: true, message: result.message });
+            return { ok: true };
+          }
+          report({ ok: false, message: result.message || "Could not confirm WhatsApp send." });
+          return { ok: false, message: result.message || "Could not confirm WhatsApp send." };
+        }}
       />
       <ManualEmailComposer
         open={customEmailOpen}

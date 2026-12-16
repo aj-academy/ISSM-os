@@ -68,7 +68,15 @@ import {
   LeadAssignDialog,
   type LeadAssignTarget,
 } from "@/components/admissions/lead-assign-dialog";
-import { LeadCommunicationComposerShell } from "@/components/admissions/lead-communication-composer-shell";
+import {
+  LeadCommunicationComposerShell,
+  type WhatsAppComposerActionPayload,
+  type WhatsAppComposerActionResult,
+} from "@/components/admissions/lead-communication-composer-shell";
+import type {
+  LeadCallSummary,
+  LeadWhatsAppSummary,
+} from "@/lib/admissions/lead-communication-status";
 import { NewLeadModal } from "@/components/admissions/new-lead-modal";
 import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
 import {
@@ -130,21 +138,6 @@ export type LeadQueueCounts = {
 
 /** Last badge totals, so a remount does not flash dashes while counts refresh. */
 let rememberedQueueCounts: LeadQueueCounts | null = null;
-
-/** Session-local Journey call outcomes (avoid slow list hydrate; keep badges after refresh). */
-const rememberedCallOutcomes = new Map<
-  string,
-  import("@/types/admissions").AdmissionLeadCallOutcome
->();
-
-function withRememberedCallOutcomes(rows: AdmissionLeadListItem[]): AdmissionLeadListItem[] {
-  if (rememberedCallOutcomes.size === 0) return rows;
-  return rows.map((row) => {
-    const remembered = rememberedCallOutcomes.get(row.id);
-    if (!remembered || row.last_call_outcome) return row;
-    return { ...row, last_call_outcome: remembered };
-  });
-}
 
 function formatDateTime(value: string | null, timeZone?: string | null) {
   return formatAdmissionDateTime(value, timeZone);
@@ -575,7 +568,7 @@ function AdmissionsLeadsWorkspaceView({
     // Client bootstrap owns rows when SSR shell is empty — do not clobber fetched rows
     // with the provisional empty RSC payload.
     if (leads.length > 0 || !bootstrapClient) {
-      setLiveLeads(withRememberedCallOutcomes(leads));
+      setLiveLeads(leads);
     }
     if (listTotalExactProp) {
       setLiveListTotal(total);
@@ -645,6 +638,107 @@ function AdmissionsLeadsWorkspaceView({
   >(() => new Map());
   const [dupPending, startDup] = useTransition();
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+
+  const updateLeadRowCommunication = useCallback(
+    (
+      leadId: string,
+      patch: Partial<
+        Pick<
+          AdmissionLeadListItem,
+          "status" | "last_call_outcome" | "call_summary" | "whatsapp_summary"
+        >
+      >,
+    ) => {
+      setLiveLeads((rows) =>
+        rows.map((row) => (row.id === leadId ? { ...row, ...patch } : row)),
+      );
+      for (const [key, entry] of pageCacheRef.current.entries()) {
+        if (entry.rows.some((row) => row.id === leadId)) {
+          pageCacheRef.current.set(key, {
+            ...entry,
+            rows: entry.rows.map((row) =>
+              row.id === leadId ? { ...row, ...patch } : row,
+            ),
+          });
+        }
+      }
+    },
+    [],
+  );
+
+  const handleCallInitiated = useCallback(
+    (leadId: string, summary: LeadCallSummary) => {
+      updateLeadRowCommunication(leadId, { call_summary: summary });
+    },
+    [updateLeadRowCommunication],
+  );
+
+  const handleOpenWhatsAppComposer = useCallback((lead: AdmissionLeadListItem) => {
+    setComposeLead(lead);
+    setComposeChannel("whatsapp");
+  }, []);
+
+  const persistWhatsAppAction = useCallback(
+    async (
+      lead: AdmissionLeadListItem,
+      whatsappStatus: "WHATSAPP_COMPOSED" | "WHATSAPP_OPENED" | "WHATSAPP_SENT_MANUAL",
+      payload: WhatsAppComposerActionPayload,
+    ): Promise<WhatsAppComposerActionResult> => {
+      const formData = new FormData();
+      formData.set("institutionId", institutionId);
+      formData.set("leadId", lead.id);
+      formData.set("channel", "WHATSAPP");
+      formData.set("clientManaged", "true");
+      formData.set("clientRequestId", payload.clientRequestId);
+      formData.set("recipient", payload.recipient);
+      formData.set("messageBody", payload.messageBody);
+      formData.set("whatsappStatus", whatsappStatus);
+
+      try {
+        const result = await logLeadChannelInitiationAction(formData);
+        if (!result.ok) {
+          const message = result.message || "Could not log WhatsApp activity.";
+          const errorSummary: LeadWhatsAppSummary = {
+            state: "ERROR",
+            statusCode: "ERROR",
+            occurredAt: new Date().toISOString(),
+            staffName: null,
+            messagePreview: null,
+            errorMessage: message,
+          };
+          updateLeadRowCommunication(lead.id, { whatsapp_summary: errorSummary });
+          report({ ok: false, message });
+          return { ok: false, message };
+        }
+        const nextSummary: LeadWhatsAppSummary = result.delta?.whatsappSummary ?? {
+          state: whatsappStatus === "WHATSAPP_SENT_MANUAL" ? "SENT_CONFIRMED" : "PREPARED",
+          statusCode: whatsappStatus,
+          occurredAt: new Date().toISOString(),
+          staffName: null,
+          messagePreview: payload.messageBody.slice(0, 120) || null,
+          recipient: payload.recipient,
+        };
+        updateLeadRowCommunication(lead.id, { whatsapp_summary: nextSummary });
+        report({ ok: true, message: result.message });
+        return { ok: true };
+      } catch {
+        const message = "Could not log WhatsApp activity.";
+        updateLeadRowCommunication(lead.id, {
+          whatsapp_summary: {
+            state: "ERROR",
+            statusCode: "ERROR",
+            occurredAt: new Date().toISOString(),
+            staffName: null,
+            messagePreview: null,
+            errorMessage: message,
+          },
+        });
+        report({ ok: false, message });
+        return { ok: false, message };
+      }
+    },
+    [institutionId, report, updateLeadRowCommunication],
+  );
 
   const canSelectLeads = canManageLeads || Boolean(canManageLeadOps);
   const hasExtraLeadFilters = leadDeskHasExtraFilters(appliedFilters);
@@ -866,7 +960,7 @@ function AdmissionsLeadsWorkspaceView({
     const key = `${deskFiltersCacheKey(nextFilters)}|${safePage}|${safeSize}`;
     const cached = pageCacheRef.current.get(key);
     if (cached) {
-      setLiveLeads(withRememberedCallOutcomes(cached.rows));
+      setLiveLeads(cached.rows);
       setLiveListTotal(cached.total);
       setLiveListTotalExact(cached.totalExact);
       void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
@@ -905,7 +999,7 @@ function AdmissionsLeadsWorkspaceView({
         return;
       }
       setClientListError(null);
-      setLiveLeads(withRememberedCallOutcomes(result.rows));
+      setLiveLeads(result.rows);
       if (result.totalExact) {
         setLiveListTotal(result.total);
         setLiveListTotalExact(true);
@@ -1146,7 +1240,7 @@ function AdmissionsLeadsWorkspaceView({
           if (abort.signal.aborted) return;
           if (page1.ok) {
             setClientListError(null);
-            setLiveLeads(withRememberedCallOutcomes(page1.rows));
+            setLiveLeads(page1.rows);
             setLivePage(page1.page);
             setLivePageSize(page1.pageSize);
             setLiveListTotal(page1.total);
@@ -2377,6 +2471,8 @@ function AdmissionsLeadsWorkspaceView({
                     currentOwnerName: input.currentOwnerName,
                   })
                 }
+                onCallInitiated={handleCallInitiated}
+                onWhatsAppCompose={handleOpenWhatsAppComposer}
                 onArchived={refreshDeskAfterArchive}
                 onQueryChange={onDeskTableQueryChange}
               />
@@ -2692,9 +2788,15 @@ function AdmissionsLeadsWorkspaceView({
                         leadId={lead.id}
                         leadLabel={`${name} · ${lead.lead_number}`}
                         institutionId={institutionId}
+                        mobile={lead.mobile}
                         status={lead.status}
                         canManageLeads={canManageLeads}
                         convertedApplicationId={lead.converted_application_id}
+                        timeZone={timeZone}
+                        callSummary={lead.call_summary ?? null}
+                        whatsappSummary={lead.whatsapp_summary ?? null}
+                        onCallInitiated={handleCallInitiated}
+                        onWhatsAppCompose={() => handleOpenWhatsAppComposer(lead)}
                         onArchived={refreshDeskAfterArchive}
                       />
                     </div>
@@ -2793,13 +2895,17 @@ function AdmissionsLeadsWorkspaceView({
           composeLead ? admissionLeadDisplayName(composeLead) || composeLead.lead_number : ""
         }
         mobile={composeLead?.mobile ?? ""}
-        onOpenWhatsApp={() => {
+        onOpenWhatsApp={(payload) => {
           if (!composeLead) return;
-          const formData = new FormData();
-          formData.set("institutionId", institutionId);
-          formData.set("leadId", composeLead.id);
-          formData.set("channel", "WHATSAPP");
-          void logLeadChannelInitiationAction(formData);
+          return persistWhatsAppAction(composeLead, "WHATSAPP_OPENED", payload);
+        }}
+        onSaveDraft={(payload) => {
+          if (!composeLead) return;
+          return persistWhatsAppAction(composeLead, "WHATSAPP_COMPOSED", payload);
+        }}
+        onConfirmSent={(payload) => {
+          if (!composeLead) return;
+          return persistWhatsAppAction(composeLead, "WHATSAPP_SENT_MANUAL", payload);
         }}
       />
 
@@ -2825,24 +2931,12 @@ function AdmissionsLeadsWorkspaceView({
       ) : null}
       <LeadListPostCallHost
         onSaved={(result) => {
-          // Instant Journey badge + status — no list reload (keeps Lead Desk snappy).
-          if (result.callOutcome) {
-            rememberedCallOutcomes.set(result.leadId, result.callOutcome);
-          }
-          if (result.leadStatus || result.callOutcome) {
-            setLiveLeads((rows) =>
-              rows.map((row) =>
-                row.id === result.leadId
-                  ? {
-                      ...row,
-                      ...(result.leadStatus ? { status: result.leadStatus } : null),
-                      ...(result.callOutcome
-                        ? { last_call_outcome: result.callOutcome }
-                        : null),
-                    }
-                  : row,
-              ),
-            );
+          if (result.leadStatus || result.callOutcome || result.callSummary) {
+            updateLeadRowCommunication(result.leadId, {
+              ...(result.leadStatus ? { status: result.leadStatus } : null),
+              ...(result.callOutcome ? { last_call_outcome: result.callOutcome } : null),
+              ...(result.callSummary ? { call_summary: result.callSummary } : null),
+            });
           }
         }}
       />
