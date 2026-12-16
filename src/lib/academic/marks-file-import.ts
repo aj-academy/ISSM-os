@@ -21,18 +21,16 @@ export const MARKS_IMPORT_HEADERS = [
 
 export const MARKS_REGISTER_TEMPLATE_HEADERS = [
   "student_profile_id",
-  "register_number",
-  "student_name",
-  "programme",
-  "batch",
-  "semester",
-  "section",
-  "subject",
-  "marks_category",
-  "maximum_marks",
-  "marks_obtained",
-  "attendance_status",
-  "remarks",
+  "Register Number",
+  "Student Name",
+  "Programme",
+  "Section",
+  "Subject",
+  "Marks Category",
+  "Maximum Marks",
+  "Marks Obtained",
+  "Status",
+  "Remarks",
 ] as const;
 
 export type MarksImportAcademicContext = {
@@ -132,8 +130,6 @@ export function buildMarksImportTemplateCsv(input: {
         csvEscape(s.registerNumber),
         csvEscape(s.studentName),
         csvEscape(ctx.programmeLabel),
-        csvEscape(ctx.batchLabel),
-        csvEscape(ctx.semesterLabel),
         csvEscape(ctx.sectionLabel),
         csvEscape(ctx.subjectLabel),
         csvEscape(ctx.marksCategory),
@@ -198,7 +194,12 @@ export function parseMarksImportCsv(input: {
   const regIdx = idx("register_number");
   const nameIdx = idx("student_name");
   const marksIdx = idx("marks_obtained");
-  const statusIdx = idx("attendance_status") >= 0 ? idx("attendance_status") : idx("entry_status");
+  const statusIdx =
+    idx("attendance_status") >= 0
+      ? idx("attendance_status")
+      : idx("entry_status") >= 0
+        ? idx("entry_status")
+        : idx("status");
   const remarksIdx = idx("remarks");
   const maxIdx = idx("maximum_marks");
   const programmeIdx = idx("programme");

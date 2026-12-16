@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { MarksListView } from "@/components/academic-marks/marks-list-view";
 import {
@@ -8,11 +7,6 @@ import {
   type StandaloneMarksPanelMode,
 } from "@/components/academic-marks/marks-standalone-register-panel";
 import { AcademicIconAction } from "@/components/academic/academic-icon-action";
-import {
-  ADMIN_MARKS_REPORTS_PATH,
-  COORDINATOR_MARKS_REPORTS_PATH,
-  FACULTY_MARKS_REPORTS_PATH,
-} from "@/lib/academic/marks-reports";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { Button } from "@/components/ui/button";
 import { LOCAL_DEMO_BANNER } from "@/lib/academic/local-demo";
@@ -66,12 +60,6 @@ export function MarksHubView({
   const [showAssessmentWorkflow, setShowAssessmentWorkflow] = useState(false);
   const [selected, setSelected] = useState<MarksHubSheetRow | null>(null);
   const [standaloneMode, setStandaloneMode] = useState<StandaloneMarksPanelMode | null>(null);
-  const reportsHref =
-    role === "ACADEMIC_ADMIN"
-      ? ADMIN_MARKS_REPORTS_PATH
-      : role === "FACULTY_COORDINATOR"
-        ? COORDINATOR_MARKS_REPORTS_PATH
-        : FACULTY_MARKS_REPORTS_PATH;
   const shouldSoftFetch = !demoPreview && configured && !loadError && sheetRows.length === 0;
   const [fetchedRows, setFetchedRows] = useState<MarksHubSheetRow[] | null>(null);
   const [sheetLoading, setSheetLoading] = useState(shouldSoftFetch);
@@ -205,10 +193,10 @@ export function MarksHubView({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="m-0 text-[13px] text-[var(--issm-muted)]">
-          Independent examination marks register. Enter marks directly, download an Excel template,
-          or import marks for your authorized subjects and classes.
+          Download the Excel template for your authorized class and subject, or import marks to
+          record Draft → Submitted → Locked → Published results.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {role === "FACULTY" ? (
@@ -216,17 +204,10 @@ export function MarksHubView({
               <Button
                 type="button"
                 size="compact"
-                data-marks-action="open-enter-marks"
-                onClick={() => setStandaloneMode("enter")}
-              >
-                Enter Marks
-              </Button>
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
                 data-marks-action="open-import-workflow"
-                onClick={() => setStandaloneMode("import")}
+                onClick={() =>
+                  setStandaloneMode((current) => (current === "import" ? null : "import"))
+                }
               >
                 Import Marks
               </Button>
@@ -235,17 +216,11 @@ export function MarksHubView({
                 size="compact"
                 variant="outline"
                 data-marks-action="open-template-download"
-                onClick={() => setStandaloneMode("template")}
+                onClick={() =>
+                  setStandaloneMode((current) => (current === "template" ? null : "template"))
+                }
               >
                 Download Excel Template
-              </Button>
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
-                onClick={() => setShowAssessmentWorkflow(true)}
-              >
-                Manage Saved Marks ({items.length})
               </Button>
             </>
           ) : (
@@ -261,15 +236,12 @@ export function MarksHubView({
               Review / Manage Marks
             </Button>
           )}
-          <Button asChild type="button" size="compact" variant="outline">
-            <Link href={reportsHref}>Reports</Link>
-          </Button>
         </div>
       </div>
 
       {standaloneMode && role === "FACULTY" ? (
         <MarksStandaloneRegisterPanel
-          initialMode={standaloneMode}
+          mode={standaloneMode}
           onClose={() => setStandaloneMode(null)}
         />
       ) : null}

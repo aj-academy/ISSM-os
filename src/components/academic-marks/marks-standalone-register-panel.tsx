@@ -2,11 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Download, FileSpreadsheet, Upload } from "lucide-react";
+import { Download, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { IssmLoader } from "@/components/ux/issm-loader";
 import {
-  buildMarksImportTemplateCsv,
   MARKS_REGISTER_TEMPLATE_HEADERS,
   parseMarksImportCsv,
   type MarksImportAcademicContext,
@@ -27,9 +26,8 @@ import {
   ACADEMIC_ASSESSMENT_TYPES,
   type AcademicAssessmentType,
 } from "@/types/academic-assessments";
-import type { AcademicMarkEntryStatus } from "@/types/academic-marks";
 
-export type StandaloneMarksPanelMode = "enter" | "import" | "template";
+export type StandaloneMarksPanelMode = "import" | "template";
 
 async function workbookToCsvText(file: File): Promise<string> {
   const XLSX = await import("xlsx");
@@ -40,6 +38,11 @@ async function workbookToCsvText(file: File): Promise<string> {
   return XLSX.utils.sheet_to_csv(workbook.Sheets[sheetName]!);
 }
 
+/**
+ * Generates an Excel (.xlsx) template matching the Marks table columns.
+ * Column A (`student_profile_id`) is hidden from the visible sheet while preserved
+ * internally for immutable student matching during import.
+ */
 async function buildRegisterExcelBlob(input: {
   maximumMarks: number;
   students: MarksRegisterRosterStudent[];
@@ -54,8 +57,6 @@ async function buildRegisterExcelBlob(input: {
       s.registerNumber,
       s.studentName,
       ctx.programmeLabel,
-      ctx.batchLabel,
-      ctx.semesterLabel,
       ctx.sectionLabel,
       ctx.subjectLabel,
       ctx.marksCategory,
@@ -66,6 +67,19 @@ async function buildRegisterExcelBlob(input: {
     ]),
   ];
   const sheet = XLSX.utils.aoa_to_sheet(rows);
+  sheet["!cols"] = [
+    { hidden: true, wch: 2 }, // student_profile_id (immutable internal identifier)
+    { wch: 16 }, // Register Number
+    { wch: 24 }, // Student Name
+    { wch: 18 }, // Programme
+    { wch: 12 }, // Section
+    { wch: 24 }, // Subject
+    { wch: 16 }, // Marks Category
+    { wch: 14 }, // Maximum Marks
+    { wch: 14 }, // Marks Obtained
+    { wch: 16 }, // Status
+    { wch: 24 }, // Remarks
+  ];
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, sheet, "Marks");
   const out = XLSX.write(workbook, { type: "array", bookType: "xlsx" });
@@ -75,32 +89,24 @@ async function buildRegisterExcelBlob(input: {
 }
 
 export function MarksStandaloneRegisterPanel({
-  initialMode = "enter",
+  mode,
   onClose,
 }: {
-  initialMode?: StandaloneMarksPanelMode;
+  mode: StandaloneMarksPanelMode;
   onClose: () => void;
 }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [mode, setMode] = useState<StandaloneMarksPanelMode>(initialMode);
   const [scopes, setScopes] = useState<FacultyMarksRegisterScopeOption[]>([]);
   const [loadingScopes, setLoadingScopes] = useState(true);
   const [scopeError, setScopeError] = useState<string | null>(null);
   const [assignmentId, setAssignmentId] = useState("");
   const [category, setCategory] = useState<AcademicAssessmentType>("INTERNAL_TEST");
-  const [title, setTitle] = useState("");
   const [maximumMarks, setMaximumMarks] = useState("100");
   const [roster, setRoster] = useState<MarksRegisterRosterStudent[]>([]);
   const [loadingRoster, setLoadingRoster] = useState(false);
   const [rosterError, setRosterError] = useState<string | null>(null);
 
-  // Manual entry state
-  const [manualEntries, setManualEntries] = useState<
-    Record<string, { status: AcademicMarkEntryStatus; marks: string; remarks: string }>
-  >({});
-
-  // File import state
   const [fileName, setFileName] = useState<string | null>(null);
   const [issues, setIssues] = useState<MarksImportIssue[]>([]);
   const [previewRows, setPreviewRows] = useState<MarksImportParsedRow[]>([]);
@@ -133,9 +139,7 @@ export function MarksStandaloneRegisterPanel({
   );
 
   useEffect(() => {
-    if (!assignmentId) {
-      return;
-    }
+    if (!assignmentId) return;
     let cancelled = false;
     void Promise.resolve()
       .then(() => {
@@ -156,14 +160,6 @@ export function MarksStandaloneRegisterPanel({
           return;
         }
         setRoster(res.students);
-        const init: Record<
-          string,
-          { status: AcademicMarkEntryStatus; marks: string; remarks: string }
-        > = {};
-        for (const s of res.students) {
-          init[s.studentProfileId] = { status: "PRESENT", marks: "", remarks: "" };
-        }
-        setManualEntries(init);
       });
     return () => {
       cancelled = true;
@@ -195,7 +191,7 @@ export function MarksStandaloneRegisterPanel({
 
   function handleDownloadExcel() {
     if (!selectedScope || !academicContext || !validMax || roster.length === 0) {
-      setErrorMsg("Select an assigned class & subject with enrolled students and valid maximum marks first.");
+      setErrorMsg("Select an assigned class & subject with enrolled students and valid maximum marks.");
       return;
     }
     setErrorMsg(null);
@@ -208,29 +204,11 @@ export function MarksStandaloneRegisterPanel({
         });
         const safeSubj = selectedScope.subjectLabel.replace(/[^a-zA-Z0-9]+/g, "_").slice(0, 24);
         triggerDownload(blob, `marks-template-${safeSubj}-${category.toLowerCase()}.xlsx`);
-        setStatusMsg(`Downloaded Excel template for ${roster.length} enrolled students.`);
+        setStatusMsg(`Downloaded Excel template for ${roster.length} enrolled student(s).`);
       } catch {
         setErrorMsg("Excel template could not be generated.");
       }
     });
-  }
-
-  function handleDownloadCsv() {
-    if (!selectedScope || !academicContext || !validMax || roster.length === 0) {
-      setErrorMsg("Select an assigned class & subject with enrolled students first.");
-      return;
-    }
-    const csv = buildMarksImportTemplateCsv({
-      maximumMarks: parsedMax,
-      students: roster,
-      academicContext,
-    });
-    const safeSubj = selectedScope.subjectLabel.replace(/[^a-zA-Z0-9]+/g, "_").slice(0, 24);
-    triggerDownload(
-      new Blob([csv], { type: "text/csv;charset=utf-8" }),
-      `marks-template-${safeSubj}-${category.toLowerCase()}.csv`,
-    );
-    setStatusMsg(`Downloaded CSV template for ${roster.length} enrolled students.`);
   }
 
   function handleDownloadRejectedRows() {
@@ -281,29 +259,24 @@ export function MarksStandaloneRegisterPanel({
           );
         } else {
           setStatusMsg(
-            `Preview ready: ${preview.rows.length} validated student row(s). Click Confirm & Save Draft to record.`,
+            `Preview ready: ${preview.rows.length} validated row(s). Confirm to save as Draft.`,
           );
         }
       } catch {
-        setErrorMsg("The uploaded file could not be read. Use the downloaded Excel or CSV template.");
+        setErrorMsg("File could not be read. Use the downloaded Excel template.");
       }
     });
-  }
-
-  function effectiveTitle() {
-    if (title.trim().length >= 2) return title.trim();
-    if (!selectedScope) return "";
-    return `${selectedScope.subjectLabel} — ${ACADEMIC_ASSESSMENT_TYPE_LABELS[category]}`;
   }
 
   function handleConfirmImport() {
     if (!selectedScope || previewRows.length === 0 || issues.length > 0) return;
     setErrorMsg(null);
     setStatusMsg(null);
+    const registerTitle = `${selectedScope.subjectLabel} — ${ACADEMIC_ASSESSMENT_TYPE_LABELS[category]}`;
     startTransition(async () => {
       const res = await createStandaloneMarksRegisterAction({
         assignmentId: selectedScope.assignmentId,
-        title: effectiveTitle(),
+        title: registerTitle,
         assessmentType: category,
         maximumMarks: parsedMax,
         entries: previewRows.map((r) => ({
@@ -317,68 +290,7 @@ export function MarksStandaloneRegisterPanel({
         setErrorMsg(res.message);
         return;
       }
-      setStatusMsg(
-        `Saved ${previewRows.length} imported marks rows as Draft. Opening marks workspace…`,
-      );
-      router.push(`/academics/faculty/marks/${res.assessmentId}`);
-      router.refresh();
-    });
-  }
-
-  function handleSaveManual() {
-    if (!selectedScope || !validMax || roster.length === 0) return;
-    setErrorMsg(null);
-    setStatusMsg(null);
-    const entries: Array<{
-      studentProfileId: string;
-      entryStatus: AcademicMarkEntryStatus;
-      marksObtained: number | null;
-      remarks: string | null;
-    }> = [];
-    for (const s of roster) {
-      const row = manualEntries[s.studentProfileId] ?? {
-        status: "NOT_EVALUATED" as AcademicMarkEntryStatus,
-        marks: "",
-        remarks: "",
-      };
-      const rawMarks = row.marks.trim();
-      if (row.status === "PRESENT" && rawMarks !== "") {
-        const num = Number(rawMarks);
-        if (!Number.isFinite(num) || num < 0 || num > parsedMax) {
-          setErrorMsg(
-            `Invalid marks for ${s.studentName} (${s.registerNumber}): must be between 0 and ${parsedMax}.`,
-          );
-          return;
-        }
-        entries.push({
-          studentProfileId: s.studentProfileId,
-          entryStatus: "PRESENT",
-          marksObtained: num,
-          remarks: row.remarks.trim() || null,
-        });
-      } else {
-        entries.push({
-          studentProfileId: s.studentProfileId,
-          entryStatus: rawMarks === "" && row.status === "PRESENT" ? "NOT_EVALUATED" : row.status,
-          marksObtained: null,
-          remarks: row.remarks.trim() || null,
-        });
-      }
-    }
-
-    startTransition(async () => {
-      const res = await createStandaloneMarksRegisterAction({
-        assignmentId: selectedScope.assignmentId,
-        title: effectiveTitle(),
-        assessmentType: category,
-        maximumMarks: parsedMax,
-        entries,
-      });
-      if (!res.ok) {
-        setErrorMsg(res.message);
-        return;
-      }
-      setStatusMsg("Marks draft saved. Opening marks workspace for Submit / Review…");
+      setStatusMsg(`Saved ${previewRows.length} imported marks row(s) as Draft.`);
       router.push(`/academics/faculty/marks/${res.assessmentId}`);
       router.refresh();
     });
@@ -386,63 +298,27 @@ export function MarksStandaloneRegisterPanel({
 
   return (
     <div
-      className="space-y-4 rounded-lg border border-[var(--issm-line)] bg-white p-4"
-      data-marks-standalone="true"
+      className="space-y-3 rounded-lg border border-[var(--issm-line)] bg-white p-4"
+      data-marks-standalone={mode}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--issm-line)] pb-3">
-        <div>
-          <h2 className="text-[15px] font-semibold text-[var(--issm-ink)]">
-            Independent Marks Register &amp; Excel Import
-          </h2>
-          <p className="text-[12px] text-[var(--issm-muted)]">
-            Select your authorized class, subject, and marks category to download the Excel
-            template, import marks, or enter marks directly — no Assessment setup required.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--issm-line)] pb-2.5">
+        <p className="m-0 text-[14px] font-semibold text-[var(--issm-ink)]">
+          {mode === "template" ? "Download Excel Template" : "Import Marks"}
+        </p>
         <Button type="button" size="compact" variant="outline" onClick={onClose}>
           Close
         </Button>
       </div>
 
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Marks workflow mode">
-        <Button
-          type="button"
-          size="compact"
-          variant={mode === "enter" ? "default" : "outline"}
-          onClick={() => setMode("enter")}
-        >
-          Enter Marks
-        </Button>
-        <Button
-          type="button"
-          size="compact"
-          variant={mode === "import" ? "default" : "outline"}
-          onClick={() => setMode("import")}
-        >
-          <Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-          Import Marks
-        </Button>
-        <Button
-          type="button"
-          size="compact"
-          variant={mode === "template" ? "default" : "outline"}
-          onClick={() => setMode("template")}
-        >
-          <FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-          Download Excel Template
-        </Button>
-      </div>
-
       {loadingScopes ? (
-        <IssmLoader variant="inline" label="Loading your assigned subjects…" />
+        <IssmLoader variant="inline" label="Loading your assigned classes…" />
       ) : scopeError ? (
         <p role="alert" className="text-[13px] text-destructive">
           {scopeError}
         </p>
       ) : scopes.length === 0 ? (
         <p className="text-[13px] text-[var(--issm-muted)]">
-          No active subject teaching assignments were found for your account. Contact Academics Admin
-          to assign your teaching sections and subjects.
+          No active subject teaching assignments were found for your account.
         </p>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -490,26 +366,10 @@ export function MarksStandaloneRegisterPanel({
               className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-2.5 text-[13px]"
             />
           </label>
-          <label className="block text-[12px] sm:col-span-2">
-            <span className="mb-1 block font-medium text-[var(--issm-muted)]">
-              Examination / Marks Register Title (optional — auto-filled if blank)
-            </span>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={
-                selectedScope
-                  ? `${selectedScope.subjectLabel} — ${ACADEMIC_ASSESSMENT_TYPE_LABELS[category]}`
-                  : "e.g. Internal Assessment 1"
-              }
-              className="h-9 w-full rounded-md border border-[var(--issm-line)] bg-white px-2.5 text-[13px]"
-            />
-          </label>
         </div>
       )}
 
-      {loadingRoster ? <IssmLoader variant="inline" label="Loading authorized student roster…" /> : null}
+      {loadingRoster ? <IssmLoader variant="inline" label="Loading authorized roster…" /> : null}
       {rosterError ? (
         <p role="alert" className="text-[13px] text-destructive">
           {rosterError}
@@ -518,39 +378,28 @@ export function MarksStandaloneRegisterPanel({
 
       {selectedScope && !loadingRoster && roster.length > 0 ? (
         <div className="space-y-3 border-t border-[var(--issm-line)] pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12px] text-[var(--issm-muted)]">
-              Authorized roster: <strong className="text-[var(--issm-ink)]">{roster.length}</strong>{" "}
-              active student{roster.length === 1 ? "" : "s"} in {selectedScope.programmeLabel} ·{" "}
-              {selectedScope.batchLabel} · {selectedScope.semesterLabel} · Section{" "}
-              {selectedScope.sectionLabel} ({selectedScope.subjectLabel})
-            </p>
-            <div className="flex flex-wrap gap-2">
+          <p className="m-0 text-[12px] text-[var(--issm-muted)]">
+            Roster: <strong className="text-[var(--issm-ink)]">{roster.length}</strong> active
+            student{roster.length === 1 ? "" : "s"} · {selectedScope.programmeLabel} · Section{" "}
+            {selectedScope.sectionLabel} · {selectedScope.subjectLabel}
+          </p>
+
+          {mode === "template" ? (
+            <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
                 size="compact"
-                variant="outline"
                 disabled={pending || !validMax}
                 onClick={handleDownloadExcel}
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                 Download Excel Template (.xlsx)
               </Button>
-              <Button
-                type="button"
-                size="compact"
-                variant="outline"
-                disabled={pending || !validMax}
-                onClick={handleDownloadCsv}
-              >
-                Download CSV Template
-              </Button>
             </div>
-          </div>
-
-          {mode === "import" ? (
+          ) : (
             <div className="space-y-3 rounded-md border border-dashed border-[var(--issm-line)] bg-[#f9fafc] p-3">
               <div className="flex flex-wrap items-center gap-2">
+                <Upload className="h-4 w-4 text-[var(--issm-muted)]" aria-hidden />
                 <input
                   ref={fileRef}
                   type="file"
@@ -559,7 +408,7 @@ export function MarksStandaloneRegisterPanel({
                   className="text-[13px]"
                 />
                 {fileName ? (
-                  <span className="text-[12px] text-[var(--issm-muted)]">Selected: {fileName}</span>
+                  <span className="text-[12px] text-[var(--issm-muted)]">{fileName}</span>
                 ) : null}
               </div>
 
@@ -567,7 +416,7 @@ export function MarksStandaloneRegisterPanel({
                 <div className="space-y-2 rounded-md border border-destructive/30 bg-white p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-[13px] font-semibold text-destructive">
-                      {issues.length} row-level validation error(s)
+                      {issues.length} validation error(s)
                     </p>
                     <Button
                       type="button"
@@ -594,10 +443,10 @@ export function MarksStandaloneRegisterPanel({
                     <table className="w-full text-left text-[12px]">
                       <thead className="bg-slate-50 text-[var(--issm-muted)]">
                         <tr>
-                          <th className="px-2.5 py-1.5">Reg No</th>
-                          <th className="px-2.5 py-1.5">Student</th>
-                          <th className="px-2.5 py-1.5">Status</th>
+                          <th className="px-2.5 py-1.5">Register Number</th>
+                          <th className="px-2.5 py-1.5">Student Name</th>
                           <th className="px-2.5 py-1.5">Marks / {parsedMax}</th>
+                          <th className="px-2.5 py-1.5">Status</th>
                           <th className="px-2.5 py-1.5">Remarks</th>
                         </tr>
                       </thead>
@@ -606,120 +455,22 @@ export function MarksStandaloneRegisterPanel({
                           <tr key={r.studentProfileId} className="border-t border-[var(--issm-line)]">
                             <td className="px-2.5 py-1.5">{r.registerNumber}</td>
                             <td className="px-2.5 py-1.5 font-medium">{r.studentName}</td>
-                            <td className="px-2.5 py-1.5">{r.entryStatus}</td>
                             <td className="px-2.5 py-1.5">
                               {r.marksObtained == null ? "—" : r.marksObtained}
                             </td>
+                            <td className="px-2.5 py-1.5">{r.entryStatus}</td>
                             <td className="px-2.5 py-1.5">{r.remarks || "—"}</td>
                           </tr>
                         ))}
                       </tbody>
                     </table>
                   </div>
-                  <Button
-                    type="button"
-                    size="compact"
-                    disabled={pending}
-                    onClick={handleConfirmImport}
-                  >
-                    {pending ? "Saving Draft…" : `Confirm & Save ${previewRows.length} Marks Rows`}
+                  <Button type="button" size="compact" disabled={pending} onClick={handleConfirmImport}>
+                    {pending ? "Saving Draft…" : `Confirm & Save ${previewRows.length} Row(s)`}
                   </Button>
                 </div>
               ) : null}
             </div>
-          ) : mode === "enter" ? (
-            <div className="space-y-3">
-              <div className="max-h-72 overflow-auto rounded-md border border-[var(--issm-line)]">
-                <table className="w-full text-left text-[13px]">
-                  <thead className="bg-slate-50 text-[12px] text-[var(--issm-muted)]">
-                    <tr>
-                      <th className="px-3 py-2">Register No</th>
-                      <th className="px-3 py-2">Student Name</th>
-                      <th className="px-3 py-2">Status</th>
-                      <th className="px-3 py-2">Marks (Max {validMax ? parsedMax : "—"})</th>
-                      <th className="px-3 py-2">Remarks</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {roster.map((student) => {
-                      const row = manualEntries[student.studentProfileId] ?? {
-                        status: "PRESENT" as AcademicMarkEntryStatus,
-                        marks: "",
-                        remarks: "",
-                      };
-                      return (
-                        <tr key={student.studentProfileId} className="border-t border-[var(--issm-line)]">
-                          <td className="px-3 py-1.5 whitespace-nowrap">{student.registerNumber}</td>
-                          <td className="px-3 py-1.5 font-medium">{student.studentName}</td>
-                          <td className="px-3 py-1.5">
-                            <select
-                              value={row.status}
-                              onChange={(e) =>
-                                setManualEntries((prev) => ({
-                                  ...prev,
-                                  [student.studentProfileId]: {
-                                    ...row,
-                                    status: e.target.value as AcademicMarkEntryStatus,
-                                  },
-                                }))
-                              }
-                              className="h-8 rounded border border-[var(--issm-line)] bg-white px-2 text-[12px]"
-                            >
-                              <option value="PRESENT">Present</option>
-                              <option value="ABSENT">Absent</option>
-                              <option value="WITHHELD">Withheld</option>
-                              <option value="NOT_EVALUATED">Not Evaluated</option>
-                            </select>
-                          </td>
-                          <td className="px-3 py-1.5">
-                            <input
-                              type="number"
-                              min={0}
-                              max={validMax ? parsedMax : 1000}
-                              step="0.5"
-                              disabled={row.status !== "PRESENT"}
-                              value={row.status === "PRESENT" ? row.marks : ""}
-                              onChange={(e) =>
-                                setManualEntries((prev) => ({
-                                  ...prev,
-                                  [student.studentProfileId]: { ...row, marks: e.target.value },
-                                }))
-                              }
-                              className="h-8 w-24 rounded border border-[var(--issm-line)] bg-white px-2 text-[13px] disabled:bg-slate-100"
-                            />
-                          </td>
-                          <td className="px-3 py-1.5">
-                            <input
-                              type="text"
-                              value={row.remarks}
-                              onChange={(e) =>
-                                setManualEntries((prev) => ({
-                                  ...prev,
-                                  [student.studentProfileId]: { ...row, remarks: e.target.value },
-                                }))
-                              }
-                              placeholder="Optional remarks"
-                              className="h-8 w-full min-w-[140px] rounded border border-[var(--issm-line)] bg-white px-2 text-[12px]"
-                            />
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div className="flex justify-end">
-                <Button type="button" size="compact" disabled={pending || !validMax} onClick={handleSaveManual}>
-                  {pending ? "Saving Draft…" : "Save Marks Draft & Open Workflow"}
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <p className="text-[13px] text-[var(--issm-muted)]">
-              Use the <strong>Download Excel Template (.xlsx)</strong> button above to generate a
-              pre-filled workbook for this roster, enter marks offline, then switch to{" "}
-              <strong>Import Marks</strong> to validate and upload.
-            </p>
           )}
         </div>
       ) : null}

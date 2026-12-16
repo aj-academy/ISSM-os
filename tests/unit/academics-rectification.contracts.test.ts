@@ -100,9 +100,13 @@ describe("Academics rectification contracts", () => {
     expect(facultyForm).toContain("Cancel");
 
     const marksHub = read("src/components/academic-marks/marks-hub-view.tsx");
-    expect(marksHub).toContain("Enter Marks");
     expect(marksHub).toContain("Import Marks");
     expect(marksHub).toContain("Download Excel Template");
+    expect(marksHub).not.toContain("Enter Marks");
+    expect(marksHub).not.toContain("Manage Saved Marks");
     expect(marksHub).toContain("MarksStandaloneRegisterPanel");
+
+    const standalone = read("src/components/academic-marks/marks-standalone-register-panel.tsx");
+    expect(standalone).toContain("hidden: true");
   });
 });
