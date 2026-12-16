@@ -962,11 +962,15 @@ export async function listAttendanceReportFilterOptions() {
   return { programmes: programmeOptions, batches: batchOptions, semesters: semesterOptions, sections: sectionOptions };
 }
 
-export async function getAttendanceOverviewMetrics(filter: AttendanceReportFilter) {
+export async function getAttendanceOverviewMetrics(
+  filter: AttendanceReportFilter,
+  options?: { includeShortage?: boolean },
+) {
   requireConfigured();
   const supabase = await createAuthenticatedServerClient();
   const actor = await requireReportViewer();
   const scopes = await scopeGuard(actor);
+  const includeShortage = options?.includeShortage !== false;
 
   let sessionsQuery = supabase
     .from("academic_attendance_sessions")
@@ -986,9 +990,18 @@ export async function getAttendanceOverviewMetrics(filter: AttendanceReportFilte
     }
   }
 
+  const sessionsPromise = sessionsQuery;
+  const shortagePromise = includeShortage
+    ? loadShortageOverviewCounts(filter)
+    : Promise.resolve({
+        studentsBelow75: 0,
+        noAttendanceData: 0,
+        incomplete: true as const,
+      });
+
   const [{ data: sessions, error }, shortage] = await Promise.all([
-    sessionsQuery,
-    loadShortageOverviewCounts(filter),
+    sessionsPromise,
+    shortagePromise,
   ]);
   if (error) throw new AppError("INTERNAL_ERROR");
 
@@ -1023,6 +1036,8 @@ export async function getAttendanceOverviewMetrics(filter: AttendanceReportFilte
     else if (row.status === "SUBMITTED" || row.status === "LOCKED") submitted += 1;
   }
 
+  const shortageIncomplete = "incomplete" in shortage && shortage.incomplete === true;
+
   return {
     conductedPeriods,
     submittedSessions: submitted,
@@ -1031,8 +1046,11 @@ export async function getAttendanceOverviewMetrics(filter: AttendanceReportFilte
     facultyLeave,
     collegeLeave,
     cancelled,
-    studentsBelow75: shortage.studentsBelow75,
-    noAttendanceData: shortage.noAttendanceData,
+    studentsBelow75: shortageIncomplete ? 0 : shortage.studentsBelow75,
+    noAttendanceData: shortageIncomplete ? 0 : shortage.noAttendanceData,
+    // Callers must not paint incomplete shortage totals as definitive zeros.
+    studentsBelow75Incomplete: shortageIncomplete,
+    noAttendanceDataIncomplete: shortageIncomplete,
   };
 }
 

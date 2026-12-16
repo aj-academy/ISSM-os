@@ -328,7 +328,7 @@ async function scheduleAssessmentInternal(input: { id: string }): Promise<Assess
   if (!row?.id) {
     return { ok: false, code: "VALIDATION_ERROR", message: "The assessment could not be scheduled." };
   }
-  void maybeNotifyAssessmentFromDetail(detail.assessment, "SCHEDULE");
+  await maybeNotifyAssessmentFromDetail(detail.assessment, "SCHEDULE");
   return { ok: true, id: row.id };
 }
 
@@ -367,7 +367,7 @@ async function rescheduleAssessmentInternal(
   if (!row?.id) {
     return { ok: false, code: "VALIDATION_ERROR", message: "The assessment could not be rescheduled." };
   }
-  void maybeNotifyAssessmentFromDetail(
+  await maybeNotifyAssessmentFromDetail(
     { ...detail.assessment, startsAt: instants.startsAt, endsAt: instants.endsAt },
     "RESCHEDULE",
   );
@@ -434,7 +434,7 @@ async function cancelAssessmentInternal(
   if (!row?.id) {
     return { ok: false, code: "VALIDATION_ERROR", message: "The assessment could not be cancelled." };
   }
-  void maybeNotifyAssessmentFromDetail(detail.assessment, "CANCEL");
+  await maybeNotifyAssessmentFromDetail(detail.assessment, "CANCEL");
   return { ok: true, id: row.id };
 }
 

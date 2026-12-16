@@ -16,7 +16,6 @@ import {
   AcademicsCommandKpi,
   AcademicsCommandKpiGrid,
 } from "@/components/dashboard/academics-command-kpi";
-import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
 import { TodaysClassesPanel } from "@/components/dashboard/todays-classes-panel";
 import { AdmissionsProgressLoader } from "@/components/admissions/ui";
@@ -27,7 +26,9 @@ type OverviewPayload = Pick<
   | "activeStudents"
   | "activeStudentsCountIncomplete"
   | "activeFaculty"
+  | "activeFacultyCountIncomplete"
   | "activeEnrolments"
+  | "activeEnrolmentsCountIncomplete"
   | "pendingImportMappings"
 > & { ok?: boolean; message?: string; timings?: Record<string, number> };
 
@@ -37,6 +38,7 @@ type WidgetsPayload = Pick<
   | "activeAssignments"
   | "studentsWithoutEnrolment"
   | "structure"
+  | "structureCountsIncomplete"
   | "recent"
   | "todaysClasses"
   | "academicOps"
@@ -150,15 +152,28 @@ export function AdminDashboardDesk({
 
     void (async () => {
       try {
-        const overviewRes = cachedOverview
-          ? { status: 200, json: cachedOverview }
-          : await fetch("/api/academics/admin/dashboard/overview", {
+        const body = JSON.stringify({ debugTiming: true, expectedCampusId });
+        const overviewPromise = cachedOverview
+          ? Promise.resolve({ status: 200, json: cachedOverview })
+          : fetch("/api/academics/admin/dashboard/overview", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ debugTiming: true, expectedCampusId }),
+              body,
               signal: abort.signal,
               cache: "no-store",
             }).then(async (r) => ({ status: r.status, json: (await r.json()) as OverviewPayload }));
+        // Fire widgets in parallel with overview on cold load (do not block KPIs on secondary panels).
+        const widgetsPromise = cachedWidgets
+          ? Promise.resolve({ status: 200, json: cachedWidgets })
+          : fetch("/api/academics/admin/dashboard/widgets", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body,
+              signal: abort.signal,
+              cache: "no-store",
+            }).then(async (r) => ({ status: r.status, json: (await r.json()) as WidgetsPayload }));
+
+        const overviewRes = await overviewPromise;
         if (cancelled || abort.signal.aborted || gen !== fetchGenRef.current) return;
         if (overviewRes.status === 403 || overviewRes.status === 401) {
           clearAllSoftDeskCaches();
@@ -174,20 +189,14 @@ export function AdminDashboardDesk({
           setPhase("error");
           return;
         }
-        ovCache.set(ovKey, { rows: [overviewRes.json], total: 1 });
+        if (!cachedOverview) {
+          ovCache.set(ovKey, { rows: [overviewRes.json], total: 1 });
+        }
         setOverview(overviewRes.json);
         setFirstUsableMs(Date.now() - startedAtRef.current);
         setPhase(cachedWidgets ? "ready" : "widgets");
 
-        const widgetsRes = cachedWidgets
-          ? { status: 200, json: cachedWidgets }
-          : await fetch("/api/academics/admin/dashboard/widgets", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ debugTiming: true, expectedCampusId }),
-              signal: abort.signal,
-              cache: "no-store",
-            }).then(async (r) => ({ status: r.status, json: (await r.json()) as WidgetsPayload }));
+        const widgetsRes = await widgetsPromise;
         if (cancelled || abort.signal.aborted || gen !== fetchGenRef.current) return;
         if (widgetsRes.status === 403 || widgetsRes.status === 401) {
           clearAllSoftDeskCaches();
@@ -204,7 +213,9 @@ export function AdminDashboardDesk({
           setFullyLoadedMs(Date.now() - startedAtRef.current);
           return;
         }
-        wgCache.set(wgKey, { rows: [widgetsRes.json], total: 1 });
+        if (!cachedWidgets) {
+          wgCache.set(wgKey, { rows: [widgetsRes.json], total: 1 });
+        }
         setWidgets(widgetsRes.json);
         setFullyLoadedMs(Date.now() - startedAtRef.current);
         setPhase("ready");
@@ -230,13 +241,24 @@ export function AdminDashboardDesk({
       : overview.activeStudentsCountIncomplete
         ? pendingValue
         : overview.activeStudents;
-  const facultyValue = overview == null ? pendingValue : overview.activeFaculty;
-  const enrolmentsValue = overview == null ? pendingValue : overview.activeEnrolments;
+  const facultyValue =
+    overview == null
+      ? pendingValue
+      : overview.activeFacultyCountIncomplete
+        ? pendingValue
+        : overview.activeFaculty;
+  const enrolmentsValue =
+    overview == null
+      ? pendingValue
+      : overview.activeEnrolmentsCountIncomplete
+        ? pendingValue
+        : overview.activeEnrolments;
   const pendingMappingsValue = overview == null ? pendingValue : overview.pendingImportMappings;
 
   const showEmpty =
     overview != null &&
     !overview.activeStudentsCountIncomplete &&
+    !overview.activeFacultyCountIncomplete &&
     overview.activeStudents === 0 &&
     overview.activeFaculty === 0;
 
@@ -321,36 +343,45 @@ export function AdminDashboardDesk({
       {widgets ? (
         <>
           <section className="grid gap-3 lg:grid-cols-2">
-            <DashboardMetricBars
-              title="Academic Structure"
-              items={[
-                {
-                  label: "Programmes",
-                  value: widgets.structure.programmes,
-                  href: "/academics/admin/academic?tab=programmes",
-                },
-                {
-                  label: "Batches",
-                  value: widgets.structure.batches,
-                  href: "/academics/admin/academic?tab=batches",
-                },
-                {
-                  label: "Semesters",
-                  value: widgets.structure.semesters,
-                  href: "/academics/admin/academic?tab=semesters",
-                },
-                {
-                  label: "Sections",
-                  value: widgets.structure.sections,
-                  href: "/academics/admin/academic?tab=sections",
-                },
-                {
-                  label: "Subjects",
-                  value: widgets.structure.subjects,
-                  href: "/academics/admin/academic?tab=subjects",
-                },
-              ]}
-            />
+            {widgets.structureCountsIncomplete ? (
+              <section className="rounded-md border border-[var(--issm-line)] bg-white p-3">
+                <h2 className="text-[14px] font-semibold text-[var(--issm-ink)]">Academic Structure</h2>
+                <p className="mt-2 text-[12px] text-[var(--issm-muted)]" role="status">
+                  Structure counts are temporarily unavailable. Totals are not shown as zero.
+                </p>
+              </section>
+            ) : (
+              <DashboardMetricBars
+                title="Academic Structure"
+                items={[
+                  {
+                    label: "Programmes",
+                    value: widgets.structure.programmes,
+                    href: "/academics/admin/academic?tab=programmes",
+                  },
+                  {
+                    label: "Batches",
+                    value: widgets.structure.batches,
+                    href: "/academics/admin/academic?tab=batches",
+                  },
+                  {
+                    label: "Semesters",
+                    value: widgets.structure.semesters,
+                    href: "/academics/admin/academic?tab=semesters",
+                  },
+                  {
+                    label: "Sections",
+                    value: widgets.structure.sections,
+                    href: "/academics/admin/academic?tab=sections",
+                  },
+                  {
+                    label: "Subjects",
+                    value: widgets.structure.subjects,
+                    href: "/academics/admin/academic?tab=subjects",
+                  },
+                ]}
+              />
+            )}
             <DashboardMetricBars
               title="Marks workflow"
               items={[
@@ -393,21 +424,6 @@ export function AdminDashboardDesk({
             documentsHref="/academics/admin/documents"
             showQuickActions={false}
           />
-
-          <section className="space-y-2.5">
-            <SectionHeader title="Priority actions" />
-            <div className="flex flex-wrap gap-2">
-              {overview && overview.pendingImportMappings > 0 ? (
-                <QuickAction
-                  href="/academics/admin/pending-mappings"
-                  label={`Pending mappings (${overview.pendingImportMappings})`}
-                />
-              ) : null}
-              <QuickAction href="/academics/admin/students" label="Add Student" />
-              <QuickAction href="/academics/admin/timetable" label="Timetable" variant="outline" />
-              <QuickAction href="/academics/admin/marks" label="Marks" variant="outline" />
-            </div>
-          </section>
 
           <TodaysClassesPanel metric={widgets.todaysClasses} />
         </>

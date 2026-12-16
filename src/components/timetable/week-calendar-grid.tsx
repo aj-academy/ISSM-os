@@ -218,6 +218,7 @@ export function WeekCalendarGrid({
                 const height = Math.max(28, ((end - start) / PERIOD_MINUTES) * PX_PER_PERIOD - 4);
                 const cancelled = row.status === "CANCELLED";
                 const pending = Boolean(row.pending);
+                const isDraft = !pending && row.publicationStatus === "DRAFT";
                 return (
                   <button
                     key={`${row.entryId}-${row.date}`}
@@ -225,10 +226,13 @@ export function WeekCalendarGrid({
                     data-timetable-class="true"
                     data-entry-id={row.entryId}
                     data-pending={pending ? "true" : undefined}
+                    data-publication-status={row.publicationStatus}
                     className={`absolute left-1 right-1 z-10 cursor-pointer overflow-hidden rounded-md border px-2 py-1 text-left text-[11px] shadow-sm ${
                       pending
                         ? "border-amber-400 bg-amber-50 text-amber-950"
-                        : blockColor(row.subjectName)
+                        : isDraft
+                          ? "border-[#c9b27a] bg-[#fff9eb] text-[#5c4a1f]"
+                          : blockColor(row.subjectName)
                     } ${cancelled ? "opacity-60 line-through" : ""}`}
                     style={{ top, height }}
                     onClick={(event) => {
@@ -240,13 +244,23 @@ export function WeekCalendarGrid({
                     <p className="leading-tight opacity-90">
                       {row.startTime.slice(0, 5)}–{row.endTime.slice(0, 5)}
                       <IssmPendingLabel pending={pending} label=" · Pending"></IssmPendingLabel>
+                      {isDraft ? <span className="font-semibold"> · Draft</span> : null}
                     </p>
                     {showFaculty ? (
                       <p className="leading-tight opacity-80">{row.facultyName}</p>
                     ) : (
-                      <p className="leading-tight opacity-80">{row.sectionName}</p>
+                      <>
+                        <p className="leading-tight opacity-80">
+                          {row.batchName} | {row.semesterName} | {row.sectionName}
+                        </p>
+                        {row.campusName ? (
+                          <p className="leading-tight opacity-70">{row.campusName}</p>
+                        ) : null}
+                      </>
                     )}
-                    {row.room ? <p className="leading-tight opacity-70">{row.room}</p> : null}
+                    {showFaculty && row.room ? (
+                      <p className="leading-tight opacity-70">{row.room}</p>
+                    ) : null}
                   </button>
                 );
               })}

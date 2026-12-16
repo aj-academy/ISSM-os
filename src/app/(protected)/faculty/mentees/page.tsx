@@ -37,6 +37,7 @@ export default async function FacultyMenteesPage() {
 
   return (
     <AcademicsDeskPageChrome
+      showBack={false}
       title="My Mentees"
       backFallbackHref={academicsPath("/academics/faculty")}
     >

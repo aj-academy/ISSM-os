@@ -25,6 +25,7 @@ export default async function FacultyOwnProfilePage() {
 
   return (
     <AcademicsDeskPageChrome
+      showBack={false}
       title="Profile"
       backFallbackHref={academicsPath("/academics/faculty")}
     >

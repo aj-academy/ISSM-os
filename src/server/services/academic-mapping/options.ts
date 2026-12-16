@@ -11,7 +11,12 @@ import { listFacultyMappingOptions } from "@/server/services/academic-mapping/fa
 import { resolveActorCampusId } from "@/server/services/campuses/access";
 import type { MasterOption } from "@/types/academic-masters";
 
-export async function listAcademicSelectOptions(campusIdOverride?: string | null) {
+type SelectOptionsMode = "full" | "reportFilters";
+
+async function loadAcademicSelectOptionsInternal(
+  campusIdOverride: string | null | undefined,
+  mode: SelectOptionsMode,
+) {
   if (!isPublicSupabaseConfigured()) {
     return emptyOptions();
   }
@@ -19,6 +24,7 @@ export async function listAcademicSelectOptions(campusIdOverride?: string | null
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
   const campusId = campusIdOverride?.trim() || (await resolveActorCampusId());
+  const needSubjects = mode === "full";
   const [programmes, years, batches, semesters, sections, subjects, specializations, faculty] =
     await Promise.all([
       supabase.from("programmes").select("id, name, code").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
@@ -26,9 +32,13 @@ export async function listAcademicSelectOptions(campusIdOverride?: string | null
       supabase.from("batches").select("id, name, programme_id, academic_year_id, campus_id").eq("institution_id", institutionId).eq("campus_id", campusId).eq("status", "ACTIVE").order("name").limit(200),
       supabase.from("semesters").select("id, name, programme_id, sequence_no").eq("institution_id", institutionId).eq("status", "ACTIVE").order("sequence_no").limit(200),
       supabase.from("sections").select("id, name, batch_id, semester_id, campus_id").eq("institution_id", institutionId).eq("campus_id", campusId).eq("status", "ACTIVE").order("name").limit(400),
-      supabase.from("subjects").select("id, name, code, programme_id, semester_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(400),
-      supabase.from("specializations").select("id, name, programme_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
-      listFacultyMappingOptions(campusId),
+      needSubjects
+        ? supabase.from("subjects").select("id, name, code, programme_id, semester_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(400)
+        : Promise.resolve({ data: [] as Array<{ id: string; name: string; code: string; programme_id: string; semester_id: string | null }>, error: null }),
+      needSubjects
+        ? supabase.from("specializations").select("id, name, programme_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200)
+        : Promise.resolve({ data: [] as Array<{ id: string; name: string; programme_id: string }>, error: null }),
+      needSubjects ? listFacultyMappingOptions(campusId) : Promise.resolve([]),
     ]);
 
   if (
@@ -115,6 +125,15 @@ export async function listAcademicSelectOptions(campusIdOverride?: string | null
       label: `${row.employeeId} — ${row.fullName}`,
     })) as MasterOption[],
   };
+}
+
+export async function listAcademicSelectOptions(campusIdOverride?: string | null) {
+  return loadAcademicSelectOptionsInternal(campusIdOverride, "full");
+}
+
+/** Reports hub export filters only — skips subjects, specializations, and faculty RPC. */
+export async function listAcademicReportFilterOptions(campusIdOverride?: string | null) {
+  return loadAcademicSelectOptionsInternal(campusIdOverride, "reportFilters");
 }
 
 const SUBJECT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

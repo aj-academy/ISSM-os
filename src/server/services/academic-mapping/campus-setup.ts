@@ -24,6 +24,7 @@ import { requireActiveUser, type SessionUser } from "@/server/authz/require-user
 import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-soft-desk-campus-scope";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { ensureVerifiedTestScopeMemberships } from "@/server/identity/ensure-test-scope-membership";
 import type { MasterOptionsPayload } from "@/server/services/academic-masters/list";
 
 type DbError = { code?: string; message?: string };
@@ -146,15 +147,41 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
   if (error.code === "23505") {
     throw new AppError("CONFLICT", "A record with this code or name already exists.");
   }
+  if (
+    message.includes("TEST actors cannot modify unclassified institutional records") ||
+    (error.code === "42501" && /unclassified/i.test(message))
+  ) {
+    throw new AppError(
+      "FORBIDDEN",
+      "An existing Class Teacher, Mentor, or related assignment is unclassified (missing scope). Your TEST workspace cannot close or replace it until that record receives a verified TEST scope correction. Historical assignment rows are preserved.",
+    );
+  }
+  if (message.includes("TEST actors cannot") || (error.code === "42501" && /TEST/i.test(message))) {
+    throw new AppError(
+      "FORBIDDEN",
+      "This change was blocked by TEST/REAL isolation. Confirm the target records belong to your authorized TEST workspace.",
+    );
+  }
   return false;
 }
 
 function throwDb(error: DbError, label: string): never {
   logger.error(label, { code: error.code });
-  if (!mapCampusSetupError(error)) {
-    throw new AppError("INTERNAL_ERROR", "Academic setup could not be saved.");
-  }
-  throw new AppError("INTERNAL_ERROR", "Academic setup could not be saved.");
+  // Known RPC/SQL markers throw a specific AppError inside mapCampusSetupError.
+  mapCampusSetupError(error);
+
+  const raw = String(error.message ?? "").trim();
+  const sanitized = raw
+    .replace(/password[^,\s]*/gi, "[redacted]")
+    .replace(/Bearer\s+\S+/gi, "[redacted]")
+    .slice(0, 240);
+  const code = error.code ? ` (${error.code})` : "";
+  throw new AppError(
+    "INTERNAL_ERROR",
+    sanitized
+      ? `Academic setup could not be saved${code}: ${sanitized}`
+      : `Academic setup could not be saved${code}. Check campus context, faculty eligibility, and TEST scope access.`,
+  );
 }
 
 /**
@@ -334,34 +361,37 @@ export async function listAcademicHouses(): Promise<AcademicHouseRecord[]> {
       logger.error("House student count failed", { code: students.error.code });
       throw new AppError("INTERNAL_ERROR", "Houses could not be loaded.");
     }
-    if (mentors.error) {
-      logger.error("House mentor list failed", { code: mentors.error.code });
-      throw new AppError("INTERNAL_ERROR", "Houses could not be loaded.");
-    }
     for (const row of students.data ?? []) {
       const houseId = row.house_id as string;
       studentCount.set(houseId, (studentCount.get(houseId) ?? 0) + 1);
     }
-    const facultyIds = [
-      ...new Set((mentors.data ?? []).map((row) => row.faculty_user_id as string)),
-    ];
-    const names = await loadUserNames(facultyIds);
-    for (const row of mentors.data ?? []) {
-      const houseId = row.house_id as string;
-      const list = mentorsByHouse.get(houseId) ?? [];
-      list.push(
-        asMentor(
-          {
-            id: row.id as string,
-            faculty_user_id: row.faculty_user_id as string,
-            effective_from: row.effective_from as string,
-            effective_to: (row.effective_to as string | null) ?? null,
-            status: row.status as string,
-          },
-          names,
-        ),
-      );
-      mentorsByHouse.set(houseId, list);
+    // Mentor enrichment is optional — a transient 25P02/57014 must not blank the houses desk.
+    if (mentors.error) {
+      logger.warn("House mentor list failed; continuing without mentor snapshots", {
+        code: mentors.error.code,
+      });
+    } else {
+      const facultyIds = [
+        ...new Set((mentors.data ?? []).map((row) => row.faculty_user_id as string)),
+      ];
+      const names = await loadUserNames(facultyIds);
+      for (const row of mentors.data ?? []) {
+        const houseId = row.house_id as string;
+        const list = mentorsByHouse.get(houseId) ?? [];
+        list.push(
+          asMentor(
+            {
+              id: row.id as string,
+              faculty_user_id: row.faculty_user_id as string,
+              effective_from: row.effective_from as string,
+              effective_to: (row.effective_to as string | null) ?? null,
+              status: row.status as string,
+            },
+            names,
+          ),
+        );
+        mentorsByHouse.set(houseId, list);
+      }
     }
   }
 
@@ -518,7 +548,16 @@ export async function assignAcademicHouseMentor(input: {
     p_reason: input.reason?.trim() || null,
   });
   if (error) throwDb(error, "assign_academic_house_mentor failed");
-  const assignmentId = String(data);
+  const assignmentId = data as string;
+  const { data: assigned } = await supabase
+    .from("academic_house_mentor_assignments")
+    .select("scope_id")
+    .eq("id", assignmentId)
+    .maybeSingle();
+  await ensureVerifiedTestScopeMemberships({
+    scopeIds: [assigned?.scope_id ?? (house as { scope_id?: string | null }).scope_id ?? null],
+    userIds: [input.facultyUserId],
+  });
   try {
     const { maybeNotifyAcademicUsers } = await import(
       "@/server/services/notifications/academics-notify"
@@ -666,7 +705,16 @@ export async function assignSectionClassTeacher(input: {
     p_reason: input.reason?.trim() || null,
   });
   if (error) throwDb(error, "assign_section_class_teacher failed");
-  const assignmentId = String(data);
+  const assignmentId = data as string;
+  const { data: assigned } = await supabase
+    .from("section_class_teacher_assignments")
+    .select("scope_id")
+    .eq("id", assignmentId)
+    .maybeSingle();
+  await ensureVerifiedTestScopeMemberships({
+    scopeIds: [assigned?.scope_id ?? null],
+    userIds: [input.facultyUserId],
+  });
   try {
     const { maybeNotifyAcademicUsers } = await import(
       "@/server/services/notifications/academics-notify"
@@ -710,7 +758,25 @@ export async function assignStudentAcademicHouse(input: {
     p_reason: input.reason?.trim() || null,
   });
   if (error) throwDb(error, "assign_student_academic_house failed");
-  return { id: data as string };
+  const assignmentId = data as string;
+  const [{ data: assigned }, { data: mentor }] = await Promise.all([
+    supabase
+      .from("student_house_assignments")
+      .select("scope_id")
+      .eq("id", assignmentId)
+      .maybeSingle(),
+    supabase
+      .from("academic_house_mentor_assignments")
+      .select("faculty_user_id, scope_id")
+      .eq("house_id", input.houseId)
+      .eq("status", "ACTIVE")
+      .maybeSingle(),
+  ]);
+  await ensureVerifiedTestScopeMemberships({
+    scopeIds: [assigned?.scope_id ?? mentor?.scope_id ?? null],
+    userIds: [mentor?.faculty_user_id ?? null],
+  });
+  return { id: assignmentId };
 }
 
 export async function listStudentsInAcademicHouse(
@@ -719,11 +785,10 @@ export async function listStudentsInAcademicHouse(
   const { session, campus } = await requireReader();
   await loadHouseRow(houseId, campus.id);
   const supabase = await createAuthenticatedServerClient();
+  // Flat house rows + separate profile resolve (avoid nested !inner 57014 under load).
   const { data, error } = await supabase
     .from("student_house_assignments")
-    .select(
-      "id, student_profile_id, effective_from, student_profiles!inner(id, register_number, full_name, status, official_email, current_campus_id)",
-    )
+    .select("id, student_profile_id, effective_from")
     .eq("house_id", houseId)
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
@@ -733,11 +798,28 @@ export async function listStudentsInAcademicHouse(
     logger.error("House student roster failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "House students could not be loaded.");
   }
-  return (data ?? [])
+  const assignRows = data ?? [];
+  if (assignRows.length === 0) return [];
+
+  const profileIds = [
+    ...new Set(assignRows.map((row) => String(row.student_profile_id)).filter(Boolean)),
+  ];
+  const { data: profiles, error: profileError } = await supabase
+    .from("student_profiles")
+    .select("id, register_number, full_name, status, official_email, current_campus_id")
+    .in("id", profileIds)
+    .limit(500);
+  if (profileError) {
+    logger.error("House student profile resolve failed", { code: profileError.code });
+    throw new AppError("INTERNAL_ERROR", "House students could not be loaded.");
+  }
+  const profileById = new Map(
+    (profiles ?? []).map((row) => [String(row.id), row] as const),
+  );
+
+  return assignRows
     .map((row) => {
-      const profile = Array.isArray(row.student_profiles)
-        ? row.student_profiles[0]
-        : row.student_profiles;
+      const profile = profileById.get(String(row.student_profile_id));
       if (!profile) return null;
       if (
         profile.current_campus_id &&
@@ -765,11 +847,11 @@ export async function listStudentsInSection(
   const { session, campus } = await requireReader();
   await loadSectionRow(sectionId, campus.id);
   const supabase = await createAuthenticatedServerClient();
+  // Flat enrolments first — nested profile embeds have timed out (57014) under
+  // concurrent Academics desk load; resolve profiles in a second bounded query.
   const { data, error } = await supabase
     .from("student_academic_enrolments")
-    .select(
-      "id, student_profile_id, created_at, student_profiles!inner(id, register_number, full_name, status, official_email, current_campus_id)",
-    )
+    .select("id, student_profile_id, created_at")
     .eq("section_id", sectionId)
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
@@ -779,11 +861,28 @@ export async function listStudentsInSection(
     logger.error("Section student roster failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Section students could not be loaded.");
   }
-  return (data ?? [])
+  const enrolRows = data ?? [];
+  if (enrolRows.length === 0) return [];
+
+  const profileIds = [
+    ...new Set(enrolRows.map((row) => String(row.student_profile_id)).filter(Boolean)),
+  ];
+  const { data: profiles, error: profileError } = await supabase
+    .from("student_profiles")
+    .select("id, register_number, full_name, status, official_email, current_campus_id")
+    .in("id", profileIds)
+    .limit(500);
+  if (profileError) {
+    logger.error("Section student profile resolve failed", { code: profileError.code });
+    throw new AppError("INTERNAL_ERROR", "Section students could not be loaded.");
+  }
+  const profileById = new Map(
+    (profiles ?? []).map((row) => [String(row.id), row] as const),
+  );
+
+  return enrolRows
     .map((row) => {
-      const profile = Array.isArray(row.student_profiles)
-        ? row.student_profiles[0]
-        : row.student_profiles;
+      const profile = profileById.get(String(row.student_profile_id));
       if (!profile) return null;
       if (
         profile.current_campus_id &&

@@ -12,6 +12,7 @@ export default async function FacultyAnnouncementsPage() {
 
   return (
     <AcademicsDeskPageChrome
+      showBack={false}
       title="Announcements"
       backFallbackHref={academicsPath("/academics/faculty")}
     >

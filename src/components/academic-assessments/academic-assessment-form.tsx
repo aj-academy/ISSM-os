@@ -63,7 +63,10 @@ import {
   validateCreateQuestionDraft,
   type CreateQuestionDraft,
 } from "@/lib/academic/assessment-question-import";
-import { scheduleAcademicAssessmentAction } from "@/server/actions/academic-assessments";
+import {
+  scheduleAcademicAssessmentAction,
+  scheduleFacultyAssessmentAction,
+} from "@/server/actions/academic-assessments";
 import {
   saveAcademicAssessmentDeliveryAction,
   saveAcademicAssessmentQuestionsAction,
@@ -248,7 +251,9 @@ export function AcademicAssessmentForm(props: AcademicAssessmentFormProps) {
           return;
         }
         if (intent === "schedule") {
-          const scheduled = await scheduleAcademicAssessmentAction({ id: assessmentId });
+          const scheduled = facultyAssignments
+            ? await scheduleFacultyAssessmentAction({ id: assessmentId })
+            : await scheduleAcademicAssessmentAction({ id: assessmentId });
           if (!scheduled.ok) {
             const message = `${scheduled.message} Questions stay on this form. The assessment was not scheduled.`;
             setErrors({

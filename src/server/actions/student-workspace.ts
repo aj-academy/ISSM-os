@@ -16,8 +16,14 @@ import {
   progressStudentEnrolment,
 } from "@/server/services/academic-mapping/enrolments";
 import {
+  assignAcademicHouseMentor,
+  assignSectionClassTeacher,
+} from "@/server/services/academic-mapping/campus-setup";
+import { assignStudentAcademicHouse } from "@/server/services/academic-mapping/house-and-class-rosters";
+import {
   loadStudentCompleteRecord,
   loadStudentEditContext,
+  loadStudentFacultyMentoringPreview,
   loadStudentProfileOverview,
   loadStudentProfileSection,
   replaceStudentAcademicDocument,
@@ -26,6 +32,7 @@ import type { AcademicDocumentUploadInput } from "@/types/academic-documents";
 import type {
   StudentCompleteRecord,
   StudentEditContext,
+  StudentFacultyMentoringPreview,
   StudentProfileLazySection,
 } from "@/types/student-workspace";
 
@@ -35,7 +42,12 @@ export type StudentActionLoadResult<T> =
 
 export type StudentMutationActionResult =
   | { ok: true; message: string; context?: StudentEditContext }
-  | { ok: false; message: string; fieldErrors?: Record<string, string> };
+  | {
+      ok: false;
+      message: string;
+      fieldErrors?: Record<string, string>;
+      context?: StudentEditContext;
+    };
 
 function revalidateStudentRoutes(studentId: string) {
   revalidatePath("/academics/admin/students");
@@ -91,6 +103,177 @@ export async function loadStudentEditContextAction(
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message || "Unable to load student editor." };
+  }
+}
+
+export async function loadStudentFacultyMentoringPreviewAction(input: {
+  studentProfileId: string;
+  programmeId: string;
+  batchId: string;
+  semesterId: string;
+  sectionId: string;
+}): Promise<StudentActionLoadResult<StudentFacultyMentoringPreview>> {
+  try {
+    const data = await loadStudentFacultyMentoringPreview(input);
+    return { ok: true, data };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return {
+      ok: false,
+      message: safe.message || "Unable to load faculty and mentoring information.",
+    };
+  }
+}
+
+export async function assignStudentHouseFromEditorAction(
+  formData: FormData,
+): Promise<StudentMutationActionResult> {
+  const studentProfileId = String(formData.get("studentProfileId") ?? "");
+  try {
+    await requireAcademicAdmin();
+    await assignStudentAcademicHouse({
+      studentProfileId,
+      houseId: String(formData.get("houseId") ?? ""),
+      reason: String(formData.get("reason") ?? "") || null,
+      clientCampusId: String(formData.get("campusId") ?? "") || null,
+    });
+    const context = await loadStudentEditContext(studentProfileId);
+    revalidateStudentRoutes(studentProfileId);
+    return { ok: true, message: "House allocation saved.", context };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Student house allocation from editor failed");
+    }
+    return {
+      ok: false,
+      message: safe.message || "Unable to save house allocation.",
+      fieldErrors: safe.fieldErrors,
+    };
+  }
+}
+
+/**
+ * Canonical Class Teacher (section), House (student), and Mentor (house) saves from
+ * the student academic editor. Reports partial success explicitly — never claims full
+ * success when only some operations completed.
+ */
+export async function saveStudentFacultyMentoringAction(
+  formData: FormData,
+): Promise<StudentMutationActionResult> {
+  const studentProfileId = String(formData.get("studentProfileId") ?? "");
+  const campusId = String(formData.get("campusId") ?? "") || null;
+  const reason = String(formData.get("reason") ?? "") || "Updated from student academic editor";
+  const sectionId = String(formData.get("sectionId") ?? "");
+  const classTeacherUserId = String(formData.get("classTeacherUserId") ?? "");
+  const houseId = String(formData.get("houseId") ?? "");
+  const mentorUserId = String(formData.get("mentorUserId") ?? "");
+  const saveClassTeacher = String(formData.get("saveClassTeacher") ?? "") === "1";
+  const saveHouse = String(formData.get("saveHouse") ?? "") === "1";
+  const saveMentor = String(formData.get("saveMentor") ?? "") === "1";
+
+  const succeeded: string[] = [];
+  const failed: string[] = [];
+
+  try {
+    await requireAcademicAdmin();
+
+    if (saveClassTeacher) {
+      if (!sectionId || !classTeacherUserId) {
+        failed.push("Class Teacher: section and faculty are required.");
+      } else {
+        try {
+          await assignSectionClassTeacher({
+            sectionId,
+            facultyUserId: classTeacherUserId,
+            reason,
+            clientCampusId: campusId,
+          });
+          succeeded.push("Class Teacher");
+        } catch (error) {
+          const safe = toSafeClientError(error);
+          failed.push(`Class Teacher: ${safe.message}`);
+        }
+      }
+    }
+
+    if (saveHouse) {
+      if (!houseId) {
+        failed.push("House: select an eligible house.");
+      } else {
+        try {
+          await assignStudentAcademicHouse({
+            studentProfileId,
+            houseId,
+            reason,
+            clientCampusId: campusId,
+          });
+          succeeded.push("House allocation");
+        } catch (error) {
+          const safe = toSafeClientError(error);
+          failed.push(`House: ${safe.message}`);
+        }
+      }
+    }
+
+    if (saveMentor) {
+      const mentorHouseId = houseId || String(formData.get("mentorHouseId") ?? "");
+      if (!mentorHouseId || !mentorUserId) {
+        failed.push("Mentor: house and faculty are required.");
+      } else {
+        try {
+          await assignAcademicHouseMentor({
+            houseId: mentorHouseId,
+            facultyUserId: mentorUserId,
+            reason,
+            clientCampusId: campusId,
+          });
+          succeeded.push("House Mentor");
+        } catch (error) {
+          const safe = toSafeClientError(error);
+          failed.push(`Mentor: ${safe.message}`);
+        }
+      }
+    }
+
+    if (!saveClassTeacher && !saveHouse && !saveMentor) {
+      return { ok: false, message: "No faculty or mentoring changes to save." };
+    }
+
+    const context = await loadStudentEditContext(studentProfileId);
+    revalidateStudentRoutes(studentProfileId);
+
+    if (failed.length === 0) {
+      return {
+        ok: true,
+        message: `Saved: ${succeeded.join(", ")}.`,
+        context,
+      };
+    }
+
+    if (succeeded.length === 0) {
+      return {
+        ok: false,
+        message: failed.join(" "),
+        context,
+      };
+    }
+
+    return {
+      ok: false,
+      message: `Partial save. Succeeded: ${succeeded.join(", ")}. Failed: ${failed.join(" ")}`,
+      context,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Student faculty mentoring save failed");
+    }
+    return {
+      ok: false,
+      message: safe.message || "Unable to save faculty and mentoring information.",
+      fieldErrors: safe.fieldErrors,
+    };
   }
 }
 

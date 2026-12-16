@@ -279,11 +279,25 @@ export function MyTimetableCalendar({
           }
         >
           <div className="grid gap-2 text-sm sm:grid-cols-2">
-            <p>
-              <span className="text-[var(--issm-muted)]">{showFaculty ? "Faculty" : "Section"}</span>
-              <br />
-              {showFaculty ? detail.facultyName : detail.sectionName}
-            </p>
+            {showFaculty ? (
+              <p>
+                <span className="text-[var(--issm-muted)]">Faculty</span>
+                <br />
+                {detail.facultyName}
+              </p>
+            ) : (
+              <p className="sm:col-span-2">
+                <span className="text-[var(--issm-muted)]">Class</span>
+                <br />
+                {detail.batchName} | {detail.semesterName} | {detail.sectionName}
+                {detail.campusName ? (
+                  <>
+                    <br />
+                    {detail.campusName}
+                  </>
+                ) : null}
+              </p>
+            )}
             <p>
               <span className="text-[var(--issm-muted)]">Date</span>
               <br />
@@ -295,10 +309,22 @@ export function MyTimetableCalendar({
               {detail.startTime.slice(0, 5)}–{detail.endTime.slice(0, 5)}
             </p>
             <p>
-              <span className="text-[var(--issm-muted)]">Status</span>
+              <span className="text-[var(--issm-muted)]">Publication</span>
+              <br />
+              {detail.publicationStatus === "DRAFT" ? "Draft (not visible to students)" : "Published"}
+            </p>
+            <p>
+              <span className="text-[var(--issm-muted)]">Occurrence</span>
               <br />
               {detail.status}
             </p>
+            {detail.room ? (
+              <p>
+                <span className="text-[var(--issm-muted)]">Room</span>
+                <br />
+                {detail.room}
+              </p>
+            ) : null}
           </div>
         </AcademicDialog>
       ) : null}

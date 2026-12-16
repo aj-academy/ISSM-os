@@ -10,7 +10,7 @@ import {
   listTransferTargetCampuses,
   sessionMayInitiateAcademicCampusTransfer,
 } from "@/server/services/campuses/transfer";
-import { loadStudentCompleteRecord } from "@/server/services/student-management/student-workspace";
+import { loadStudentProfileOverview } from "@/server/services/student-management/student-workspace";
 import type { TransferCampusTarget } from "@/components/academic/transfer-campus-modal";
 
 export const dynamic = "force-dynamic";
@@ -31,8 +31,9 @@ export default async function StudentProfilePage({
 
   if (configured) {
     try {
-      record = await loadStudentCompleteRecord(id);
-      // Completere record already resolves currentCampusLabel — skip a second campus round trip.
+      // Overview only — avoids the complete-record Promise.all stampede that hit 57014 on Prod.
+      // Heavy tabs (attendance/docs/placements) stay empty until opened via modal lazy load.
+      record = await loadStudentProfileOverview(id);
       currentCampusLabel = record.currentCampusLabel;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Student profile could not be loaded.";

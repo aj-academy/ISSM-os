@@ -79,6 +79,27 @@ export function batchesForSchedulingYear<T extends SchedulingCohort>(
   );
 }
 
+/**
+ * Academic Year UI resolves the internal programme cohort (batch_id).
+ * Exactly one linked batch is required — never silently pick among many.
+ */
+export function resolveUniqueBatchForAcademicYear<T extends SchedulingCohort>(
+  batches: T[],
+  programmeId: string,
+  academicYearId: string,
+):
+  | { ok: true; batchId: string; batch: T }
+  | { ok: false; reason: "missing" | "ambiguous"; count: number } {
+  const matches = batchesForSchedulingYear(batches, programmeId, academicYearId);
+  if (matches.length === 1) {
+    return { ok: true, batchId: matches[0]!.id, batch: matches[0]! };
+  }
+  if (matches.length === 0) {
+    return { ok: false, reason: "missing", count: 0 };
+  }
+  return { ok: false, reason: "ambiguous", count: matches.length };
+}
+
 export function schedulingHref(
   basePath: string,
   step: AcademicSchedulingStep,

@@ -17,6 +17,7 @@ export type MarksHubSheetRow = {
   studentName: string;
   registerNumber: string;
   programmeLabel: string;
+  programmeCode?: string;
   sectionLabel: string;
   subjectLabel: string;
   assessmentTitle: string;

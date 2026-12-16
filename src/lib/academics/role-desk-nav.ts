@@ -84,10 +84,16 @@ export function studentAssessmentsSubnav(): AcademicsDeskSubnavItem[] {
       label: "List Assessments",
       exact: true,
     },
+  ];
+}
+
+export function studentResultsSubnav(): AcademicsDeskSubnavItem[] {
+  return [
     {
       kind: "link",
       href: academicsPath("/academics/student/results"),
       label: "Results",
+      exact: true,
     },
   ];
 }

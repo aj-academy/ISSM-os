@@ -26,8 +26,10 @@ type SuperAdminCounts = {
   /** True when exact student KPI is not available yet (RPC pending / timed out). */
   activeStudentsCountIncomplete: boolean;
   activeFaculty: number;
+  activeFacultyCountIncomplete: boolean;
   activeProgrammes: number;
   activeEnrolments: number;
+  activeEnrolmentsCountIncomplete: boolean;
   activeAssignments: number;
   studentsWithoutEnrolment: number;
   pendingImportMappings: number;
@@ -36,6 +38,16 @@ type SuperAdminCounts = {
   sections: number;
   subjects: number;
 };
+
+function isTransientDashboardDbFailure(error: { code?: string | null; message?: string | null } | null | undefined) {
+  const code = String(error?.code ?? "");
+  const message = String(error?.message ?? "");
+  return (
+    code === "57014" ||
+    code === "25P02" ||
+    /timeout|canceling statement|aborted|57014|25P02/i.test(`${code} ${message}`)
+  );
+}
 
 async function resolveDashboardCampusId(
   session: Awaited<ReturnType<typeof requireAcademicAdmin>>,
@@ -79,53 +91,70 @@ async function countTableExact(
   return count ?? 0;
 }
 
-async function getCampusFacultyUserIds(
+/**
+ * Campus-scoped faculty user ids without loading the full faculty table.
+ * Starts from user_campus_access for the campus, then intersects ACTIVE faculty profiles.
+ */
+async function listCampusFacultyUserIds(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   institutionId: string,
   campusId: string,
 ): Promise<string[]> {
-  const { data: facultyRows, error: facultyError } = await supabase
-    .from("faculty_profiles")
-    .select("user_id")
+  const nowMs = Date.now();
+  const { data: accessRows, error: accessError } = await supabase
+    .from("user_campus_access")
+    .select("user_id, effective_from, effective_to")
     .eq("institution_id", institutionId)
-    .eq("status", "ACTIVE");
-  if (facultyError) {
-    logger.error("Dashboard faculty lookup failed", { code: facultyError.code });
+    .eq("campus_id", campusId)
+    .eq("status", "ACTIVE")
+    .limit(5000);
+  if (accessError) {
+    logger.error("Dashboard faculty campus access lookup failed", { code: accessError.code });
     throw new AppError("INTERNAL_ERROR", "Dashboard faculty count failed.");
   }
-  const facultyUserIds = [
-    ...new Set((facultyRows ?? []).map((row) => String(row.user_id ?? "")).filter(Boolean)),
+  const campusUserIds = [
+    ...new Set(
+      (accessRows ?? [])
+        .filter((row) =>
+          isCampusMembershipCurrentlyEffective(
+            row as { effective_from?: string | null; effective_to?: string | null },
+            nowMs,
+          ),
+        )
+        .map((row) => String(row.user_id ?? ""))
+        .filter(Boolean),
+    ),
   ];
-  if (facultyUserIds.length === 0) return [];
+  if (campusUserIds.length === 0) return [];
 
-  const nowMs = Date.now();
   const matched: string[] = [];
-  for (let i = 0; i < facultyUserIds.length; i += 500) {
-    const chunk = facultyUserIds.slice(i, i + 500);
-    const { data: accessRows, error: accessError } = await supabase
-      .from("user_campus_access")
-      .select("user_id, effective_from, effective_to")
+  for (let i = 0; i < campusUserIds.length; i += 500) {
+    const chunk = campusUserIds.slice(i, i + 500);
+    const { data: facultyRows, error: facultyError } = await supabase
+      .from("faculty_profiles")
+      .select("user_id")
       .eq("institution_id", institutionId)
-      .eq("campus_id", campusId)
       .eq("status", "ACTIVE")
-      .in("user_id", chunk);
-    if (accessError) {
-      logger.error("Dashboard faculty campus access lookup failed", { code: accessError.code });
+      .in("user_id", chunk)
+      .limit(chunk.length);
+    if (facultyError) {
+      logger.error("Dashboard faculty lookup failed", { code: facultyError.code });
       throw new AppError("INTERNAL_ERROR", "Dashboard faculty count failed.");
     }
-    for (const row of accessRows ?? []) {
-      if (
-        isCampusMembershipCurrentlyEffective(
-          row as { effective_from?: string | null; effective_to?: string | null },
-          nowMs,
-        )
-      ) {
-        const uid = String(row.user_id ?? "");
-        if (uid) matched.push(uid);
-      }
+    for (const row of facultyRows ?? []) {
+      const uid = String(row.user_id ?? "");
+      if (uid) matched.push(uid);
     }
   }
   return [...new Set(matched)];
+}
+
+async function countCampusFacultyExact(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  campusId: string,
+): Promise<number> {
+  return (await listCampusFacultyUserIds(supabase, institutionId, campusId)).length;
 }
 
 async function countSectionScopedExact(
@@ -155,35 +184,48 @@ async function loadStructureCounts(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   session: Awaited<ReturnType<typeof requireAcademicAdmin>>,
   campusId: string | null,
-): Promise<Pick<
-  SuperAdminCounts,
-  | "activeProgrammes"
-  | "activeAssignments"
-  | "studentsWithoutEnrolment"
-  | "batches"
-  | "semesters"
-  | "sections"
-  | "subjects"
->> {
+): Promise<
+  Pick<
+    SuperAdminCounts,
+    | "activeProgrammes"
+    | "activeAssignments"
+    | "studentsWithoutEnrolment"
+    | "batches"
+    | "semesters"
+    | "sections"
+    | "subjects"
+  > & { incomplete: boolean }
+> {
   const institutionId = session.user.institution_id;
-  const [activeProgrammes, batches, semesters, sections, subjects, activeAssignments] =
-    await Promise.all([
-      countTableExact(supabase, institutionId, "programmes", campusId),
-      countTableExact(supabase, institutionId, "batches", campusId, { campusColumn: "campus_id" }),
-      countTableExact(supabase, institutionId, "semesters", campusId),
-      countTableExact(supabase, institutionId, "sections", campusId, { campusColumn: "campus_id" }),
-      countTableExact(supabase, institutionId, "subjects", campusId),
-      countSectionScopedExact(supabase, institutionId, "faculty_assignments", campusId),
-    ]);
+  const settled = await Promise.allSettled([
+    countTableExact(supabase, institutionId, "programmes", campusId),
+    countTableExact(supabase, institutionId, "batches", campusId, { campusColumn: "campus_id" }),
+    countTableExact(supabase, institutionId, "semesters", campusId),
+    countTableExact(supabase, institutionId, "sections", campusId, { campusColumn: "campus_id" }),
+    countTableExact(supabase, institutionId, "subjects", campusId),
+    countSectionScopedExact(supabase, institutionId, "faculty_assignments", campusId),
+  ]);
+  const valueOrNull = (index: number) =>
+    settled[index]?.status === "fulfilled" ? (settled[index] as PromiseFulfilledResult<number>).value : null;
+  const incomplete = settled.some((row) => row.status === "rejected");
+  if (incomplete) {
+    logger.warn("Dashboard structure counts partially failed; withholding unverified zeros", {
+      failed: settled
+        .map((row, index) => (row.status === "rejected" ? index : -1))
+        .filter((index) => index >= 0),
+    });
+  }
 
   return {
-    activeProgrammes,
-    activeAssignments,
+    // Never paint failed exact counts as zero — callers must honour `incomplete`.
+    activeProgrammes: valueOrNull(0) ?? 0,
+    batches: valueOrNull(1) ?? 0,
+    semesters: valueOrNull(2) ?? 0,
+    sections: valueOrNull(3) ?? 0,
+    subjects: valueOrNull(4) ?? 0,
+    activeAssignments: valueOrNull(5) ?? 0,
     studentsWithoutEnrolment: 0,
-    batches,
-    semesters,
-    sections,
-    subjects,
+    incomplete,
   };
 }
 
@@ -192,7 +234,9 @@ export type SuperAdminDashboardOverview = Pick<
   | "activeStudents"
   | "activeStudentsCountIncomplete"
   | "activeFaculty"
+  | "activeFacultyCountIncomplete"
   | "activeEnrolments"
+  | "activeEnrolmentsCountIncomplete"
   | "pendingImportMappings"
 > & { campusId?: string | null };
 
@@ -202,6 +246,7 @@ export type SuperAdminDashboardWidgets = Pick<
   | "activeAssignments"
   | "studentsWithoutEnrolment"
   | "structure"
+  | "structureCountsIncomplete"
   | "recent"
   | "todaysClasses"
   | "academicOps"
@@ -228,7 +273,9 @@ export async function getSuperAdminDashboardOverview(
       activeStudents: empty.activeStudents,
       activeStudentsCountIncomplete: empty.activeStudentsCountIncomplete,
       activeFaculty: empty.activeFaculty,
+      activeFacultyCountIncomplete: empty.activeFacultyCountIncomplete,
       activeEnrolments: empty.activeEnrolments,
+      activeEnrolmentsCountIncomplete: empty.activeEnrolmentsCountIncomplete,
       pendingImportMappings: empty.pendingImportMappings,
       campusId: null,
     };
@@ -236,13 +283,21 @@ export async function getSuperAdminDashboardOverview(
   const tAuth = Date.now();
   const session = await requireAcademicAdmin();
   const authMs = Date.now() - tAuth;
-  if (options?.expectedCampusId !== undefined && options?.expectedCampusId !== null) {
+  const expectedCampus =
+    typeof options?.expectedCampusId === "string" &&
+    /^[0-9a-f-]{36}$/i.test(options.expectedCampusId)
+      ? options.expectedCampusId
+      : null;
+  if (expectedCampus) {
+    await assertExpectedSoftDeskCampusScope(session, expectedCampus);
+  } else if (options?.expectedCampusId !== undefined && options?.expectedCampusId !== null) {
     await assertExpectedSoftDeskCampusScope(session, options.expectedCampusId);
   }
   resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
   const supabase = await createAuthenticatedServerClient();
   const tCampus = Date.now();
-  const campusId = await resolveDashboardCampusId(session);
+  // SoftDesk already stamped campus on the shell — reuse after scope assert (no second resolve).
+  const campusId = expectedCampus ?? (await resolveDashboardCampusId(session));
   const campusMs = Date.now() - tCampus;
 
   if (!campusId && !isGlobalSuperAdminRole(session.roles)) {
@@ -250,7 +305,9 @@ export async function getSuperAdminDashboardOverview(
       activeStudents: 0,
       activeStudentsCountIncomplete: false,
       activeFaculty: 0,
+      activeFacultyCountIncomplete: false,
       activeEnrolments: 0,
+      activeEnrolmentsCountIncomplete: false,
       pendingImportMappings: 0,
       campusId: null,
       ...(options?.debugTiming
@@ -296,7 +353,9 @@ export async function getSuperAdminDashboardOverview(
             activeStudents: students,
             activeStudentsCountIncomplete: false,
             activeFaculty: faculty,
+            activeFacultyCountIncomplete: false,
             activeEnrolments: enrolments,
+            activeEnrolmentsCountIncomplete: false,
             pendingImportMappings: 0,
             campusId,
             ...(options?.debugTiming
@@ -316,13 +375,62 @@ export async function getSuperAdminDashboardOverview(
           };
         }
       }
+
+      // Transient RPC failure: do NOT amplify pool pressure with parallel exact-count fallbacks.
+      if (isTransientDashboardDbFailure(rpcError)) {
+        logger.warn("Dashboard overview RPC timed out; withholding KPI totals (no fallback stampede)", {
+          code: rpcError?.code ?? "57014",
+        });
+        const countsMs = Date.now() - tCounts;
+        return {
+          activeStudents: 0,
+          activeStudentsCountIncomplete: true,
+          activeFaculty: 0,
+          activeFacultyCountIncomplete: true,
+          activeEnrolments: 0,
+          activeEnrolmentsCountIncomplete: true,
+          pendingImportMappings: 0,
+          campusId,
+          ...(options?.debugTiming
+            ? {
+                timings: {
+                  authMs,
+                  campusMs,
+                  countsMs,
+                  overviewRpcMs: countsMs,
+                  studentsMs: 0,
+                  facultyMs: 0,
+                  enrolmentsMs: 0,
+                  totalMs: Date.now() - wall0,
+                  fallbackSkipped: 1,
+                },
+              }
+            : {}),
+        };
+      }
+
       logger.warn("Dashboard overview RPC unavailable; falling back to direct queries", {
         code: rpcError?.code ?? "INVALID_PAYLOAD",
       });
-    } catch {
-      logger.warn("Dashboard overview RPC unavailable; falling back to direct queries", {
-        code: "RPC_THROW",
-      });
+    } catch (error: unknown) {
+      const code =
+        error && typeof error === "object" && "code" in error
+          ? String((error as { code?: unknown }).code ?? "RPC_THROW")
+          : "RPC_THROW";
+      if (isTransientDashboardDbFailure({ code, message: error instanceof Error ? error.message : String(error) })) {
+        logger.warn("Dashboard overview RPC threw transiently; withholding KPI totals", { code });
+        return {
+          activeStudents: 0,
+          activeStudentsCountIncomplete: true,
+          activeFaculty: 0,
+          activeFacultyCountIncomplete: true,
+          activeEnrolments: 0,
+          activeEnrolmentsCountIncomplete: true,
+          pendingImportMappings: 0,
+          campusId,
+        };
+      }
+      logger.warn("Dashboard overview RPC unavailable; falling back to direct queries", { code });
     }
   }
 
@@ -337,7 +445,11 @@ export async function getSuperAdminDashboardOverview(
     }
     const { count, error } = await request;
     if (error) {
+      // Under concurrency, exact counts may 57014/25P02 — withhold rather than 500 the desk.
       logger.error("Dashboard overview count failed", { table, code: error.code });
+      if (isTransientDashboardDbFailure(error)) {
+        return null;
+      }
       throw new AppError("INTERNAL_ERROR", `Dashboard ${table} count failed.`);
     }
     return count ?? 0;
@@ -358,54 +470,62 @@ export async function getSuperAdminDashboardOverview(
           }).then(
             async (value) => {
               if (value.complete) return { ok: true as const, value };
-              const total = await countTable("student_profiles", "current_campus_id");
-              return {
-                ok: true as const,
-                value: { total, complete: true as const, source: "eq_head" as const },
-              };
+              // Incomplete cache must not invent zeros — surface incomplete to the desk.
+              return { ok: true as const, value };
             },
-            async () => {
-              try {
-                const total = await countTable("student_profiles", "current_campus_id");
-                return {
-                  ok: true as const,
-                  value: { total, complete: true as const, source: "eq_head" as const },
-                };
-              } catch (fallbackError) {
-                return { ok: false as const, error: fallbackError };
-              }
-            },
+            async () => ({ ok: false as const, error: new Error("student_count_failed") }),
           )
         : countTable("student_profiles").then(
-            (value) => ({
-              ok: true as const,
-              value: { total: value, complete: true as const, source: "eq_head" as const },
-            }),
+            (value) =>
+              value == null
+                ? {
+                    ok: true as const,
+                    value: { total: 0, complete: false as const, source: "eq_head" as const },
+                  }
+                : {
+                    ok: true as const,
+                    value: { total: value, complete: true as const, source: "eq_head" as const },
+                  },
             (error: unknown) => ({ ok: false as const, error }),
           ));
     } finally {
       studentsMs = Date.now() - t0;
     }
   };
-  const timedFaculty = async () => {
+  const timedFaculty = async (): Promise<{ ok: true; value: number } | { ok: false }> => {
     const t0 = Date.now();
     try {
-      return await (campusId
-        ? getCampusFacultyUserIds(supabase, institutionId, campusId).then((ids) => ids.length)
-        : countTable("faculty_profiles"));
+      if (campusId) {
+        return { ok: true, value: await countCampusFacultyExact(supabase, institutionId, campusId) };
+      }
+      const value = await countTable("faculty_profiles");
+      if (value == null) return { ok: false };
+      return { ok: true, value };
+    } catch {
+      return { ok: false };
     } finally {
       facultyMs = Date.now() - t0;
     }
   };
-  const timedEnrolments = async () => {
+  const timedEnrolments = async (): Promise<{ ok: true; value: number } | { ok: false }> => {
     const t0 = Date.now();
     try {
-      return await countSectionScopedExact(supabase, institutionId, "student_academic_enrolments", campusId);
+      return {
+        ok: true,
+        value: await countSectionScopedExact(
+          supabase,
+          institutionId,
+          "student_academic_enrolments",
+          campusId,
+        ),
+      };
+    } catch {
+      return { ok: false };
     } finally {
       enrolmentsMs = Date.now() - t0;
     }
   };
-  const [studentsSettled, activeFaculty, activeEnrolments] = await Promise.all([
+  const [studentsSettled, facultySettled, enrolmentsSettled] = await Promise.all([
     timedStudents(),
     timedFaculty(),
     timedEnrolments(),
@@ -422,11 +542,18 @@ export async function getSuperAdminDashboardOverview(
     activeStudents = studentsSettled.value.total;
   }
 
+  const activeFacultyCountIncomplete = !facultySettled.ok;
+  const activeFaculty = facultySettled.ok ? facultySettled.value : 0;
+  const activeEnrolmentsCountIncomplete = !enrolmentsSettled.ok;
+  const activeEnrolments = enrolmentsSettled.ok ? enrolmentsSettled.value : 0;
+
   return {
     activeStudents,
     activeStudentsCountIncomplete,
     activeFaculty,
+    activeFacultyCountIncomplete,
     activeEnrolments,
+    activeEnrolmentsCountIncomplete,
     pendingImportMappings: 0,
     campusId,
     ...(options?.debugTiming
@@ -458,6 +585,7 @@ export async function getSuperAdminDashboardWidgets(
       activeAssignments: empty.activeAssignments,
       studentsWithoutEnrolment: empty.studentsWithoutEnrolment,
       structure: empty.structure,
+      structureCountsIncomplete: empty.structureCountsIncomplete,
       recent: empty.recent,
       todaysClasses: empty.todaysClasses,
       academicOps: empty.academicOps,
@@ -465,12 +593,19 @@ export async function getSuperAdminDashboardWidgets(
     };
   }
   const session = await requireAcademicAdmin();
-  if (options?.expectedCampusId !== undefined && options?.expectedCampusId !== null) {
+  const expectedCampus =
+    typeof options?.expectedCampusId === "string" &&
+    /^[0-9a-f-]{36}$/i.test(options.expectedCampusId)
+      ? options.expectedCampusId
+      : null;
+  if (expectedCampus) {
+    await assertExpectedSoftDeskCampusScope(session, expectedCampus);
+  } else if (options?.expectedCampusId !== undefined && options?.expectedCampusId !== null) {
     await assertExpectedSoftDeskCampusScope(session, options.expectedCampusId);
   }
   resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
   const supabase = await createAuthenticatedServerClient();
-  const campusId = await resolveDashboardCampusId(session);
+  const campusId = expectedCampus ?? (await resolveDashboardCampusId(session));
 
   if (!campusId && !isGlobalSuperAdminRole(session.roles)) {
     const empty = emptySuperAdminDashboard();
@@ -479,6 +614,7 @@ export async function getSuperAdminDashboardWidgets(
       activeAssignments: 0,
       studentsWithoutEnrolment: 0,
       structure: empty.structure,
+      structureCountsIncomplete: false,
       recent: [],
       todaysClasses: empty.todaysClasses,
       academicOps: empty.academicOps,
@@ -527,19 +663,23 @@ export async function getSuperAdminDashboardWidgets(
           subjects: 0,
           activeAssignments: 0,
           studentsWithoutEnrolment: 0,
+          incomplete: true,
         };
+  const structureCountsIncomplete =
+    structureSettled.status === "rejected" || Boolean(counts.incomplete);
 
   return {
-    activeProgrammes: Number(counts.activeProgrammes ?? 0),
-    activeAssignments: Number(counts.activeAssignments ?? 0),
+    activeProgrammes: structureCountsIncomplete ? 0 : Number(counts.activeProgrammes ?? 0),
+    activeAssignments: structureCountsIncomplete ? 0 : Number(counts.activeAssignments ?? 0),
     studentsWithoutEnrolment: Number(counts.studentsWithoutEnrolment ?? 0),
     structure: {
-      programmes: Number(counts.activeProgrammes ?? 0),
-      batches: Number(counts.batches ?? 0),
-      semesters: Number(counts.semesters ?? 0),
-      sections: Number(counts.sections ?? 0),
-      subjects: Number(counts.subjects ?? 0),
+      programmes: structureCountsIncomplete ? 0 : Number(counts.activeProgrammes ?? 0),
+      batches: structureCountsIncomplete ? 0 : Number(counts.batches ?? 0),
+      semesters: structureCountsIncomplete ? 0 : Number(counts.semesters ?? 0),
+      sections: structureCountsIncomplete ? 0 : Number(counts.sections ?? 0),
+      subjects: structureCountsIncomplete ? 0 : Number(counts.subjects ?? 0),
     },
+    structureCountsIncomplete,
     recent: recentSettled.status === "fulfilled" ? recentSettled.value : [],
     todaysClasses:
       todaysSettled.status === "fulfilled" ? todaysSettled.value : emptyTodaysClasses(),
@@ -573,6 +713,7 @@ export async function getSuperAdminDashboard(requestedInstitutionId?: string): P
     activeAssignments: widgets.activeAssignments,
     studentsWithoutEnrolment: widgets.studentsWithoutEnrolment,
     structure: widgets.structure,
+    structureCountsIncomplete: widgets.structureCountsIncomplete,
     recent: widgets.recent,
     todaysClasses: widgets.todaysClasses,
     academicOps: widgets.academicOps,
@@ -585,7 +726,7 @@ async function loadRecentActivity(
   campusId: string | null,
 ): Promise<RecentActivityDto[]> {
   const facultyUserIds = campusId
-    ? await getCampusFacultyUserIds(supabase, institutionId, campusId).catch(() => [])
+    ? await listCampusFacultyUserIds(supabase, institutionId, campusId).catch(() => [])
     : null;
 
   let studentReq = supabase
@@ -678,12 +819,15 @@ export function emptySuperAdminDashboard(): SuperAdminDashboardDto {
     activeStudents: 0,
     activeStudentsCountIncomplete: false,
     activeFaculty: 0,
+    activeFacultyCountIncomplete: false,
     activeProgrammes: 0,
     activeEnrolments: 0,
+    activeEnrolmentsCountIncomplete: false,
     activeAssignments: 0,
     studentsWithoutEnrolment: 0,
     pendingImportMappings: 0,
     structure: { programmes: 0, batches: 0, semesters: 0, sections: 0, subjects: 0 },
+    structureCountsIncomplete: false,
     recent: [],
     todaysClasses: emptyTodaysClasses(),
     academicOps: emptyAcademicOpsSnapshot(),

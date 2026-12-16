@@ -1,6 +1,5 @@
 "use client";
 
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { AcademicIconLink } from "@/components/academic/academic-icon-action";
 import {
   academicFeedbackMessage,
@@ -269,8 +268,6 @@ export function ImportWorkspace({
 
   return (
     <div className="space-y-6">
-      <AcademicBackLink href={base} />
-
       {!configured ? (
         <Card>
           <CardHeader>

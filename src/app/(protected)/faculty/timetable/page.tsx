@@ -45,6 +45,7 @@ export default async function FacultyTimetablePage({
 
   return (
     <AcademicsDeskPageChrome
+      showBack={false}
       title="Timetable"
       backFallbackHref={academicsPath("/academics/faculty")}
     >
@@ -57,7 +58,7 @@ export default async function FacultyTimetablePage({
               week={week}
               weekStart={weekStart}
               selectedDate={selectedDate}
-              basePath="/faculty/timetable"
+              basePath={academicsPath("/academics/faculty/timetable")}
               showFaculty={false}
               allowAttendance
             />

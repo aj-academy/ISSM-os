@@ -27,21 +27,29 @@ import {
   specializationHelperText,
 } from "@/lib/academic/specialization-policy";
 import {
+  batchesForSchedulingYear,
+  resolveUniqueBatchForAcademicYear,
+} from "@/lib/academic-scheduling";
+import {
   fileKindLabel,
   formatByteSize,
   formatStudentDate,
 } from "@/lib/academic/student-record-helpers";
 import { cn } from "@/lib/utils";
 import { updateStudentAction, type PeopleActionResult } from "@/server/actions/students";
+import { SectionFacultyAllocationFields } from "@/components/academic/section-faculty-allocation-fields";
 import {
   archiveStudentDocumentInEditorAction,
   getStudentComplianceSubmissionSignedUrlAction,
   getStudentDocumentSignedUrlAction,
   loadStudentEditContextAction,
+  loadStudentFacultyMentoringPreviewAction,
   replaceStudentDocumentInEditorAction,
   saveStudentAcademicPlacementAction,
+  saveStudentFacultyMentoringAction,
   uploadStudentDocumentInEditorAction,
 } from "@/server/actions/student-workspace";
+import type { StudentFacultyMentoringPreview } from "@/types/student-workspace";
 import {
   ACADEMIC_DOCUMENT_CATEGORY_LABELS,
   ACADEMIC_DOCUMENT_STATUS_LABELS,
@@ -497,7 +505,7 @@ function AcademicInformationTab({
   const today = new Date().toISOString().slice(0, 10);
 
   const [programmeId, setProgrammeId] = useState(currentEnrolment?.programmeId ?? "");
-  const [batchId, setBatchId] = useState(currentEnrolment?.batchId ?? "");
+  const [academicYearId, setAcademicYearId] = useState(currentEnrolment?.academicYearId ?? "");
   const [semesterId, setSemesterId] = useState(currentEnrolment?.semesterId ?? "");
   const [sectionId, setSectionId] = useState(currentEnrolment?.sectionId ?? "");
   const [specializationId, setSpecializationId] = useState(
@@ -512,13 +520,42 @@ function AcademicInformationTab({
   } | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const batches = useMemo(
-    () =>
-      (academicOptions?.batches ?? []).filter(
-        (row) => !programmeId || row.programmeId === programmeId,
-      ),
-    [academicOptions, programmeId],
-  );
+  const academicYears = useMemo(() => {
+    const allYears = academicOptions?.academicYears ?? [];
+    const batches = academicOptions?.batches ?? [];
+    if (!programmeId) return allYears;
+    const yearIds = new Set(
+      batches
+        .filter((row) => row.programmeId === programmeId && row.academicYearId)
+        .map((row) => row.academicYearId as string),
+    );
+    const linked = allYears.filter((year) => yearIds.has(year.id));
+    return linked.length > 0 ? linked : allYears;
+  }, [academicOptions, programmeId]);
+
+  const batchResolution = useMemo(() => {
+    if (!programmeId || !academicYearId || !academicOptions) {
+      return null;
+    }
+    return resolveUniqueBatchForAcademicYear(
+      academicOptions.batches,
+      programmeId,
+      academicYearId,
+    );
+  }, [academicOptions, programmeId, academicYearId]);
+
+  const batchId =
+    (batchResolution?.ok ? batchResolution.batchId : "") ||
+    (currentEnrolment &&
+    programmeId === currentEnrolment.programmeId &&
+    (!academicYearId || academicYearId === (currentEnrolment.academicYearId ?? ""))
+      ? currentEnrolment.batchId
+      : "");
+  const cohortMatches =
+    programmeId && academicYearId && academicOptions
+      ? batchesForSchedulingYear(academicOptions.batches, programmeId, academicYearId)
+      : [];
+
   const semesters = useMemo(
     () =>
       (academicOptions?.semesters ?? []).filter(
@@ -531,9 +568,12 @@ function AcademicInformationTab({
       (academicOptions?.sections ?? []).filter((row) => {
         if (batchId && row.batchId !== batchId) return false;
         if (semesterId && row.semesterId !== semesterId) return false;
+        if (academicYearId && row.academicYearId && row.academicYearId !== academicYearId) {
+          return false;
+        }
         return true;
       }),
-    [academicOptions, batchId, semesterId],
+    [academicOptions, batchId, semesterId, academicYearId],
   );
   const specializations = useMemo(
     () =>
@@ -543,7 +583,6 @@ function AcademicInformationTab({
     [academicOptions, programmeId],
   );
 
-  const selectedBatch = batches.find((row) => row.id === batchId);
   const selectedSemester = semesters.find((row) => row.id === semesterId);
   const specializationApplies = specializationAppliesForSemesterSequence(
     selectedSemester?.sequenceNo,
@@ -552,21 +591,29 @@ function AcademicInformationTab({
   const placementChanged = currentEnrolment
     ? programmeId !== currentEnrolment.programmeId ||
       batchId !== currentEnrolment.batchId ||
+      (academicYearId || "") !== (currentEnrolment.academicYearId ?? "") ||
       semesterId !== currentEnrolment.semesterId ||
       sectionId !== currentEnrolment.sectionId ||
       (specializationApplies ? specializationId : "") !==
         (currentEnrolment.specializationId ?? "")
-    : Boolean(programmeId || batchId || semesterId || sectionId);
+    : Boolean(programmeId || academicYearId || semesterId || sectionId);
 
   useEffect(() => {
     onDirtyChange(placementChanged);
   }, [placementChanged, onDirtyChange]);
 
   const studentIsActive = student.status === "ACTIVE";
+  const mappingError =
+    programmeId && academicYearId && batchResolution && !batchResolution.ok
+      ? batchResolution.reason === "missing"
+        ? "No programme cohort is linked to this Academic Year on the active campus. Use Academic Setup → Academic Years → Link programme for this year and programme."
+        : `Multiple cohorts (${batchResolution.count}) are linked to this Academic Year. Resolve the duplicate programme–year mapping in Academic Setup before assigning placement.`
+      : null;
   const canSubmit =
     studentIsActive &&
     Boolean(academicOptions) &&
-    Boolean(programmeId && batchId && semesterId && sectionId) &&
+    Boolean(programmeId && academicYearId && batchId && semesterId && sectionId) &&
+    !mappingError &&
     (!specializationApplies || Boolean(specializationId)) &&
     placementChanged &&
     !pending;
@@ -631,13 +678,6 @@ function AcademicInformationTab({
               </span>
             </p>
             <p>
-              <span className="text-[var(--issm-muted)]">Batch</span>
-              <br />
-              <span className="font-medium text-[var(--issm-ink)]">
-                {currentEnrolment.batchName}
-              </span>
-            </p>
-            <p>
               <span className="text-[var(--issm-muted)]">Semester / Section</span>
               <br />
               <span className="font-medium text-[var(--issm-ink)]">
@@ -663,8 +703,8 @@ function AcademicInformationTab({
           </div>
         ) : (
           <p className="mt-1 text-[12px] text-[var(--issm-muted)]">
-            No active enrolment exists yet. Select Programme, Batch, Semester, and Section below to
-            assign this student.
+            No active enrolment exists yet. Select Programme, Academic Year, Semester, and Section
+            below to assign this student.
           </p>
         )}
       </div>
@@ -695,8 +735,10 @@ function AcademicInformationTab({
         </div>
       ) : null}
 
+      <div className="space-y-4 pb-10">
       {academicOptions ? (
         <form data-issm-confirm="save" action={handleSave} className="space-y-4">
+          <p className="text-[14px] font-bold text-[var(--issm-navy)]">Academic Information</p>
           <input type="hidden" name="studentProfileId" value={student.id} />
           <input type="hidden" name="mode" value={currentEnrolment ? "progress" : "assign"} />
 
@@ -715,7 +757,7 @@ function AcademicInformationTab({
                 onChange={(event) => {
                   const next = event.target.value;
                   setProgrammeId(next);
-                  setBatchId("");
+                  setAcademicYearId("");
                   setSemesterId("");
                   setSectionId("");
                   setSpecializationId("");
@@ -732,32 +774,56 @@ function AcademicInformationTab({
             </Field>
 
             <Field
-              name="batchId"
-              label="Academic batch"
-              error={result && !result.ok ? result.fieldErrors?.batchId : undefined}
+              name="academicYearId"
+              label="Academic Year"
+              error={
+                mappingError ??
+                (result && !result.ok
+                  ? result.fieldErrors?.academicYearId || result.fieldErrors?.batchId
+                  : undefined)
+              }
             >
               <select
-                id="batchId"
-                name="batchId"
+                id="academicYearId"
+                name="academicYearId"
                 required
                 disabled={!studentIsActive || !programmeId}
-                value={batchId}
+                value={academicYearId}
                 onChange={(event) => {
-                  setBatchId(event.target.value);
+                  setAcademicYearId(event.target.value);
                   setSectionId("");
                 }}
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
               >
-                <option value="">{programmeId ? "Select batch…" : "Select a programme first"}</option>
-                {batches.map((option) => (
+                <option value="">
+                  {programmeId ? "Select academic year…" : "Select a programme first"}
+                </option>
+                {academicYears.map((option) => (
                   <option key={option.id} value={option.id}>
                     {option.label}
                   </option>
                 ))}
               </select>
-              {selectedBatch?.academicYearLabel ? (
+              <input type="hidden" name="batchId" value={batchId} />
+              {programmeId && academicYearId && !mappingError && batchId ? (
                 <p className="text-[11px] text-[var(--issm-muted)]">
-                  Academic Year: {selectedBatch.academicYearLabel}
+                  Linked cohort resolved for this programme and academic year.
+                </p>
+              ) : null}
+              {programmeId && academicYearId && mappingError ? (
+                <p className="text-[11px] text-destructive">
+                  {mappingError}{" "}
+                  <Link
+                    href="/academics/admin/academic?tab=academic-years"
+                    className="font-semibold underline"
+                  >
+                    Open Academic Years
+                  </Link>
+                </p>
+              ) : null}
+              {programmeId && academicYearId && cohortMatches.length === 0 ? (
+                <p className="text-[11px] text-[var(--issm-muted)]">
+                  Available academic years come from Academic Setup for this campus.
                 </p>
               ) : null}
             </Field>
@@ -771,7 +837,7 @@ function AcademicInformationTab({
                 id="semesterId"
                 name="semesterId"
                 required
-                disabled={!studentIsActive || !programmeId}
+                disabled={!studentIsActive || !programmeId || !academicYearId || !batchId}
                 value={semesterId}
                 onChange={(event) => {
                   setSemesterId(event.target.value);
@@ -780,7 +846,9 @@ function AcademicInformationTab({
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
               >
                 <option value="">
-                  {programmeId ? "Select semester…" : "Select a programme first"}
+                  {programmeId && academicYearId && batchId
+                    ? "Select semester…"
+                    : "Select programme and academic year first"}
                 </option>
                 {semesters.map((option) => (
                   <option key={option.id} value={option.id}>
@@ -807,9 +875,9 @@ function AcademicInformationTab({
                 <option value="">
                   {batchId && semesterId
                     ? sections.length === 0
-                      ? "No sections found for batch/semester"
+                      ? "No sections found for this academic year and semester"
                       : "Select section…"
-                    : "Select batch and semester first"}
+                    : "Select academic year and semester first"}
                 </option>
                 {sections.map((option) => (
                   <option key={option.id} value={option.id}>
@@ -927,6 +995,17 @@ function AcademicInformationTab({
         </form>
       ) : null}
 
+      <FacultyMentoringSection
+        context={context}
+        programmeId={programmeId}
+        batchId={batchId}
+        semesterId={semesterId}
+        sectionId={sectionId}
+        mappingOk={Boolean(batchId && !mappingError)}
+        studentIsActive={studentIsActive}
+        onHouseSaved={onSaved}
+      />
+
       <div className="rounded-md border border-[var(--issm-line)] p-3">
         <p className="text-[13px] font-semibold text-[var(--issm-ink)]">
           Assigned Subjects / Courses ({context.currentSubjects.length})
@@ -966,6 +1045,7 @@ function AcademicInformationTab({
             </table>
           </div>
         )}
+      </div>
       </div>
     </div>
   );
@@ -1490,5 +1570,431 @@ function DocumentsTab({
         />
       ) : null}
     </div>
+  );
+}
+
+function filterFacultyOptions(
+  options: Array<{ userId: string; fullName: string; employeeId: string | null }>,
+  query: string,
+) {
+  const q = query.trim().toLowerCase();
+  if (!q) return options;
+  return options.filter((row) => {
+    const hay = `${row.fullName} ${row.employeeId ?? ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+function FacultyMentoringSection({
+  context,
+  programmeId,
+  batchId,
+  semesterId,
+  sectionId,
+  mappingOk,
+  studentIsActive,
+  onHouseSaved,
+}: {
+  context: StudentEditContext;
+  programmeId: string;
+  batchId: string;
+  semesterId: string;
+  sectionId: string;
+  mappingOk: boolean;
+  studentIsActive: boolean;
+  onHouseSaved: (nextContext?: StudentEditContext) => void;
+}) {
+  const toast = useAcademicToast();
+  const [preview, setPreview] = useState<StudentFacultyMentoringPreview | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewPending, setPreviewPending] = useState(false);
+  const [classTeacherUserId, setClassTeacherUserId] = useState("");
+  const [houseId, setHouseId] = useState(context.currentHouseId ?? "");
+  const [mentorUserId, setMentorUserId] = useState(context.currentMentorUserId ?? "");
+  const [facultyQuery, setFacultyQuery] = useState("");
+  const [houseQuery, setHouseQuery] = useState("");
+  const [mentorQuery, setMentorQuery] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+  const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const [confirm, setConfirm] = useState<
+    | { kind: "classTeacher" }
+    | { kind: "mentor" }
+    | { kind: "bundle"; saveClassTeacher: boolean; saveHouse: boolean; saveMentor: boolean }
+    | null
+  >(null);
+
+  useEffect(() => {
+    setHouseId(context.currentHouseId ?? "");
+    setMentorUserId(context.currentMentorUserId ?? "");
+  }, [context.currentHouseId, context.currentMentorUserId]);
+
+  useEffect(() => {
+    if (!mappingOk || !programmeId || !batchId || !semesterId || !sectionId) {
+      setPreview(null);
+      setPreviewError(null);
+      setClassTeacherUserId("");
+      return;
+    }
+    let cancelled = false;
+    setPreviewPending(true);
+    setPreviewError(null);
+    void loadStudentFacultyMentoringPreviewAction({
+      studentProfileId: context.student.id,
+      programmeId,
+      batchId,
+      semesterId,
+      sectionId,
+    }).then((res) => {
+      if (cancelled) return;
+      setPreviewPending(false);
+      if (res.ok) {
+        setPreview(res.data);
+        setPreviewError(null);
+        setClassTeacherUserId(res.data.classTeacherUserId ?? "");
+        if (!houseId && res.data.currentHouseId) {
+          setHouseId(res.data.currentHouseId);
+        }
+        if (!mentorUserId && res.data.currentMentorUserId) {
+          setMentorUserId(res.data.currentMentorUserId);
+        }
+      } else {
+        setPreview(null);
+        setPreviewError(res.message);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Intentionally omit houseId/mentorUserId — only reload when placement keys change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mappingOk, programmeId, batchId, semesterId, sectionId, context.student.id]);
+
+  const houses = preview?.houses?.length ? preview.houses : context.houseOptions ?? [];
+  const facultyOptions = preview?.facultyOptions ?? [];
+  const selectedHouse = houses.find((row) => row.id === houseId) ?? null;
+  const currentClassTeacherUserId = preview?.classTeacherUserId ?? "";
+  const currentMentorForHouse =
+    selectedHouse?.mentorUserId ??
+    (houseId && houseId === context.currentHouseId ? context.currentMentorUserId : null) ??
+    "";
+
+  useEffect(() => {
+    if (!houseId) {
+      setMentorUserId("");
+      return;
+    }
+    if (selectedHouse?.mentorUserId) {
+      setMentorUserId(selectedHouse.mentorUserId);
+    }
+  }, [houseId, selectedHouse?.mentorUserId]);
+
+  const filteredFaculty = filterFacultyOptions(facultyOptions, facultyQuery);
+  const filteredHouses = houses.filter((row) => {
+    const q = houseQuery.trim().toLowerCase();
+    if (!q) return true;
+    return `${row.label} ${row.mentorName ?? ""}`.toLowerCase().includes(q);
+  });
+  const filteredMentors = filterFacultyOptions(facultyOptions, mentorQuery);
+
+  const classTeacherChanged =
+    Boolean(classTeacherUserId) && classTeacherUserId !== currentClassTeacherUserId;
+  const houseChanged = Boolean(houseId) && houseId !== (context.currentHouseId ?? "");
+  const mentorChanged =
+    Boolean(houseId) &&
+    Boolean(mentorUserId) &&
+    mentorUserId !== (currentMentorForHouse || "");
+
+  const canSave =
+    studentIsActive &&
+    mappingOk &&
+    Boolean(sectionId) &&
+    (classTeacherChanged || houseChanged || mentorChanged) &&
+    !pending &&
+    !previewPending;
+
+  function runSave(flags: {
+    saveClassTeacher: boolean;
+    saveHouse: boolean;
+    saveMentor: boolean;
+  }) {
+    startTransition(async () => {
+      const formData = new FormData();
+      formData.set("studentProfileId", context.student.id);
+      if (context.currentCampusId) formData.set("campusId", context.currentCampusId);
+      formData.set("sectionId", sectionId);
+      formData.set("classTeacherUserId", classTeacherUserId);
+      formData.set("houseId", houseId);
+      formData.set("mentorHouseId", houseId);
+      formData.set("mentorUserId", mentorUserId);
+      formData.set("reason", "Updated from student academic editor");
+      formData.set("saveClassTeacher", flags.saveClassTeacher ? "1" : "0");
+      formData.set("saveHouse", flags.saveHouse ? "1" : "0");
+      formData.set("saveMentor", flags.saveMentor ? "1" : "0");
+      const next = await saveStudentFacultyMentoringAction(formData);
+      setResult(next);
+      if (next.ok) {
+        toast.success(next.message);
+        onHouseSaved(next.context);
+      } else if (next.context) {
+        toast.error(academicFeedbackMessage(next.message, "Unable to save mentoring changes."));
+        onHouseSaved(next.context);
+      } else {
+        toast.error(academicFeedbackMessage(next.message, "Unable to save mentoring changes."));
+      }
+    });
+  }
+
+  function requestSave() {
+    if (!canSave) return;
+    const needsClassTeacherConfirm = classTeacherChanged;
+    const needsMentorConfirm = mentorChanged;
+    if (needsClassTeacherConfirm || needsMentorConfirm) {
+      setConfirm({
+        kind: "bundle",
+        saveClassTeacher: classTeacherChanged,
+        saveHouse: houseChanged,
+        saveMentor: mentorChanged,
+      });
+      return;
+    }
+    runSave({
+      saveClassTeacher: classTeacherChanged,
+      saveHouse: houseChanged,
+      saveMentor: mentorChanged,
+    });
+  }
+
+  const sectionImpact = preview
+    ? `Class Teacher is a section-level assignment for ${preview.sectionName ?? "this section"}. About ${preview.sectionStudentCount} active student(s) in the section will see the updated Class Teacher. Assignment history is preserved.`
+    : "Class Teacher is a section-level assignment. Every eligible student in the section is affected. Assignment history is preserved.";
+  const mentorImpact = selectedHouse
+    ? `Mentor is a house-level assignment for ${selectedHouse.label}. About ${selectedHouse.studentCount} active student(s) in that house will see the updated Mentor. This student's house allocation is separate and individual. Assignment history is preserved.`
+    : "Mentor is a house-level assignment. Changing Mentor affects every student allocated to that house.";
+
+  return (
+    <section
+      id="faculty-mentoring-information"
+      aria-labelledby="faculty-mentoring-heading"
+      className="space-y-3 rounded-md border-2 border-[var(--issm-navy)]/25 bg-[#f7f9fc] p-3 scroll-mt-4"
+    >
+      <div>
+        <p
+          id="faculty-mentoring-heading"
+          className="text-[14px] font-bold text-[var(--issm-navy)]"
+        >
+          Faculty and Mentoring Information
+        </p>
+        <p className="mt-1 text-[12px] text-[var(--issm-muted)]">
+          Class Teacher is <strong>section-level</strong>. House allocation is{" "}
+          <strong>individual</strong> to this student. Mentor is <strong>house-level</strong> and
+          applies to every student in the selected house.
+        </p>
+      </div>
+
+      {!mappingOk || !sectionId || !programmeId || !batchId || !semesterId ? (
+        <p className="text-[12px] text-[var(--issm-muted)]">
+          Select Programme, Academic Year, Semester, and Section above before choosing Class Teacher
+          and Mentor.
+        </p>
+      ) : previewPending ? (
+        <p className="text-[12px] text-[var(--issm-muted)]">
+          <IssmPendingLabel pending label="Loading faculty and mentoring options…" />
+        </p>
+      ) : previewError ? (
+        <p className="text-[12px] text-destructive">{previewError}</p>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field name="classTeacherUserId" label="Class Teacher">
+              <input
+                type="search"
+                value={facultyQuery}
+                onChange={(event) => setFacultyQuery(event.target.value)}
+                placeholder="Search faculty…"
+                disabled={!studentIsActive || pending}
+                className="mb-1 flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+              />
+              <select
+                id="classTeacherUserId"
+                name="classTeacherUserId"
+                disabled={!studentIsActive || pending || filteredFaculty.length === 0}
+                value={classTeacherUserId}
+                onChange={(event) => setClassTeacherUserId(event.target.value)}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+              >
+                <option value="">
+                  {filteredFaculty.length === 0 ? "No eligible faculty" : "Select class teacher…"}
+                </option>
+                {filteredFaculty.map((person) => (
+                  <option key={person.userId} value={person.userId}>
+                    {person.fullName}
+                    {person.employeeId ? ` · ${person.employeeId}` : ""}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-[var(--issm-muted)]">
+                {preview?.classTeacherName
+                  ? `Current section Class Teacher: ${preview.classTeacherName}`
+                  : preview?.classTeacherInaccessible
+                    ? "An ACTIVE Class Teacher assignment exists but is unavailable to your TEST workspace (unclassified / missing scope). Replacing it requires a verified TEST scope correction — do not treat this as Not Assigned."
+                    : "No Class Teacher assigned to this section yet."}{" "}
+                Applies to the whole section (~{preview?.sectionStudentCount ?? 0} students).
+              </p>
+              {preview?.classTeacherInaccessible ? (
+                <p className="mt-1 text-[11px] text-destructive" role="status">
+                  Saving a new Class Teacher will fail with isolation error 42501 until the existing
+                  ACTIVE assignment receives a verified TEST scope. Historical rows stay preserved.
+                </p>
+              ) : null}
+            </Field>
+
+            <Field name="houseId" label="House">
+              <input
+                type="search"
+                value={houseQuery}
+                onChange={(event) => setHouseQuery(event.target.value)}
+                placeholder="Search house…"
+                disabled={!studentIsActive || pending}
+                className="mb-1 flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+              />
+              <select
+                id="houseId"
+                name="houseId"
+                disabled={!studentIsActive || pending || filteredHouses.length === 0}
+                value={houseId}
+                onChange={(event) => setHouseId(event.target.value)}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+              >
+                <option value="">
+                  {filteredHouses.length === 0
+                    ? "No active houses on this campus"
+                    : "Not Assigned — select house…"}
+                </option>
+                {filteredHouses.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                    {option.mentorName ? ` · Mentor: ${option.mentorName}` : ""}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-[var(--issm-muted)]">
+                {houseId
+                  ? `Individual allocation for ${context.student.full_name}.`
+                  : "Not Assigned. Select an eligible house before Mentor can be verified."}
+              </p>
+            </Field>
+
+            <Field name="mentorUserId" label="Mentor">
+              <input
+                type="search"
+                value={mentorQuery}
+                onChange={(event) => setMentorQuery(event.target.value)}
+                placeholder="Search mentor…"
+                disabled={!studentIsActive || pending || !houseId}
+                className="mb-1 flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+              />
+              <select
+                id="mentorUserId"
+                name="mentorUserId"
+                disabled={!studentIsActive || pending || !houseId || filteredMentors.length === 0}
+                value={mentorUserId}
+                onChange={(event) => setMentorUserId(event.target.value)}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+              >
+                <option value="">
+                  {!houseId
+                    ? "Select a house first…"
+                    : filteredMentors.length === 0
+                      ? "No eligible faculty"
+                      : "Select house mentor…"}
+                </option>
+                {filteredMentors.map((person) => (
+                  <option key={person.userId} value={person.userId}>
+                    {person.fullName}
+                    {person.employeeId ? ` · ${person.employeeId}` : ""}
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1 text-[11px] text-[var(--issm-muted)]">
+                House-level Mentor
+                {selectedHouse ? ` for ${selectedHouse.label} (~${selectedHouse.studentCount} students)` : ""}.
+                Not shown as assigned until house allocation and mentor mapping both succeed.
+              </p>
+            </Field>
+          </div>
+
+          {result ? (
+            <p
+              role="status"
+              className={cn("text-sm", result.ok ? "text-[var(--issm-green)]" : "text-destructive")}
+            >
+              {result.message}
+            </p>
+          ) : null}
+
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="compact"
+              disabled={!canSave}
+              onClick={requestSave}
+            >
+              {pending ? "Saving…" : "Save mentoring changes"}
+            </Button>
+          </div>
+
+          <div className="border-t border-[var(--issm-line)] pt-3">
+            <button
+              type="button"
+              className="text-[12px] font-semibold text-[var(--issm-blue)] hover:underline"
+              onClick={() => setAdvancedOpen((open) => !open)}
+            >
+              {advancedOpen ? "Hide" : "Show"} Advanced Faculty Allocation (subject faculty)
+            </button>
+            {advancedOpen ? (
+              <div className="mt-3">
+                <SectionFacultyAllocationFields
+                  sectionId={sectionId}
+                  programmeId={programmeId}
+                  batchId={batchId}
+                  semesterId={semesterId}
+                  disabled={!studentIsActive}
+                />
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      {confirm?.kind === "bundle" ? (
+        <AcademicConfirmDialog
+          title="Confirm faculty and mentoring changes?"
+          message={[
+            confirm.saveClassTeacher ? sectionImpact : null,
+            confirm.saveHouse
+              ? `House allocation will be updated for ${context.student.full_name} only.`
+              : null,
+            confirm.saveMentor ? mentorImpact : null,
+          ]
+            .filter(Boolean)
+            .join("\n\n")}
+          confirmLabel="Save mentoring changes"
+          pending={pending}
+          onClose={() => {
+            if (!pending) setConfirm(null);
+          }}
+          onConfirm={() => {
+            const flags = confirm;
+            setConfirm(null);
+            runSave({
+              saveClassTeacher: flags.saveClassTeacher,
+              saveHouse: flags.saveHouse,
+              saveMentor: flags.saveMentor,
+            });
+          }}
+        />
+      ) : null}
+    </section>
   );
 }

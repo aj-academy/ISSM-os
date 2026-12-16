@@ -36,7 +36,6 @@ describe("Academics Action column icon standardization", () => {
     "src/components/attendance/attendance-desk-data-tables.tsx",
     "src/components/attendance/faculty-attendance-marking-workspace.tsx",
     "src/components/academic-marks/marks-hub-view.tsx",
-    "src/components/academics/desk/faculty-classes-desk-table.tsx",
     "src/components/academics/desk/coordinator-enrolments-desk.tsx",
   ];
 

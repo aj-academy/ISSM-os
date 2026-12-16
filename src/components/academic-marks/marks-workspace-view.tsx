@@ -4,6 +4,7 @@ import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { AcademicBackLink } from "@/components/academic/academic-back-link";
+import { MarksFileImportPanel } from "@/components/academic-marks/marks-file-import-panel";
 import {
   academicFeedbackMessage,
   useAcademicToast,
@@ -220,9 +221,61 @@ export function MarksWorkspaceView({
     );
   }
 
+  function applyImportRows(
+    imported: Array<{
+      studentProfileId: string;
+      entryStatus: AcademicMarkEntryStatus;
+      marksObtained: number | null;
+      remarks: string | null;
+    }>,
+  ) {
+    const byId = new Map(imported.map((row) => [row.studentProfileId, row]));
+    setRows((prev) =>
+      prev.map((row) => {
+        const next = byId.get(row.studentProfileId);
+        if (!next) return row;
+        return {
+          ...row,
+          entryStatus: next.entryStatus,
+          marksObtained:
+            next.entryStatus === "PRESENT" && next.marksObtained != null
+              ? String(next.marksObtained)
+              : "",
+          remarks: next.remarks ?? "",
+        };
+      }),
+    );
+    setMessage("Import loaded into the grid. Review, then Save draft and Submit.");
+    setError(null);
+  }
+
   return (
     <div className="space-y-4">
       {embedded ? null : <AcademicBackLink href={basePath} label="Back to Marks" />}
+
+      {role === "FACULTY" && editable ? (
+        <MarksFileImportPanel
+          assessmentId={assessment.id}
+          assessmentTitle={assessment.title}
+          maximumMarks={assessment.maximumMarks}
+          students={rows.map((row) => ({
+            studentProfileId: row.studentProfileId,
+            registerNumber: row.registerNumber,
+            studentName: row.studentName,
+          }))}
+          disabled={pending}
+          onApply={applyImportRows}
+        />
+      ) : null}
+      {role === "FACULTY" && !editable ? (
+        <p
+          className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-2 text-[12px] text-[var(--issm-muted)]"
+          data-marks-import-panel="locked"
+        >
+          Excel/CSV import is available while marks are in Draft. Current status is locked for
+          import; use correction workflow if changes are required.
+        </p>
+      ) : null}
 
       <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-3">
         <div className="flex flex-wrap items-start justify-between gap-3">

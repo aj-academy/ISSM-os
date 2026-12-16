@@ -13,7 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import type { AcademicAssessmentQuestion } from "@/lib/academic/assessment-questions";
 import type { AssessmentCalendarMode, AssessmentOpsView } from "@/lib/academic/assessment-calendar";
-import { assessmentReportsPath } from "@/lib/academic/assessment-reports";
 import {
   findFacultyAssignmentForScope,
   type FacultyAssessmentAssignment,
@@ -95,12 +94,6 @@ export function AssessmentListView({
   deskAuthKey?: string;
 }) {
   const currentHref = assessmentListHref(basePath, filters);
-  const marksHref =
-    role === "ACADEMIC_ADMIN"
-      ? "/academics/admin/marks"
-      : role === "FACULTY_COORDINATOR"
-        ? "/academics/coordinator/marks"
-        : "/academics/faculty/marks";
 
   return (
     <div className="space-y-4" data-assessment-center="academic">
@@ -109,23 +102,7 @@ export function AssessmentListView({
           <div className="space-y-1">
             <p className="max-w-2xl text-[13px] text-[var(--issm-muted)]">{LIST_INTRO[role]}</p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {!accessNotice ? (
-              <>
-                <Button asChild size="compact" variant="outline">
-                  <Link href={marksHref} data-nav="assessment-marks">
-                    Marks
-                  </Link>
-                </Button>
-                <Button asChild size="compact" variant="outline">
-                  <Link href={assessmentReportsPath(role)} data-nav="assessment-reports">
-                    Results
-                  </Link>
-                </Button>
-              </>
-            ) : null}
-            {/* Create lives in AcademicsDeskSubnav — avoid duplicate pink toolbar CTA */}
-          </div>
+          {/* Marks and Results live in sidebar / assessment detail — not duplicate landing shortcuts */}
         </div>
       </header>
       {!configured ? <NotConfigured /> : null}

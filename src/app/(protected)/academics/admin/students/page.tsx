@@ -37,7 +37,8 @@ export default async function StudentsPage({
 
   const [listOutcome, deskAuth] = await Promise.all([
     configured
-      ? listStudents(query).catch((error: unknown) => ({
+      ? // Cold RSC: rows only — exact count rides the soft-desk client path (includeCount: true).
+        listStudents(query, { includeCount: false }).catch((error: unknown) => ({
           errorMessage: isAppError(error) ? error.safeMessage : "Students could not be loaded.",
         }))
       : Promise.resolve(null),
@@ -51,8 +52,10 @@ export default async function StudentsPage({
     total = listOutcome.total;
     if ("countIncomplete" in listOutcome && listOutcome.countIncomplete) {
       listWarning =
-        ("countErrorMessage" in listOutcome && listOutcome.countErrorMessage) ||
-        "Exact student total timed out; pagination total is provisional.";
+        ("countErrorMessage" in listOutcome &&
+          typeof listOutcome.countErrorMessage === "string" &&
+          listOutcome.countErrorMessage) ||
+        "Exact student total loading…";
     }
   }
 

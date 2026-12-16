@@ -25,24 +25,27 @@ function formObject(formData: FormData) {
   return Object.fromEntries(formData.entries());
 }
 
+/** Narrow invalidation — avoid fan-out across every Academics desk on each save. */
 const PATHS = [
   "/academics/admin/timetable",
   "/academics/admin/scheduling",
   "/academics/coordinator/scheduling",
   "/coordinator/timetable",
   "/coordinator/scheduling",
+  "/academics/faculty/timetable",
   "/faculty/timetable",
+  "/academics/student/timetable",
   "/student/timetable",
-  "/academics/admin",
-  "/coordinator",
-  "/faculty",
-  "/student",
 ];
+
+async function revalidateTimetablePaths() {
+  for (const path of PATHS) revalidatePath(path);
+}
 
 async function run(label: string, work: () => Promise<unknown>): Promise<TimetableActionResult> {
   try {
     await work();
-    for (const path of PATHS) revalidatePath(path);
+    await revalidateTimetablePaths();
     return { ok: true, message: label };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -73,7 +76,7 @@ export async function saveTimetableDraftBatchAction(input: unknown): Promise<Tim
     if (!result.saved) {
       return { ok: false, message: "Validation found problems. Nothing was saved.", issues: result.issues };
     }
-    for (const path of PATHS) revalidatePath(path);
+    await revalidateTimetablePaths();
     return { ok: true, message: "Draft periods saved.", issues: [] };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -89,7 +92,7 @@ export async function saveIntegratedTimetableSlotAction(
 ): Promise<IntegratedTimetableSlotResult> {
   try {
     const result = await saveTimetableSlotWithAssignment(input);
-    for (const path of PATHS) revalidatePath(path);
+    await revalidateTimetablePaths();
     revalidatePath("/academics/admin/academic");
     return {
       ok: true,

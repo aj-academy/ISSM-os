@@ -64,6 +64,7 @@ export type TimetableClassLabel = {
   batchName: string;
   semesterName: string;
   sectionName: string;
+  campusName: string | null;
 };
 
 export type EffectiveOccurrence = {
@@ -74,12 +75,15 @@ export type EffectiveOccurrence = {
   endTime: string;
   room: string | null;
   status: "SCHEDULED" | "CANCELLED" | "RESCHEDULED";
+  /** Persisted timetable_entries.status — DRAFT is faculty-visible; students never receive drafts. */
+  publicationStatus: "DRAFT" | "PUBLISHED";
   subjectName: string;
   facultyName: string;
   programmeName: string;
   batchName: string;
   semesterName: string;
   sectionName: string;
+  campusName: string | null;
 };
 
 export type TimetableChangeEvent =

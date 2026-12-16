@@ -31,6 +31,7 @@ export default async function StudentDocumentsPage({
   return (
     <AcademicsDeskPageChrome
       title="Documents"
+      showBack={false}
       backFallbackHref={academicsPath("/academics/student")}
     >
       <StudentComplianceWorkspace {...data} deskAuthKey={deskAuth.authKey} />

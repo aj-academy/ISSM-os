@@ -260,6 +260,10 @@ export function AssignmentForm({
       }),
     [options.batches, programmeId, academicYearId],
   );
+  // Prefer unique programme+year → batch resolution (Academic Year UX).
+  const autoBatchId =
+    programmeId && academicYearId && batches.length === 1 ? batches[0]!.id : "";
+  const effectiveBatchId = autoBatchId || batchId;
   const semesters = useMemo(
     () => options.semesters.filter((row) => !programmeId || row.programmeId === programmeId),
     [options.semesters, programmeId],
@@ -267,14 +271,14 @@ export function AssignmentForm({
   const sections = useMemo(
     () =>
       options.sections.filter((row) => {
-        if (batchId && row.batchId !== batchId) return false;
+        if (effectiveBatchId && row.batchId !== effectiveBatchId) return false;
         if (semesterId && row.semesterId !== semesterId) return false;
         if (academicYearId && row.academicYearId && row.academicYearId !== academicYearId) {
           return false;
         }
         return true;
       }),
-    [options.sections, batchId, semesterId, academicYearId],
+    [options.sections, effectiveBatchId, semesterId, academicYearId],
   );
   const subjects = useMemo(
     () =>
@@ -303,11 +307,23 @@ export function AssignmentForm({
     }
     const effectiveFacultyId = facultyProfileId || String(formData.get("facultyProfileId") ?? "");
     const effectiveProgrammeId = programmeId || String(formData.get("programmeId") ?? "");
-    const effectiveBatchId = batchId || String(formData.get("batchId") ?? "");
+    const resolvedBatchId =
+      autoBatchId || batchId || String(formData.get("batchId") ?? "");
     const effectiveSemesterId = semesterId || String(formData.get("semesterId") ?? "");
     const effectiveSectionId = sectionId || String(formData.get("sectionId") ?? "");
     if (!effectiveFacultyId) {
       setResult({ ok: false, message: "Select an active faculty member." });
+      setPending(false);
+      return;
+    }
+    if (!resolvedBatchId) {
+      setResult({
+        ok: false,
+        message:
+          batches.length === 0
+            ? "No programme cohort is linked to this Academic Year. Create it in Academic Setup first."
+            : "Multiple cohorts match this Academic Year. Select the correct cohort before saving.",
+      });
       setPending(false);
       return;
     }
@@ -321,7 +337,7 @@ export function AssignmentForm({
       }
       payload.set("facultyProfileId", effectiveFacultyId);
       if (effectiveProgrammeId) payload.set("programmeId", effectiveProgrammeId);
-      if (effectiveBatchId) payload.set("batchId", effectiveBatchId);
+      payload.set("batchId", resolvedBatchId);
       if (effectiveSemesterId) payload.set("semesterId", effectiveSemesterId);
       if (effectiveSectionId) payload.set("sectionId", effectiveSectionId);
       payload.set("subjectId", subjectId);
@@ -396,7 +412,7 @@ export function AssignmentForm({
       />
       <CascadingSelect
         name="academicYearId"
-        label="Academic year"
+        label="Academic Year"
         options={academicYears}
         value={academicYearId}
         onChange={(next) => {
@@ -409,18 +425,36 @@ export function AssignmentForm({
         disabled={lockContext || !programmeId}
         emptyHint="Select a programme first"
       />
-      <CascadingSelect
-        name="batchId"
-        label="Academic Year / Batch"
-        options={batches}
-        value={batchId}
-        onChange={(next) => {
-          setBatchId(next);
-          setSectionId("");
-        }}
-        disabled={lockContext || !programmeId}
-        emptyHint="Select a programme first"
-      />
+      {autoBatchId ? (
+        <input type="hidden" name="batchId" value={autoBatchId} />
+      ) : (
+        <CascadingSelect
+          name="batchId"
+          label="Programme cohort"
+          options={batches}
+          value={batchId}
+          onChange={(next) => {
+            setBatchId(next);
+            setSectionId("");
+          }}
+          disabled={lockContext || !programmeId || !academicYearId}
+          emptyHint={
+            !programmeId
+              ? "Select a programme first"
+              : !academicYearId
+                ? "Select an academic year first"
+                : batches.length === 0
+                  ? "No cohort linked for this academic year"
+                  : "Select cohort…"
+          }
+        />
+      )}
+      {programmeId && academicYearId && batches.length === 0 ? (
+        <p className="sm:col-span-2 text-[12px] text-destructive">
+          No programme cohort is linked to this Academic Year on the active campus. Create the
+          Academic Year with this programme in Academic Setup first.
+        </p>
+      ) : null}
       <CascadingSelect
         name="semesterId"
         label="Semester"
@@ -440,8 +474,8 @@ export function AssignmentForm({
         options={sections}
         value={sectionId}
         onChange={setSectionId}
-        disabled={lockContext || !batchId || !semesterId}
-        emptyHint="Select batch and semester first"
+        disabled={lockContext || !effectiveBatchId || !semesterId}
+        emptyHint="Select academic year and semester first"
       />
       <div className="sm:col-span-2 space-y-2 rounded-md border border-[var(--issm-line)] p-3">
         <p className="text-[13px] font-medium text-[var(--issm-ink)]">Subjects</p>
@@ -517,7 +551,7 @@ export function AssignmentForm({
               pending ||
               !facultyProfileId ||
               !programmeId ||
-              !batchId ||
+              !effectiveBatchId ||
               !semesterId ||
               !sectionId ||
               selectedSubjects.length === 0

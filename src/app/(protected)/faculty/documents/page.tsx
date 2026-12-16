@@ -26,6 +26,7 @@ export default async function FacultyDocumentsPage({
   return (
     <AcademicsDeskPageChrome
       title="Documents"
+      showBack={false}
       backFallbackHref={academicsPath("/academics/faculty")}
     >
       <div className="space-y-3">

@@ -327,9 +327,8 @@ export function StudentProfileDetailView({
                     label="Programme"
                     value={`${currentEnrolment.programmeCode} — ${currentEnrolment.programmeName}`}
                   />
-                  <InfoField label="Batch" value={currentEnrolment.batchName} />
                   <InfoField
-                    label="Academic year"
+                    label="Academic Year"
                     value={currentEnrolment.academicYearLabel ?? "—"}
                   />
                   <InfoField label="Semester" value={currentEnrolment.semesterName} />
@@ -440,7 +439,6 @@ export function StudentProfileDetailView({
                     <thead>
                       <tr>
                         <th>Programme</th>
-                        <th>Batch</th>
                         <th>Academic Year</th>
                         <th>Semester</th>
                         <th>Section</th>
@@ -455,7 +453,6 @@ export function StudentProfileDetailView({
                           <td>
                             {row.programmeCode} — {row.programmeName}
                           </td>
-                          <td>{row.batchName}</td>
                           <td>{row.academicYearLabel ?? "—"}</td>
                           <td>{row.semesterName}</td>
                           <td>{row.sectionName}</td>

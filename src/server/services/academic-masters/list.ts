@@ -405,44 +405,64 @@ export async function listSetupDisplayOptions(
       : Promise.resolve({ data: [], error: null }),
   ]);
 
-  if (programmes.error || years.error || batches.error || semesters.error) {
-    logger.error("Setup display options failed", { tab });
-    throw new AppError("INTERNAL_ERROR");
+  // Filter chrome is enrichment — a transient timeout on one master must not blank the Setup desk.
+  const optionErrors = [
+    programmes.error && { part: "programmes", code: programmes.error.code },
+    years.error && { part: "years", code: years.error.code },
+    batches.error && { part: "batches", code: batches.error.code },
+    semesters.error && { part: "semesters", code: semesters.error.code },
+    specializations.error && { part: "specializations", code: specializations.error.code },
+  ].filter(Boolean);
+  if (optionErrors.length > 0) {
+    logger.warn("Setup display options partially failed; returning available masters", {
+      tab,
+      errors: optionErrors,
+    });
   }
 
   return {
-    programmes: (programmes.data ?? []).map((row) => ({
-      id: row.id as string,
-      label: `${row.code} — ${row.name}`,
-      code: row.code as string,
-    })),
-    academicYears: (years.data ?? []).map((row) => ({
-      id: row.id as string,
-      label: `${row.code} — ${row.name}`,
-      code: row.code as string,
-      startsOn: row.starts_on as string,
-      endsOn: row.ends_on as string,
-    })),
-    batches: (batches.data ?? []).map((row) => ({
-      id: row.id as string,
-      label: row.name as string,
-      code: (row.code as string | null) ?? null,
-      programmeId: row.programme_id as string,
-      academicYearId: (row.academic_year_id as string | null) ?? null,
-    })),
-    semesters: (semesters.data ?? []).map((row) => ({
-      id: row.id as string,
-      label: row.name as string,
-      programmeId: row.programme_id as string,
-      sequenceNo: row.sequence_no as number,
-    })),
+    programmes: programmes.error
+      ? []
+      : (programmes.data ?? []).map((row) => ({
+          id: row.id as string,
+          label: `${row.code} — ${row.name}`,
+          code: row.code as string,
+        })),
+    academicYears: years.error
+      ? []
+      : (years.data ?? []).map((row) => ({
+          id: row.id as string,
+          label: `${row.code} — ${row.name}`,
+          code: row.code as string,
+          startsOn: row.starts_on as string,
+          endsOn: row.ends_on as string,
+        })),
+    batches: batches.error
+      ? []
+      : (batches.data ?? []).map((row) => ({
+          id: row.id as string,
+          label: row.name as string,
+          code: (row.code as string | null) ?? null,
+          programmeId: row.programme_id as string,
+          academicYearId: (row.academic_year_id as string | null) ?? null,
+        })),
+    semesters: semesters.error
+      ? []
+      : (semesters.data ?? []).map((row) => ({
+          id: row.id as string,
+          label: row.name as string,
+          programmeId: row.programme_id as string,
+          sequenceNo: row.sequence_no as number,
+        })),
     sections: [],
-    specializations: (specializations.data ?? []).map((row) => ({
-      id: row.id as string,
-      label: row.name as string,
-      code: row.code as string | undefined,
-      programmeId: row.programme_id as string,
-    })),
+    specializations: specializations.error
+      ? []
+      : (specializations.data ?? []).map((row) => ({
+          id: row.id as string,
+          label: row.name as string,
+          code: row.code as string | undefined,
+          programmeId: row.programme_id as string,
+        })),
     syllabusSubjectIds: syllabusRows.error
       ? []
       : (syllabusRows.data ?? []).map((row) => row.subject_id as string),

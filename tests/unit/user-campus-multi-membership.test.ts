@@ -532,7 +532,7 @@ describe("phase 1 & 2 multi-campus dashboard, desk isolation, and SoftDesk cache
       "utf8"
     );
     expect(dashboardSvc).toContain("assertExpectedSoftDeskCampusScope");
-    expect(dashboardSvc).toContain("getCampusFacultyUserIds");
+    expect(dashboardSvc).toContain("listCampusFacultyUserIds");
     expect(dashboardSvc).toContain("countSectionScopedExact");
     expect(dashboardSvc).toContain("loadAcademicOpsSnapshot");
     expect(dashboardSvc).toContain("loadTodaysClassesMetric");
@@ -643,19 +643,11 @@ describe("phase 1 & 2 multi-campus dashboard, desk isolation, and SoftDesk cache
 
     const mockRpc = vi.fn();
     const mockFrom = vi.fn((table: string) => {
-      if (table === "faculty_profiles") {
-        const chain: Record<string, unknown> = {};
-        chain.select = vi.fn(() => chain);
-        chain.eq = vi.fn(() => chain);
-        chain.then = (resolve: (v: unknown) => unknown) =>
-          Promise.resolve(resolve({ data: [{ user_id: "fac-1" }, { user_id: "fac-2" }], error: null }));
-        return chain;
-      }
       if (table === "user_campus_access") {
         const chain: Record<string, unknown> = {};
         chain.select = vi.fn(() => chain);
         chain.eq = vi.fn(() => chain);
-        chain.in = vi.fn(() =>
+        chain.limit = vi.fn(() =>
           Promise.resolve({
             data: [
               { user_id: "fac-1", effective_from: "2020-01-01T00:00:00Z", effective_to: null },
@@ -664,6 +656,28 @@ describe("phase 1 & 2 multi-campus dashboard, desk isolation, and SoftDesk cache
             error: null,
           }),
         );
+        return chain;
+      }
+      if (table === "faculty_profiles") {
+        const chain: Record<string, unknown> = {};
+        chain.select = vi.fn(() => chain);
+        chain.eq = vi.fn(() => chain);
+        chain.in = vi.fn(() => chain);
+        chain.limit = vi.fn(() =>
+          Promise.resolve({
+            data: [{ user_id: "fac-1" }, { user_id: "fac-2" }],
+            error: null,
+            count: 2,
+          }),
+        );
+        chain.then = (resolve: (v: unknown) => unknown) =>
+          Promise.resolve(
+            resolve({
+              data: [{ user_id: "fac-1" }, { user_id: "fac-2" }],
+              error: null,
+              count: 2,
+            }),
+          );
         return chain;
       }
       const chain: Record<string, unknown> = {};
@@ -727,7 +741,7 @@ describe("phase 1 & 2 multi-campus dashboard, desk isolation, and SoftDesk cache
     expect(rpcResult.timings?.overviewRpcMs).toBeGreaterThanOrEqual(0);
     expect(mockFrom).not.toHaveBeenCalled();
 
-    // 2. Fallback path when RPC returns an error
+    // 2. Fallback path when RPC is missing (non-transient) — light direct counts.
     mockRpc.mockResolvedValueOnce({
       data: null,
       error: { code: "42883", message: "function does not exist" },
@@ -737,9 +751,27 @@ describe("phase 1 & 2 multi-campus dashboard, desk isolation, and SoftDesk cache
       activeStudents: 1800,
       activeStudentsCountIncomplete: false,
       activeFaculty: 2,
+      activeFacultyCountIncomplete: false,
       activeEnrolments: 77,
+      activeEnrolmentsCountIncomplete: false,
       campusId: "campus-alu",
     });
+
+    // 3. Transient RPC timeout must NOT stampede into exact-count fallbacks.
+    mockFrom.mockClear();
+    mockRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: "57014", message: "canceling statement due to statement timeout" },
+    });
+    const timeoutResult = await getSuperAdminDashboardOverview(undefined, { debugTiming: true });
+    expect(timeoutResult).toMatchObject({
+      activeStudentsCountIncomplete: true,
+      activeFacultyCountIncomplete: true,
+      activeEnrolmentsCountIncomplete: true,
+      campusId: "campus-alu",
+    });
+    expect(mockFrom).not.toHaveBeenCalled();
+    expect(timeoutResult.timings?.fallbackSkipped).toBe(1);
 
     vi.resetModules();
   });

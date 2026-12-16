@@ -20,7 +20,7 @@ describe("Academics strict compact UI contracts", () => {
   const scheduling = read("src/components/academic-scheduling/academic-scheduling-page.tsx");
   const pending = read("src/app/(protected)/academics/admin/pending-mappings/page.tsx");
   const enrolments = read("src/app/(protected)/coordinator/enrolments/page.tsx");
-  const facultyClasses = read("src/app/(protected)/faculty/classes/page.tsx");
+  const facultyTimetable = read("src/app/(protected)/faculty/timetable/page.tsx");
   const studentProfile = read("src/app/(protected)/student/profile/page.tsx");
   const admissionsTeam = read("src/components/admissions/team-workspace.tsx");
   const placementDrive = read("src/components/placement/drive-workspace.tsx");
@@ -129,7 +129,7 @@ describe("Academics strict compact UI contracts", () => {
 
   it("ACADEMIC-COMPACT-13 Faculty consistent", () => {
     expect(read("src/app/(protected)/faculty/layout.tsx")).toContain("DashboardShell");
-    expect(facultyClasses).not.toContain("DashboardShell");
+    expect(facultyTimetable).not.toContain("DashboardShell");
     expect(css).toContain("issm-shell-academics");
   });
 

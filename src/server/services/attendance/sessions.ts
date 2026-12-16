@@ -69,6 +69,25 @@ export async function createTwiceDailyAttendanceSession(
   });
 
   const supabase = await createAuthenticatedServerClient();
+  // TEST/REAL operational RLS requires session.scope_id to match the teaching
+  // assignment scope (see academic_attendance_can_staff_access_session).
+  let scopeId: string | null = null;
+  if (parsed.data.facultyAssignmentId) {
+    const { data: assignment } = await supabase
+      .from("faculty_assignments")
+      .select("scope_id")
+      .eq("id", parsed.data.facultyAssignmentId)
+      .maybeSingle();
+    scopeId = assignment?.scope_id ? String(assignment.scope_id) : null;
+  } else if (parsed.data.classTeacherAssignmentId) {
+    const { data: cta } = await supabase
+      .from("section_class_teacher_assignments")
+      .select("scope_id")
+      .eq("id", parsed.data.classTeacherAssignmentId)
+      .maybeSingle();
+    scopeId = cta?.scope_id ? String(cta.scope_id) : null;
+  }
+
   const row: Record<string, unknown> = {
     institution_id: session.user.institution_id,
     attendance_date: parsed.data.attendanceDate,
@@ -84,6 +103,9 @@ export async function createTwiceDailyAttendanceSession(
     status: "DRAFT" as const,
     created_by: session.user.id,
   };
+  if (scopeId) {
+    row.scope_id = scopeId;
+  }
   if (parsed.data.classTeacherAssignmentId) {
     row.class_teacher_assignment_id = parsed.data.classTeacherAssignmentId;
     row.faculty_assignment_id = null;
@@ -151,7 +173,12 @@ export async function createPeriodWiseAttendanceSession(
     throw new AppError("VALIDATION_ERROR", "Timetable class does not match the faculty assignment.");
   }
 
-  const row = {
+  const { data: assignmentScope } = await supabase
+    .from("faculty_assignments")
+    .select("scope_id")
+    .eq("id", assignment.id)
+    .maybeSingle();
+  const row: Record<string, unknown> = {
     institution_id: session.user.institution_id,
     attendance_date: parsed.data.attendanceDate,
     mode: "PERIOD_WISE" as const,
@@ -166,6 +193,9 @@ export async function createPeriodWiseAttendanceSession(
     status: "DRAFT" as const,
     created_by: session.user.id,
   };
+  if (assignmentScope?.scope_id) {
+    row.scope_id = String(assignmentScope.scope_id);
+  }
 
   const { data, error } = await supabase
     .from("academic_attendance_sessions")

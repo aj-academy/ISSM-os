@@ -63,9 +63,15 @@ export async function updateOwnStudentProfileAction(formData: FormData) {
     });
     revalidatePath("/student/profile");
     revalidatePath("/student");
+    revalidatePath("/academics/student/profile");
+    revalidatePath("/academics/student");
     return { ok: true as const, message: "Contact details saved." };
   } catch (error) {
     const safe = toSafeClientError(error);
-    return { ok: false as const, message: safe.message };
+    return {
+      ok: false as const,
+      message: safe.message,
+      fieldErrors: safe.fieldErrors,
+    };
   }
 }

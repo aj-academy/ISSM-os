@@ -60,6 +60,8 @@ export async function loadAttendanceReportWorkspace(input: {
   searchParams: Record<string, string | string[] | undefined>;
   today: string;
   tab: ReportTabId;
+  /** Soft JSON enrichment may request shortage counters after first paint. */
+  includeShortage?: boolean;
 }) {
   let filterError: string | undefined;
   let filter;
@@ -101,7 +103,10 @@ export async function loadAttendanceReportWorkspace(input: {
   try {
     switch (input.tab) {
       case "overview": {
-        const metrics = await getAttendanceOverviewMetrics(filter);
+        // RSC first paint omits shortage embeds; soft JSON may pass includeShortage.
+        const metrics = await getAttendanceOverviewMetrics(filter, {
+          includeShortage: input.includeShortage === true,
+        });
         return {
           filter,
           filterOptions,
@@ -120,9 +125,18 @@ export async function loadAttendanceReportWorkspace(input: {
             { label: "Faculty Leave", value: metrics.facultyLeave },
             { label: "College Leave", value: metrics.collegeLeave },
             { label: "Cancelled", value: metrics.cancelled },
-            { label: "Students Below 75%", value: metrics.studentsBelow75 },
-            { label: "No Attendance Data", value: metrics.noAttendanceData },
+            {
+              label: "Students Below 75%",
+              value: metrics.studentsBelow75Incomplete ? "…" : metrics.studentsBelow75,
+            },
+            {
+              label: "No Attendance Data",
+              value: metrics.noAttendanceDataIncomplete ? "…" : metrics.noAttendanceData,
+            },
           ],
+          metricsIncomplete: Boolean(
+            metrics.studentsBelow75Incomplete || metrics.noAttendanceDataIncomplete,
+          ),
           noDataCount: undefined,
         };
       }

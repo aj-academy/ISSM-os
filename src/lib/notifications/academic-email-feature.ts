@@ -1,8 +1,10 @@
 /**
  * Academics assessment / announcement email fan-out gates (pure).
- * Institution email.events policy defaults remain false; these env gates
- * keep mutation-side hooks inert until product explicitly enables them.
+ * Follow the shared notifications master switch used by Admissions so Academics
+ * is not silently dark while Admissions notifications work on the same env.
  */
+
+import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
 
 function truthyFlag(raw: string | undefined | null): boolean {
   const normalized = String(raw ?? "")
@@ -11,19 +13,19 @@ function truthyFlag(raw: string | undefined | null): boolean {
   return normalized === "true" || normalized === "1" || normalized === "yes";
 }
 
-/** When false (default), assessment schedule/reschedule/cancel does not emit notification_events. */
+/** Dedicated flag or master ISSM_NOTIFICATIONS_ENABLED. */
 export function isAcademicsAssessmentNotificationsEnabled(
   raw: string | undefined | null = process.env.ISSM_ACADEMICS_ASSESSMENT_NOTIFICATIONS_ENABLED,
 ): boolean {
-  return truthyFlag(raw);
+  return truthyFlag(raw) || isNotificationsEnabled();
 }
 
 /**
- * Announcement email/in-app fan-out stays off until audience model supports
- * assignment-scoped recipients (see announcementAudienceSupportedWithoutSchema).
+ * Announcement fan-out: dedicated flag or master notifications switch.
+ * Audience resolution still scopes to authorized recipients in the emitter.
  */
 export function isAcademicsAnnouncementEmailEnabled(
   raw: string | undefined | null = process.env.ISSM_ACADEMICS_ANNOUNCEMENT_EMAIL_ENABLED,
 ): boolean {
-  return truthyFlag(raw);
+  return truthyFlag(raw) || isNotificationsEnabled();
 }

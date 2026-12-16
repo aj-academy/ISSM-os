@@ -54,6 +54,8 @@ type Props = {
     sections: FilterOption[];
   };
   metrics?: MetricCard[];
+  /** RSC deferred shortage KPIs — client soft-fetches exact values. */
+  metricsIncomplete?: boolean;
   columns: string[];
   rows: string[][];
   emptyMessage: string;
@@ -93,6 +95,7 @@ export function AttendanceReportsWorkspace({
   search,
   filterOptions,
   metrics,
+  metricsIncomplete = false,
   columns,
   rows,
   emptyMessage,
@@ -144,6 +147,55 @@ export function AttendanceReportsWorkspace({
       cache.dispose();
     };
   }, []);
+
+  useEffect(() => {
+    if (liveTab !== "overview" || !metricsIncomplete) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/academics/attendance/reports/page", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            role: roleLabel === "Coordinator" ? "COORDINATOR" : "ADMIN",
+            tab: "overview",
+            from: liveFilters.fromDate,
+            to: liveFilters.toDate,
+            programmeId: liveFilters.programmeId || undefined,
+            batchId: liveFilters.batchId || undefined,
+            semesterId: liveFilters.semesterId || undefined,
+            sectionId: liveFilters.sectionId || undefined,
+            includeShortage: true,
+          }),
+        });
+        const json = (await response.json()) as {
+          ok?: boolean;
+          metrics?: MetricCard[];
+        };
+        if (cancelled) return;
+        if (response.ok && json.ok !== false && Array.isArray(json.metrics)) {
+          setLiveMetrics(json.metrics);
+        }
+        // On failure keep ellipsis placeholders — never coerce shortage KPIs to zero.
+      } catch {
+        /* keep incomplete markers */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    liveTab,
+    metricsIncomplete,
+    roleLabel,
+    liveFilters.fromDate,
+    liveFilters.toDate,
+    liveFilters.programmeId,
+    liveFilters.batchId,
+    liveFilters.semesterId,
+    liveFilters.sectionId,
+  ]);
   const columnsByKeyRef = useRef(new Map<string, string[]>());
   const abortRef = useRef<AbortController | null>(null);
   const fetchGenRef = useRef(0);

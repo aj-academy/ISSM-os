@@ -15,7 +15,10 @@ import {
   emptyAcademicOpsSnapshot,
   loadAcademicOpsSnapshot,
 } from "@/server/services/dashboard/academic-ops";
-import { emptyTodaysClasses, loadTodaysClassesMetric } from "@/server/services/dashboard/todays-classes";
+import {
+  emptyTodaysClasses,
+  loadOwnFacultyTodaysClassesMetric,
+} from "@/server/services/dashboard/todays-classes";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type { FacultyDashboardDto, FacultyInterviewAssignmentDto } from "@/types/dashboard";
 
@@ -145,7 +148,7 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
         .eq("status", "ACTIVE")
         .or(scopeOrFilter)
         .limit(1000),
-      loadTodaysClassesMetric(session.user.institution_id, campusId),
+      loadOwnFacultyTodaysClassesMetric(session.user.institution_id),
       loadAcademicOpsSnapshot(supabase, { userId: session.user.id, campusId }),
     ]);
   if (studentError) {

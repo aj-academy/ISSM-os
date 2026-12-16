@@ -2103,11 +2103,17 @@ textarea:not(:disabled) {
 
 .lead-desk-datatable .issm-datatable__table tbody td {
   border-right: 1px solid #eceef2;
+  border-bottom: 1px solid #eceef2;
   color: #111827;
 }
 
 .lead-desk-datatable .issm-datatable__table tbody td:last-child {
   border-right: none;
+}
+
+/* Keep the final data row border so Setup tables (Houses/Mentors/etc.) match Programmes. */
+.lead-desk-datatable .issm-datatable__table tbody tr:last-child td {
+  border-bottom: 1px solid #eceef2;
 }
 
 /* Fit the lead table in the page: rows scroll, pager stays under them. */

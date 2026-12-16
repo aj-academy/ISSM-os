@@ -14,6 +14,7 @@ import {
   requireMappingManager,
 } from "@/server/authz/academic-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { ensureVerifiedTestScopeMemberships } from "@/server/identity/ensure-test-scope-membership";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { loadPlacementRefs } from "@/server/services/academic-mapping/refs";
 import type { StudentAcademicEnrolment } from "@/types/academic-mapping";
@@ -176,6 +177,18 @@ export async function createInitialEnrolment(input: unknown, requestedInstitutio
     },
     reason: parsed.data.changeReason,
   });
+
+  const { data: classTeacher } = await supabase
+    .from("section_class_teacher_assignments")
+    .select("faculty_user_id")
+    .eq("section_id", data.section_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+  await ensureVerifiedTestScopeMemberships({
+    scopeIds: [(data as { scope_id?: string | null }).scope_id ?? null],
+    userIds: [classTeacher?.faculty_user_id ?? null],
+  });
+
   return data as StudentAcademicEnrolment;
 }
 

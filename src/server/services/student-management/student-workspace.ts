@@ -24,6 +24,8 @@ import {
   listStudentCampusTransferHistory,
   sessionMayInitiateAcademicCampusTransfer,
 } from "@/server/services/campuses/transfer";
+import { listCampusAcademicsFaculty } from "@/server/services/academic-mapping/campus-setup";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { getStudentById } from "@/server/services/student-management/students";
 import type { AcademicComplianceSubmissionStatus, AcademicDocumentAllowedMime } from "@/types/academic-document-compliance";
 import type { AcademicDocumentUploadInput } from "@/types/academic-documents";
@@ -39,6 +41,8 @@ import type {
   StudentCourseSubject,
   StudentEditContext,
   StudentEnrolmentSummary,
+  StudentFacultyMentoringHouseOption,
+  StudentFacultyMentoringPreview,
   StudentPlacementSummary,
   StudentProfileLazySection,
   StudentSemesterAttendanceSummary,
@@ -118,87 +122,231 @@ async function loadStudentAccountMeta(
   };
 }
 
+/**
+ * Enrolment rows + labels with zero PostgREST embeds.
+ * Any embed on student_academic_enrolments under MODULE_ADMIN RLS has timed out
+ * (SQLSTATE 57014 → 25P02 cascade) on Production under concurrent desk load.
+ * Measured: FK-only ~0.3s vs shallow-embed ~2.6s for the same LOKI probe.
+ */
 async function loadEnrolments(
   supabase: ServerClient,
   studentProfileId: string,
   institutionId: string,
 ): Promise<StudentEnrolmentSummary[]> {
-  const { data, error } = await supabase
-    .from("student_academic_enrolments")
-    .select(
-      `
-      id,
-      programme_id,
-      batch_id,
-      semester_id,
-      section_id,
-      specialization_id,
-      status,
-      effective_from,
-      effective_to,
-      change_reason,
-      created_at,
-      programmes(name, code),
-      batches(name, code, academic_year_id, academic_years(id, name, code)),
-      semesters(name, sequence_no),
-      sections(name, code, campus_id, campuses(name, code)),
-      specializations(name),
-      admission_awarding_universities(name, code)
-    `,
-    )
-    .eq("student_profile_id", studentProfileId)
-    .eq("institution_id", institutionId)
-    .order("effective_from", { ascending: false })
-    .order("created_at", { ascending: false });
+  const { withBoundedRetry } = await import("@/lib/network/bounded-retry");
 
-  if (error) {
-    logger.error("Student workspace enrolment load failed", { code: error.code });
+  const rows = await withBoundedRetry(
+    async () => {
+      const { data, error } = await supabase
+        .from("student_academic_enrolments")
+        .select(
+          "id, programme_id, batch_id, semester_id, section_id, specialization_id, awarding_university_id, status, effective_from, effective_to, change_reason, created_at",
+        )
+        .eq("student_profile_id", studentProfileId)
+        .eq("institution_id", institutionId)
+        .order("effective_from", { ascending: false })
+        .order("created_at", { ascending: false });
+
+      if (error) {
+        const code = error.code ?? "";
+        if (
+          code === "57014" ||
+          code === "25P02" ||
+          /timeout|aborted/i.test(`${code} ${error.message ?? ""}`)
+        ) {
+          throw Object.assign(new Error(error.message || code || "enrolment_load_transient"), {
+            code,
+          });
+        }
+        logger.error("Student workspace enrolment load failed", { code });
+        throw new AppError("INTERNAL_ERROR");
+      }
+      return data ?? [];
+    },
+    {
+      attempts: 3,
+      baseDelayMs: 250,
+      shouldRetry: (error: unknown) => {
+        if (error instanceof AppError) return false;
+        const code =
+          error && typeof error === "object" && "code" in error
+            ? String((error as { code?: unknown }).code ?? "")
+            : "";
+        const message = error instanceof Error ? error.message : String(error);
+        return code === "57014" || code === "25P02" || /timeout|aborted/i.test(`${code} ${message}`);
+      },
+    },
+  ).catch((error: unknown) => {
+    if (error instanceof AppError) throw error;
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code ?? "")
+        : "UNKNOWN";
+    logger.error("Student workspace enrolment load failed", { code });
     throw new AppError("INTERNAL_ERROR");
-  }
+  });
 
-  return (data ?? []).map((raw) => {
-    const row = raw as Record<string, unknown>;
-    const programme = one(row.programmes as Embedded<{ name?: string; code?: string }>);
-    const batch = one(
-      row.batches as Embedded<{
-        name?: string;
-        code?: string | null;
-        academic_year_id?: string | null;
-        academic_years?: Embedded<{ id?: string; name?: string; code?: string | null }>;
-      }>,
-    );
-    const academicYear = batch ? one(batch.academic_years) : null;
-    const semester = one(
-      row.semesters as Embedded<{ name?: string; sequence_no?: number | null }>,
-    );
-    const section = one(
-      row.sections as Embedded<{
-        name?: string;
-        code?: string | null;
-        campus_id?: string | null;
-        campuses?: Embedded<{ name?: string; code?: string | null }>;
-      }>,
-    );
-    const sectionCampus = section ? one(section.campuses) : null;
-    const specialization = one(row.specializations as Embedded<{ name?: string }>);
-    const university = one(
-      row.admission_awarding_universities as Embedded<{ name?: string; code?: string | null }>,
-    );
+  if (rows.length === 0) return [];
+
+  const programmeIds = [...new Set(rows.map((r) => String(r.programme_id)).filter(Boolean))];
+  const batchIds = [...new Set(rows.map((r) => String(r.batch_id)).filter(Boolean))];
+  const semesterIds = [...new Set(rows.map((r) => String(r.semester_id)).filter(Boolean))];
+  const sectionIds = [...new Set(rows.map((r) => String(r.section_id)).filter(Boolean))];
+  const specializationIds = [
+    ...new Set(rows.map((r) => textOrNull(r.specialization_id)).filter((id): id is string => Boolean(id))),
+  ];
+  const universityIds = [
+    ...new Set(
+      rows.map((r) => textOrNull(r.awarding_university_id)).filter((id): id is string => Boolean(id)),
+    ),
+  ];
+
+  const [programmesRes, batchesRes, semestersRes, sectionsRes, specializationsRes, universitiesRes] =
+    await Promise.all([
+      programmeIds.length
+        ? supabase.from("programmes").select("id, name, code").in("id", programmeIds).limit(50)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+      batchIds.length
+        ? supabase
+            .from("batches")
+            .select("id, name, code, academic_year_id")
+            .in("id", batchIds)
+            .limit(50)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+      semesterIds.length
+        ? supabase
+            .from("semesters")
+            .select("id, name, sequence_no")
+            .in("id", semesterIds)
+            .limit(50)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+      sectionIds.length
+        ? supabase
+            .from("sections")
+            .select("id, name, code, campus_id")
+            .in("id", sectionIds)
+            .limit(50)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+      specializationIds.length
+        ? supabase.from("specializations").select("id, name").in("id", specializationIds).limit(50)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+      universityIds.length
+        ? supabase
+            .from("admission_awarding_universities")
+            .select("id, name, code")
+            .in("id", universityIds)
+            .limit(50)
+        : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+    ]);
+
+  const programmeById = new Map(
+    (programmesRes.data ?? []).map((row) => [
+      String(row.id),
+      { name: textOrNull(row.name), code: textOrNull(row.code) },
+    ]),
+  );
+  const batchById = new Map(
+    (batchesRes.data ?? []).map((row) => [
+      String(row.id),
+      {
+        name: textOrNull(row.name),
+        code: textOrNull(row.code),
+        academicYearId: textOrNull(row.academic_year_id),
+      },
+    ]),
+  );
+  const semesterById = new Map(
+    (semestersRes.data ?? []).map((row) => [
+      String(row.id),
+      {
+        name: textOrNull(row.name),
+        sequenceNo: row.sequence_no != null ? Number(row.sequence_no) : null,
+      },
+    ]),
+  );
+  const sectionById = new Map(
+    (sectionsRes.data ?? []).map((row) => [
+      String(row.id),
+      {
+        name: textOrNull(row.name),
+        code: textOrNull(row.code),
+        campusId: textOrNull(row.campus_id),
+      },
+    ]),
+  );
+  const specializationById = new Map(
+    (specializationsRes.data ?? []).map((row) => [String(row.id), textOrNull(row.name)]),
+  );
+  const universityById = new Map(
+    (universitiesRes.data ?? []).map((row) => [
+      String(row.id),
+      textOrNull(row.name) ?? textOrNull(row.code),
+    ]),
+  );
+
+  const yearIds = [
+    ...new Set(
+      [...batchById.values()]
+        .map((b) => b.academicYearId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const campusIds = [
+    ...new Set(
+      [...sectionById.values()].map((s) => s.campusId).filter((id): id is string => Boolean(id)),
+    ),
+  ];
+
+  const [yearsRes, campusesRes] = await Promise.all([
+    yearIds.length
+      ? supabase.from("academic_years").select("id, name, code").in("id", yearIds).limit(50)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+    campusIds.length
+      ? supabase.from("campuses").select("id, name, code").in("id", campusIds).limit(50)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+  ]);
+
+  const yearById = new Map(
+    (yearsRes.data ?? []).map((row) => [
+      String(row.id),
+      {
+        name: textOrNull(row.name),
+        code: textOrNull(row.code),
+      },
+    ]),
+  );
+  const campusById = new Map(
+    (campusesRes.data ?? []).map((row) => [
+      String(row.id),
+      {
+        name: textOrNull(row.name),
+        code: textOrNull(row.code),
+      },
+    ]),
+  );
+
+  return rows.map((row) => {
+    const programme = programmeById.get(String(row.programme_id));
+    const batch = batchById.get(String(row.batch_id));
+    const academicYearId = batch?.academicYearId ?? null;
+    const academicYear = academicYearId ? yearById.get(academicYearId) : null;
+    const semester = semesterById.get(String(row.semester_id));
+    const section = sectionById.get(String(row.section_id));
+    const sectionCampusId = section?.campusId ?? null;
+    const sectionCampus = sectionCampusId ? campusById.get(sectionCampusId) : null;
+    const specializationId = textOrNull(row.specialization_id);
+    const universityId = textOrNull(row.awarding_university_id);
 
     const academicYearLabel = academicYear
       ? academicYear.code && academicYear.name
         ? `${academicYear.code} — ${academicYear.name}`
-        : textOrNull(academicYear.name) ?? textOrNull(academicYear.code)
+        : academicYear.name ?? academicYear.code
       : null;
 
     const sectionCampusLabel = sectionCampus
       ? sectionCampus.name && sectionCampus.code
         ? `${sectionCampus.name} (${sectionCampus.code})`
-        : textOrNull(sectionCampus.name) ?? textOrNull(sectionCampus.code)
-      : null;
-
-    const awardingUniversityName = university
-      ? textOrNull(university.name) ?? textOrNull(university.code)
+        : sectionCampus.name ?? sectionCampus.code
       : null;
 
     return {
@@ -208,19 +356,19 @@ async function loadEnrolments(
       programmeCode: String(programme?.code ?? ""),
       batchId: String(row.batch_id),
       batchName: String(batch?.name ?? "—"),
-      batchCode: textOrNull(batch?.code),
-      academicYearId: textOrNull(batch?.academic_year_id),
+      batchCode: batch?.code ?? null,
+      academicYearId,
       academicYearLabel,
       semesterId: String(row.semester_id),
       semesterName: String(semester?.name ?? "—"),
-      semesterSequence: semester?.sequence_no != null ? Number(semester.sequence_no) : null,
+      semesterSequence: semester?.sequenceNo ?? null,
       sectionId: String(row.section_id),
       sectionName: String(section?.name ?? "—"),
-      sectionCampusId: textOrNull(section?.campus_id),
+      sectionCampusId,
       sectionCampusLabel,
-      specializationId: textOrNull(row.specialization_id),
-      specializationName: textOrNull(specialization?.name),
-      awardingUniversityName,
+      specializationId,
+      specializationName: specializationId ? (specializationById.get(specializationId) ?? null) : null,
+      awardingUniversityName: universityId ? (universityById.get(universityId) ?? null) : null,
       status: String(row.status) === "ACTIVE" ? "ACTIVE" : "CLOSED",
       effectiveFrom: String(row.effective_from),
       effectiveTo: textOrNull(row.effective_to),
@@ -758,9 +906,10 @@ async function loadStudentPlacementsSummary(
   studentProfileId: string,
   institutionId: string,
 ): Promise<StudentPlacementSummary> {
+  // Flat house + mentor lookups — avoid nested mentor embed under RLS (57014 risk).
   const houseRes = await supabase
     .from("student_house_assignments")
-    .select("academic_houses(id, code, name, academic_house_mentor_assignments(status, faculty_user_id))")
+    .select("house_id, academic_houses(id, code, name)")
     .eq("student_profile_id", studentProfileId)
     .eq("status", "ACTIVE")
     .maybeSingle();
@@ -775,29 +924,30 @@ async function loadStudentPlacementsSummary(
         id?: string;
         code?: string | null;
         name?: string;
-        academic_house_mentor_assignments?: Embedded<{
-          status?: string;
-          faculty_user_id?: string | null;
-        }>;
       }>,
     );
     if (house) {
       houseName = textOrNull(house.name);
       houseCode = textOrNull(house.code);
-      const mentors = Array.isArray(house.academic_house_mentor_assignments)
-        ? house.academic_house_mentor_assignments
-        : house.academic_house_mentor_assignments
-          ? [house.academic_house_mentor_assignments]
-          : [];
-      const mentorUserId = textOrNull(mentors.find((m) => m.status === "ACTIVE")?.faculty_user_id);
-      if (mentorUserId) {
-        const { data: fp } = await supabase
-          .from("faculty_profiles")
-          .select("full_name")
-          .eq("user_id", mentorUserId)
-          .eq("institution_id", institutionId)
+      const houseId = textOrNull(house.id) ?? textOrNull((houseRes.data as { house_id?: string }).house_id);
+      if (houseId) {
+        const { data: mentorRow } = await supabase
+          .from("academic_house_mentor_assignments")
+          .select("faculty_user_id")
+          .eq("house_id", houseId)
+          .eq("status", "ACTIVE")
+          .limit(1)
           .maybeSingle();
-        mentorName = textOrNull(fp?.full_name);
+        const mentorUserId = textOrNull(mentorRow?.faculty_user_id);
+        if (mentorUserId) {
+          const { data: fp } = await supabase
+            .from("faculty_profiles")
+            .select("full_name")
+            .eq("user_id", mentorUserId)
+            .eq("institution_id", institutionId)
+            .maybeSingle();
+          mentorName = textOrNull(fp?.full_name);
+        }
       }
     }
   }
@@ -1213,6 +1363,283 @@ export async function loadStudentCompleteRecord(
   };
 }
 
+async function loadCampusHouseOptions(
+  supabase: ServerClient,
+  institutionId: string,
+  campusId: string | null,
+): Promise<StudentFacultyMentoringHouseOption[]> {
+  if (!campusId) return [];
+  const { data: houses, error } = await supabase
+    .from("academic_houses")
+    .select("id, code, name, status, campus_id")
+    .eq("campus_id", campusId)
+    .order("display_order", { ascending: true })
+    .order("name", { ascending: true })
+    .limit(200);
+  if (error) {
+    logger.error("Student edit house options failed", { code: error.code });
+    return [];
+  }
+  const active = (houses ?? []).filter((row) => String(row.status) === "ACTIVE");
+  const houseIds = active.map((row) => String(row.id));
+  const mentorNameByHouse = new Map<string, string>();
+  const mentorUserByHouse = new Map<string, string>();
+  const studentCountByHouse = new Map<string, number>();
+  if (houseIds.length > 0) {
+    const [{ data: mentors }, { data: houseStudents }] = await Promise.all([
+      supabase
+        .from("academic_house_mentor_assignments")
+        .select("house_id, faculty_user_id, status")
+        .in("house_id", houseIds)
+        .eq("status", "ACTIVE")
+        .limit(200),
+      supabase
+        .from("student_house_assignments")
+        .select("house_id")
+        .in("house_id", houseIds)
+        .eq("status", "ACTIVE")
+        .limit(5000),
+    ]);
+    for (const row of houseStudents ?? []) {
+      const houseId = String(row.house_id);
+      studentCountByHouse.set(houseId, (studentCountByHouse.get(houseId) ?? 0) + 1);
+    }
+    const facultyIds = [
+      ...new Set((mentors ?? []).map((row) => String(row.faculty_user_id)).filter(Boolean)),
+    ];
+    const nameByUser = new Map<string, string>();
+    if (facultyIds.length > 0) {
+      const { data: profiles } = await supabase
+        .from("faculty_profiles")
+        .select("user_id, full_name")
+        .eq("institution_id", institutionId)
+        .in("user_id", facultyIds)
+        .limit(200);
+      for (const row of profiles ?? []) {
+        nameByUser.set(String(row.user_id), String(row.full_name ?? "Faculty"));
+      }
+    }
+    for (const row of mentors ?? []) {
+      const houseId = String(row.house_id);
+      if (!mentorUserByHouse.has(houseId)) {
+        const mentorUserId = String(row.faculty_user_id);
+        mentorUserByHouse.set(houseId, mentorUserId);
+        mentorNameByHouse.set(houseId, nameByUser.get(mentorUserId) ?? "Faculty");
+      }
+    }
+  }
+  return active.map((row) => ({
+    id: String(row.id),
+    label: `${row.code} — ${row.name}`,
+    mentorName: mentorNameByHouse.get(String(row.id)) ?? null,
+    mentorUserId: mentorUserByHouse.get(String(row.id)) ?? null,
+    studentCount: studentCountByHouse.get(String(row.id)) ?? 0,
+    status: "ACTIVE" as const,
+  }));
+}
+
+async function loadStudentCurrentHouse(
+  supabase: ServerClient,
+  studentProfileId: string,
+  institutionId: string,
+): Promise<{
+  houseId: string | null;
+  houseName: string | null;
+  mentorUserId: string | null;
+  mentorName: string | null;
+}> {
+  const { data, error } = await supabase
+    .from("student_house_assignments")
+    .select("house_id, academic_houses(id, code, name)")
+    .eq("student_profile_id", studentProfileId)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+  if (error || !data) {
+    return { houseId: null, houseName: null, mentorUserId: null, mentorName: null };
+  }
+  const house = one(
+    (data as Record<string, unknown>).academic_houses as Embedded<{
+      id?: string;
+      code?: string | null;
+      name?: string;
+    }>,
+  );
+  if (!house) return { houseId: null, houseName: null, mentorUserId: null, mentorName: null };
+  const houseId = textOrNull(house.id) ?? textOrNull((data as { house_id?: string }).house_id);
+  let mentorUserId: string | null = null;
+  let mentorName: string | null = null;
+  if (houseId) {
+    const { data: mentorRow } = await supabase
+      .from("academic_house_mentor_assignments")
+      .select("faculty_user_id")
+      .eq("house_id", houseId)
+      .eq("status", "ACTIVE")
+      .limit(1)
+      .maybeSingle();
+    mentorUserId = textOrNull(mentorRow?.faculty_user_id);
+    if (mentorUserId) {
+      const { data: fp } = await supabase
+        .from("faculty_profiles")
+        .select("full_name")
+        .eq("user_id", mentorUserId)
+        .eq("institution_id", institutionId)
+        .maybeSingle();
+      mentorName = textOrNull(fp?.full_name);
+    }
+  }
+  return {
+    houseId,
+    houseName: house.code ? `${house.code} — ${house.name}` : textOrNull(house.name),
+    mentorUserId,
+    mentorName,
+  };
+}
+
+/**
+ * Preview subject faculty, class teacher, and house/mentor for selected placement selectors.
+ * Reuses faculty_assignments, section_class_teacher_assignments, and academic houses — no
+ * student-specific faculty mapping.
+ */
+export async function loadStudentFacultyMentoringPreview(input: {
+  studentProfileId: string;
+  programmeId: string;
+  batchId: string;
+  semesterId: string;
+  sectionId: string;
+}): Promise<StudentFacultyMentoringPreview> {
+  requireConfigured();
+  const session = await requireAcademicAdmin();
+  assertCanManagePeople(session.roles);
+  const student = await getStudentById(input.studentProfileId);
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+  const campusId = textOrNull(
+    (student as { current_campus_id?: string | null }).current_campus_id,
+  );
+
+  const enrolmentLike: StudentEnrolmentSummary = {
+    id: "preview",
+    programmeId: input.programmeId,
+    programmeName: "",
+    programmeCode: "",
+    batchId: input.batchId,
+    batchName: "",
+    batchCode: null,
+    academicYearId: null,
+    academicYearLabel: null,
+    semesterId: input.semesterId,
+    semesterName: "",
+    semesterSequence: null,
+    sectionId: input.sectionId,
+    sectionName: "",
+    sectionCampusId: campusId,
+    sectionCampusLabel: null,
+    specializationId: null,
+    specializationName: null,
+    awardingUniversityName: null,
+    status: "ACTIVE",
+    effectiveFrom: "",
+    effectiveTo: null,
+    changeReason: null,
+    createdAt: "",
+  };
+
+  const [subjectsMap, classTeacherRes, houseOptions, currentHouse, sectionRes, facultyOptions] =
+    await Promise.all([
+      loadSubjectsByEnrolment(supabase, institutionId, [enrolmentLike]),
+      supabase
+        .from("section_class_teacher_assignments")
+        .select(
+          "faculty_user_id, effective_from, status, users!section_class_teacher_assignments_faculty_user_id_fkey(full_name)",
+        )
+        .eq("section_id", input.sectionId)
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .order("effective_from", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      loadCampusHouseOptions(supabase, institutionId, campusId),
+      loadStudentCurrentHouse(supabase, input.studentProfileId, institutionId),
+      supabase
+        .from("sections")
+        .select("id, name")
+        .eq("id", input.sectionId)
+        .eq("institution_id", institutionId)
+        .maybeSingle(),
+      listCampusAcademicsFaculty().catch(() => []),
+    ]);
+
+  let classTeacherUserId: string | null = null;
+  let classTeacherName: string | null = null;
+  let classTeacherEffectiveFrom: string | null = null;
+  let classTeacherInaccessible = false;
+  if (!classTeacherRes.error && classTeacherRes.data) {
+    classTeacherUserId = textOrNull(classTeacherRes.data.faculty_user_id);
+    const user = one(
+      (classTeacherRes.data as Record<string, unknown>).users as Embedded<{ full_name?: string }>,
+    );
+    classTeacherName = textOrNull(user?.full_name);
+    classTeacherEffectiveFrom = textOrNull(classTeacherRes.data.effective_from);
+  } else {
+    // Authenticated RLS may hide ACTIVE null-scope Class Teacher rows from TEST actors.
+    // Service-role existence check is read-only and used only to avoid a misleading "Not assigned".
+    try {
+      const service = createServiceRoleClient();
+      const { data: hidden } = await service
+        .from("section_class_teacher_assignments")
+        .select("id, faculty_user_id, scope_id, status")
+        .eq("section_id", input.sectionId)
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .order("effective_from", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (hidden?.id) {
+        classTeacherInaccessible = true;
+      }
+    } catch {
+      // Leave inaccessible=false when service role is unavailable.
+    }
+  }
+
+  const { count: sectionStudentCount } = await supabase
+    .from("student_academic_enrolments")
+    .select("id", { count: "exact", head: true })
+    .eq("section_id", input.sectionId)
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE");
+
+  return {
+    programmeId: input.programmeId,
+    batchId: input.batchId,
+    semesterId: input.semesterId,
+    sectionId: input.sectionId,
+    sectionName: textOrNull(sectionRes.data?.name),
+    sectionStudentCount: sectionStudentCount ?? 0,
+    subjectFaculty: subjectsMap.preview ?? subjectsMap["preview"] ?? [],
+    classTeacherUserId,
+    classTeacherName,
+    classTeacherEffectiveFrom,
+    classTeacherInaccessible,
+    facultyOptions: (facultyOptions ?? []).map((row) => ({
+      userId: row.userId,
+      fullName: row.fullName,
+      employeeId: row.employeeId,
+    })),
+    houses: houseOptions,
+    currentHouseId: currentHouse.houseId,
+    currentHouseName: currentHouse.houseName,
+    currentMentorUserId: currentHouse.mentorUserId,
+    currentMentorName: currentHouse.mentorName,
+    setupLinks: {
+      facultyAssignments: "/academics/admin/academic?tab=faculty-assignments",
+      sections: "/academics/admin/academic?tab=sections",
+      houses: "/academics/admin/academic?tab=houses",
+      mentors: "/academics/admin/academic?tab=mentors",
+    },
+  };
+}
+
 export async function loadStudentEditContext(
   studentId: string,
 ): Promise<StudentEditContext> {
@@ -1224,8 +1651,16 @@ export async function loadStudentEditContext(
   const institutionId = session.user.institution_id;
   const currentCampusId = textOrNull(student.current_campus_id);
 
-  const [instCampus, accountMeta, enrolments, academicOptionsRes, docsResult, complianceSubmissions] =
-    await Promise.all([
+  const [
+    instCampus,
+    accountMeta,
+    enrolments,
+    academicOptionsRes,
+    docsResult,
+    complianceSubmissions,
+    houseOptions,
+    currentHouse,
+  ] = await Promise.all([
       loadInstitutionAndCampus(supabase, institutionId, currentCampusId),
       loadStudentAccountMeta(supabase, student.user_id, institutionId),
       loadEnrolments(supabase, student.id, institutionId),
@@ -1239,6 +1674,8 @@ export async function loadStudentEditContext(
         })
         .catch(() => ({ persistence: "UNAVAILABLE" as const, items: [], total: 0, message: null })),
       loadComplianceSubmissions(supabase, student.id, institutionId),
+      loadCampusHouseOptions(supabase, institutionId, currentCampusId),
+      loadStudentCurrentHouse(supabase, student.id, institutionId),
     ]);
 
   const currentEnrolment = enrolments.find((row) => row.status === "ACTIVE") ?? null;
@@ -1261,6 +1698,11 @@ export async function loadStudentEditContext(
     complianceSubmissions,
     canUploadDocuments: student.status === "ACTIVE",
     canArchiveDocuments: true,
+    houseOptions,
+    currentHouseId: currentHouse.houseId,
+    currentHouseName: currentHouse.houseName,
+    currentMentorUserId: currentHouse.mentorUserId,
+    currentMentorName: currentHouse.mentorName,
   };
 }
 

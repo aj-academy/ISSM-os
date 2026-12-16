@@ -97,7 +97,8 @@ export default async function FacultyDashboardPage() {
             marksHref="/academics/faculty/marks"
             notificationsHref="/academics/faculty/notifications"
             announcementsHref="/academics/faculty/announcements"
-            documentsHref="/academics/faculty/documents"
+            documentsHref="/academics/faculty/teaching-materials"
+            documentsLabel="Teaching Materials"
             showQuickActions={false}
           />
         </>
@@ -111,7 +112,7 @@ export default async function FacultyDashboardPage() {
                 compact
                 label="My classes"
                 value={data.activeClassCount}
-                href="/academics/faculty/classes"
+                href="/academics/faculty/timetable"
               />
               <MetricCard compact label="Subjects" value={data.subjectCount} />
               <MetricCard compact label="Sections" value={data.sectionCount} />
@@ -139,7 +140,7 @@ export default async function FacultyDashboardPage() {
             <DashboardMetricBars
               title="My teaching load"
               items={[
-                { label: "Classes", value: data.activeClassCount, href: "/academics/faculty/classes" },
+                { label: "Classes", value: data.activeClassCount, href: "/academics/faculty/timetable" },
                 { label: "Subjects", value: data.subjectCount },
                 { label: "Sections", value: data.sectionCount },
                 { label: "Students", value: data.mappedStudentCount },
@@ -185,7 +186,8 @@ export default async function FacultyDashboardPage() {
             marksHref="/academics/faculty/marks"
             notificationsHref="/academics/faculty/notifications"
             announcementsHref="/academics/faculty/announcements"
-            documentsHref="/academics/faculty/documents"
+            documentsHref="/academics/faculty/teaching-materials"
+            documentsLabel="Teaching Materials"
             showQuickActions={false}
           />
 
@@ -225,8 +227,8 @@ export default async function FacultyDashboardPage() {
                   </CardHeader>
                   <CardContent className="flex flex-wrap gap-2 p-4 pt-0">
                     <QuickAction
-                      href={`/academics/faculty/classes/${row.assignmentId}`}
-                      label="Open class"
+                      href="/academics/faculty/timetable"
+                      label="Open timetable"
                       variant="outline"
                     />
                   </CardContent>

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  academicYearCreateInputSchema,
   academicYearInputSchema,
   batchInputSchema,
+  linkProgrammeAcademicYearSchema,
   programmeInputSchema,
   sectionInputSchema,
   semesterInputSchema,
@@ -46,6 +48,42 @@ describe("academic master validation", () => {
       endsOn: "2027-06-30",
     });
     expect(result.success).toBe(true);
+  });
+
+  it("requires a programme when creating an academic year", () => {
+    expect(
+      academicYearCreateInputSchema.safeParse({
+        code: "ACY25",
+        name: "Academic Year 25",
+        startsOn: "2025-07-01",
+        endsOn: "2026-06-30",
+      }).success,
+    ).toBe(false);
+    expect(
+      academicYearCreateInputSchema.safeParse({
+        code: "ACY25",
+        name: "Academic Year 25",
+        startsOn: "2025-07-01",
+        endsOn: "2026-06-30",
+        programmeId: "d5201b9f-8695-46d2-a581-0f677ef355ca",
+      }).success,
+    ).toBe(true);
+  });
+
+  it("requires explicit confirm for programme–year cohort link", () => {
+    expect(
+      linkProgrammeAcademicYearSchema.safeParse({
+        academicYearId: "5c1e2dd3-2b99-4e56-a165-69122901c893",
+        programmeId: "d5201b9f-8695-46d2-a581-0f677ef355ca",
+      }).success,
+    ).toBe(false);
+    expect(
+      linkProgrammeAcademicYearSchema.safeParse({
+        academicYearId: "5c1e2dd3-2b99-4e56-a165-69122901c893",
+        programmeId: "d5201b9f-8695-46d2-a581-0f677ef355ca",
+        confirm: "link-programme-cohort",
+      }).success,
+    ).toBe(true);
   });
 
   it("MASTER-09 rejects a non-positive semester sequence", () => {

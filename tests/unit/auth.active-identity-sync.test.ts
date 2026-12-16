@@ -42,7 +42,10 @@ describe("cross-tab active auth identity sync", () => {
     expect(guard).toContain('window.addEventListener("storage"');
     expect(guard).not.toContain('window.addEventListener("focus"');
     expect(guard).toContain('document.addEventListener("visibilitychange"');
+    // Explicit user action only — auto-reload caused multi-tab ping-pong.
     expect(guard).toContain("window.location.reload()");
+    expect(guard).toContain("blockForStaleIdentity");
+    expect(guard).toContain("skipAnnounce");
     expect(signOut).toContain("broadcastActiveAuthUser(null)");
     expect(authActions).toContain("export async function getCurrentAuthUserIdAction");
   });

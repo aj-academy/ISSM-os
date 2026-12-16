@@ -243,13 +243,22 @@ export function AdmissionsNotificationProvider({
       client = null;
     };
 
+    // Once FEATURE_DISABLED / non-pilot 404 is seen, stop further realtime-token calls
+    // for this mount (accessToken refresh must not re-hit a known-disabled endpoint).
+    let realtimeUnavailable = false;
+
     const fetchTokenConfig = async (): Promise<RealtimeTokenPayload | null> => {
+      if (realtimeUnavailable) return null;
       try {
         const res = await fetch("/api/notifications/realtime-token", {
           method: "GET",
           cache: "no-store",
           credentials: "same-origin",
         });
+        if (res.status === 404 || res.status === 403) {
+          realtimeUnavailable = true;
+          return null;
+        }
         if (!res.ok) return null;
         const json = (await res.json()) as RealtimeTokenPayload;
         if (!json.ok || !json.realtimeUrl || !json.apikey || !json.topic || !json.accessToken) {

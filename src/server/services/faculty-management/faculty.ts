@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
 import { sanitizeSearchTerm } from "@/lib/search";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
+import { validateProfilePhoneInput } from "@/lib/academic/profile-phone";
 import { facultyInputSchema, facultyStatusSchema, zodFieldErrors } from "@/lib/validation/people";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople, assertOwnsFaculty } from "@/server/authz/people";
@@ -623,6 +624,16 @@ export async function updateOwnFacultyProfile(input: {
   if (!before) throw new AppError("NOT_FOUND", "Faculty profile was not found.");
   assertOwnsFaculty(session.user.id, before.user_id);
 
+  const alreadyComplete =
+    String(before.full_name ?? "").trim().length >= 2 &&
+    validateProfilePhoneInput(before.phone, { required: true }).ok;
+  if (alreadyComplete) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Completed faculty profiles are locked. Ask Academics Admin for authorized corrections.",
+    );
+  }
+
   const fullNameRaw = String(input.fullName ?? "").trim();
   if (fullNameRaw.length < 2) {
     throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
@@ -634,9 +645,25 @@ export async function updateOwnFacultyProfile(input: {
       fieldErrors: { fullName: "Display name is too long." },
     });
   }
-  const phoneRaw = input.phone?.trim() ?? "";
-  const phone = phoneRaw.length === 0 ? null : phoneRaw.slice(0, 20);
-  const alternatePhone = optionalText(input.alternatePhone, 20, "alternatePhone", "Alternate phone");
+  const phoneCheck = validateProfilePhoneInput(input.phone, {
+    required: true,
+    fieldLabel: "Contact phone",
+  });
+  if (!phoneCheck.ok) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: { phone: phoneCheck.message },
+    });
+  }
+  const phone = phoneCheck.value;
+  const alternateCheck = validateProfilePhoneInput(input.alternatePhone, {
+    fieldLabel: "Alternate phone",
+  });
+  if (!alternateCheck.ok) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: { alternatePhone: alternateCheck.message },
+    });
+  }
+  const alternatePhone = alternateCheck.value;
   const personalEmail = optionalEmail(input.personalEmail);
   const address = optionalText(input.address, 300, "address", "Address");
   const qualifications = optionalText(input.qualifications, 500, "qualifications", "Qualifications");

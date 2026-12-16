@@ -31,8 +31,10 @@ async function trySilentSessionRefreshOnce(): Promise<"authenticated" | "unauthe
  * chrome from a previous account after another tab in the same browser signs
  * in as a different user or signs out.
  *
- * Always active inside the protected layout (independent of session-policy flags).
- * Never logs out or reloads on transient network errors.
+ * Account-switch detection shows a blocking modal and waits for an explicit
+ * reload. Auto-reload was removed — two tabs with different users previously
+ * re-broadcast on every mount and called location.reload() in a ping-pong loop
+ * (~1s full document reloads), making Faculty (and other) portals unusable.
  */
 export function AuthIdentityGuard({
   renderedUserId,
@@ -42,7 +44,7 @@ export function AuthIdentityGuard({
   children: ReactNode;
 }) {
   const [staleReason, setStaleReason] = useState<StaleReason | null>(null);
-  const reloadingRef = useRef(false);
+  const blockedRef = useRef(false);
   const lastProbeAtRef = useRef(0);
   const refreshAttemptedRef = useRef(false);
 
@@ -51,26 +53,41 @@ export function AuthIdentityGuard({
 
     let cancelled = false;
 
-    const triggerSyncReload = (observedUserId: string | null) => {
-      if (cancelled || reloadingRef.current) return;
-      if (!observedUserId && isLocalSignOutInProgress()) return;
-      reloadingRef.current = true;
-      setStaleReason(observedUserId ? "switched" : "signed_out");
-      if (!observedUserId) {
-        window.location.replace("/login?reason=signed_out");
-        return;
-      }
-      window.location.reload();
+    const blockForStaleIdentity = (reason: StaleReason) => {
+      if (cancelled || blockedRef.current) return;
+      blockedRef.current = true;
+      setStaleReason(reason);
     };
 
-    // Announce this tab's authenticated user to any other open tabs on mount.
-    broadcastActiveAuthUser(renderedUserId);
+    // If another tab already announced a different user, do not overwrite storage
+    // or BroadcastChannel — that re-starts a cross-tab reload war.
+    let skipAnnounce = false;
+    try {
+      const existing = parseStoredActiveAuthUser(
+        window.localStorage.getItem(ACTIVE_AUTH_USER_STORAGE_KEY),
+      );
+      if (existing && hasActiveAuthUserChanged(renderedUserId, existing)) {
+        skipAnnounce = true;
+        blockForStaleIdentity("switched");
+      }
+    } catch {
+      // ignore storage access failures
+    }
+
+    if (!skipAnnounce) {
+      broadcastActiveAuthUser(renderedUserId);
+    }
 
     const onStorage = (event: StorageEvent) => {
       if (event.key !== ACTIVE_AUTH_USER_STORAGE_KEY) return;
       const observed = parseStoredActiveAuthUser(event.newValue);
+      if (!observed) {
+        if (isLocalSignOutInProgress()) return;
+        blockForStaleIdentity("signed_out");
+        return;
+      }
       if (hasActiveAuthUserChanged(renderedUserId, observed)) {
-        triggerSyncReload(observed);
+        blockForStaleIdentity("switched");
       }
     };
 
@@ -80,8 +97,13 @@ export function AuthIdentityGuard({
         channel = new BroadcastChannel(ACTIVE_AUTH_BROADCAST_CHANNEL);
         channel.onmessage = (event: MessageEvent<ActiveAuthIdentityMessage>) => {
           const observed = event.data?.userId ?? null;
+          if (!observed) {
+            if (isLocalSignOutInProgress()) return;
+            blockForStaleIdentity("signed_out");
+            return;
+          }
           if (hasActiveAuthUserChanged(renderedUserId, observed)) {
-            triggerSyncReload(observed);
+            blockForStaleIdentity("switched");
           }
         };
       } catch {
@@ -90,14 +112,14 @@ export function AuthIdentityGuard({
     }
 
     const probeServerIdentity = async () => {
-      if (cancelled || reloadingRef.current) return;
+      if (cancelled || blockedRef.current) return;
       const now = Date.now();
       if (now - lastProbeAtRef.current < FOCUS_PROBE_MIN_INTERVAL_MS) return;
       lastProbeAtRef.current = now;
 
       try {
         let probe = await getCurrentAuthUserIdAction();
-        if (cancelled || reloadingRef.current) return;
+        if (cancelled || blockedRef.current) return;
         if (probe.status === "transient") return;
 
         if (probe.status === "unauthenticated") {
@@ -105,14 +127,14 @@ export function AuthIdentityGuard({
           if (!refreshAttemptedRef.current) {
             refreshAttemptedRef.current = true;
             const refreshResult = await trySilentSessionRefreshOnce();
-            if (cancelled || reloadingRef.current) return;
+            if (cancelled || blockedRef.current) return;
             if (refreshResult !== "authenticated") return;
             probe = await getCurrentAuthUserIdAction();
-            if (cancelled || reloadingRef.current) return;
+            if (cancelled || blockedRef.current) return;
             if (probe.status === "transient") return;
             if (probe.status === "authenticated" && probe.userId) {
               if (hasActiveAuthUserChanged(renderedUserId, probe.userId)) {
-                triggerSyncReload(probe.userId);
+                blockForStaleIdentity("switched");
               }
             }
             return;
@@ -121,7 +143,7 @@ export function AuthIdentityGuard({
         }
 
         if (hasActiveAuthUserChanged(renderedUserId, probe.userId)) {
-          triggerSyncReload(probe.userId);
+          blockForStaleIdentity("switched");
         }
       } catch {
         // Transient client/network failure — do not reload or disrupt work.
@@ -170,8 +192,8 @@ export function AuthIdentityGuard({
             </h2>
             <p id="issm-identity-sync-body" className="mt-2 text-sm text-muted-foreground">
               {staleReason === "signed_out"
-                ? "Your session ended in another tab. Reloading to return to sign-in."
-                : "Another account signed in on this browser. Reloading this tab so permissions and workspace data match the active session."}
+                ? "Your session ended in another tab. Continue to sign-in when you are ready."
+                : "Another account signed in on this browser. Reload this tab when you want permissions and workspace data to match the active session."}
             </p>
             <div className="mt-4 flex justify-end">
               <Button

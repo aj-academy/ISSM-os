@@ -67,7 +67,7 @@ export const coordinatorNavLinks: NavLink[] = [
     group: "Operations",
   },
   {
-    href: academicsPath("/academics/coordinator/assessments/reports"),
+    href: academicsPath("/academics/coordinator/reports"),
     label: "Reports",
     key: "reports",
     icon: "ChartNoAxesCombined",
@@ -102,13 +102,6 @@ export const facultyNavLinks: NavLink[] = [
     label: "Attendance",
     key: "attendance",
     icon: "ClipboardCheck",
-    group: "My Work",
-  },
-  {
-    href: academicsPath("/academics/faculty/classes"),
-    label: "Classes",
-    key: "classes",
-    icon: "BookOpen",
     group: "My Work",
   },
   {

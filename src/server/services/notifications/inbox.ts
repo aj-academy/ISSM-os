@@ -5,11 +5,13 @@ import { AppError } from "@/lib/errors/app-error";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { NotificationImportance, NotificationItem } from "@/types/notifications";
-import { ROLE_HOME, type RoleCode } from "@/types/roles";
+import { isGlobalSuperAdminRole, isModuleAdminRole, ROLE_HOME, type RoleCode } from "@/types/roles";
 import { rewriteLegacyAcademicPath } from "@/lib/modules/paths";
 
 export function notificationsPathForRoles(roles: RoleCode[]) {
-  if (roles.includes("SUPER_ADMIN")) return "/academics/admin/notifications";
+  if (isGlobalSuperAdminRole(roles) || isModuleAdminRole(roles)) {
+    return "/academics/admin/notifications";
+  }
   if (roles.includes("FACULTY_COORDINATOR")) return "/academics/coordinator/notifications";
   if (roles.includes("FACULTY")) return "/academics/faculty/notifications";
   if (roles.includes("STUDENT")) return "/academics/student/notifications";

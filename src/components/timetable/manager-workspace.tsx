@@ -414,13 +414,15 @@ export function TimetableManagerWorkspace({
       startTime: row.startTime,
       endTime: row.endTime,
       room: null,
-      status: "SCHEDULED",
+      status: "SCHEDULED" as const,
+      publicationStatus: "DRAFT" as const,
       subjectName: row.subjectName,
       facultyName: row.facultyName,
       programmeName: programmeLabel,
       batchName: "",
       semesterName: semesterLabel,
       sectionName: sectionLabel,
+      campusName: null,
       pending: true,
     }));
   }, [
@@ -581,7 +583,12 @@ export function TimetableManagerWorkspace({
     setHistoryItems(result.items ?? []);
   }
 
-  function addOrUpdatePending(row: TimetableSlotAssignmentInput): string | null {
+  async function saveDraftPeriod(row: TimetableSlotAssignmentInput): Promise<string | null> {
+    if (!appliedSectionId) {
+      const msg = "Select a section before saving a period.";
+      setAssignError(msg);
+      return msg;
+    }
     const conflict = pendingAllocations.some(
       (existing) =>
         existing.clientKey !== row.clientKey &&
@@ -589,7 +596,7 @@ export function TimetableManagerWorkspace({
         intervalsOverlap(existing.startTime, existing.endTime, row.startTime, row.endTime),
     );
     if (conflict) {
-      const msg = "Another pending allocation already overlaps this time.";
+      const msg = "Another unsaved allocation already overlaps this time.";
       setAssignError(msg);
       return msg;
     }
@@ -604,16 +611,43 @@ export function TimetableManagerWorkspace({
       setAssignError(msg);
       return msg;
     }
-    setPendingAllocations((current) => {
-      const without = current.filter((item) => item.clientKey !== row.clientKey);
-      return [...without, row];
+    setAssignError(null);
+    setAssignMessage(null);
+    const result = await saveTimetableDraftBatchAction({
+      sectionId: appliedSectionId,
+      changes: [
+        {
+          clientKey: row.clientKey,
+          facultyAssignmentId: row.facultyAssignmentId,
+          dayOfWeek: row.weekday,
+          effectiveFrom: row.date,
+          startTime: row.startTime,
+          endTime: row.endTime,
+        },
+      ],
     });
+    if (!result.ok) {
+      const detailMsg = result.issues?.length
+        ? `${result.message} ${result.issues.map((issue) => issue.message).join(" ")}`.trim()
+        : result.message;
+      setAssignError(detailMsg);
+      report(
+        { ok: false, message: detailMsg },
+        { error: "Unable to save this draft period. Please try again." },
+      );
+      return detailMsg;
+    }
+    setPendingAllocations((current) => current.filter((item) => item.clientKey !== row.clientKey));
     setSlotPrefill(null);
     setQueuedSlotPrefill(null);
     setEditingPending(null);
     setSlotGuidance(null);
-    setAssignError(null);
-    setAssignMessage("Allocation added as pending. Click Assign Timetable to save.");
+    setAssignMessage(result.message);
+    report(
+      { ok: true, message: result.message },
+      { success: "Draft period saved. Publish separately when ready." },
+    );
+    softRefresh();
     return null;
   }
 
@@ -625,9 +659,10 @@ export function TimetableManagerWorkspace({
     let handedToTransition = false;
     try {
       const accepted = await ask("SAVE", {
-        title: "Assign this timetable?",
-        message: "Are you sure you want to save these changes?",
-        confirmLabel: "Save",
+        title: "Save draft periods?",
+        message:
+          "These periods will be saved as Draft only. They will not be published to students until you publish each period.",
+        confirmLabel: "Save drafts",
       });
       if (!accepted) return;
       setAssignError(null);
@@ -653,7 +688,7 @@ export function TimetableManagerWorkspace({
             setAssignError(detailMsg);
             report(
               { ok: false, message: detailMsg },
-              { error: "Unable to assign this timetable. Please try again." },
+              { error: "Unable to save draft periods. Please try again." },
             );
             return;
           }
@@ -661,7 +696,7 @@ export function TimetableManagerWorkspace({
           setAssignMessage(result.message);
           report(
             { ok: true, message: result.message },
-            { partial: (result.issues?.length ?? 0) > 0, success: "Timetable assigned." },
+            { partial: (result.issues?.length ?? 0) > 0, success: "Draft periods saved." },
           );
           softRefresh();
         } finally {
@@ -1355,7 +1390,7 @@ export function TimetableManagerWorkspace({
           {pendingAllocations.length > 0 ? (
             <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50/60 p-3">
               <p className="text-[13px] font-semibold text-amber-950">
-                Pending allocations ({pendingAllocations.length})
+                Unsaved allocations ({pendingAllocations.length})
               </p>
               <ul className="space-y-1 text-[13px] text-amber-950">
                 {pendingAllocations.map((row) => (
@@ -1409,8 +1444,9 @@ export function TimetableManagerWorkspace({
       {!lockClassContext ? (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--issm-line)] pt-3">
           <p className="text-[12px] text-[var(--issm-muted)]">
-            Pending allocations stay local until Assign Timetable succeeds. Faculty My Timetable shows
-            saved drafts and published classes for the assigned faculty.
+            Matched teaching assignments save as Draft immediately. Remaining queued rows below stay
+            local until Save Drafts. Faculty My Timetable shows Draft and Published periods; students
+            see Published only. Use Publish on a period detail — drafts are never auto-published.
           </p>
           <Button
             type="button"
@@ -1419,9 +1455,9 @@ export function TimetableManagerWorkspace({
             onClick={assignTimetable}
             data-action="ASSIGN_TIMETABLE"
             loading={assignPending}
-            loadingLabel="Assigning…"
+            loadingLabel="Saving drafts…"
           >
-            Assign Timetable
+            Save Drafts
           </Button>
         </div>
       ) : null}
@@ -1466,7 +1502,7 @@ export function TimetableManagerWorkspace({
             setQueuedSlotPrefill(null);
             setEditingPending(null);
           }}
-          onAdd={addOrUpdatePending}
+          onAdd={saveDraftPeriod}
           onIntegratedSave={async (slotInput) => {
             const res = await saveIntegratedTimetableSlotAction({
               sectionId: appliedSectionId,

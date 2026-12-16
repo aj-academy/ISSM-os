@@ -1,245 +1,186 @@
 "use client";
 
-
-
 import Link from "next/link";
-
 import { useRouter } from "next/navigation";
-
 import { useMemo, useState, useTransition } from "react";
-
 import { AcademicsDeskKpiChips } from "@/components/academics/desk/academics-desk-kpi-chips";
 import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
-  FacultyAttendanceSummaryBySubjectDeskTable,
-  FacultyTwiceDailySessionsDeskTable,
-} from "@/components/attendance/attendance-desk-data-tables";
-
-import {
   AcademicIconAction,
   AcademicIconActions,
-  AcademicIconLink,
 } from "@/components/academic/academic-icon-action";
 import { FacultyClassNotConductedDialog } from "@/components/attendance/faculty-class-not-conducted-dialog";
-
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { Button } from "@/components/ui/button";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
+import { openPeriodWiseAttendanceAction } from "@/server/actions/attendance";
+import type { FacultyPeriodClassOption } from "@/types/attendance";
 
-import { displayConductOrLifecycle, TWICE_DAILY_SLOT_DEFAULTS } from "@/lib/attendance/policy";
+export type FacultyAttendanceStatusFilter =
+  | "ALL"
+  | "UPCOMING"
+  | "ELIGIBLE"
+  | "DRAFT"
+  | "SUBMITTED"
+  | "NOT_CONDUCTED"
+  | "LEAVE";
 
-import {
-
-  openPeriodWiseAttendanceAction,
-
-  openTwiceDailyAttendanceAction,
-
-} from "@/server/actions/attendance";
-
-import type {
-
-  FacultyPeriodClassOption,
-
-  FacultyTwiceDailySessionSummary,
-
-} from "@/types/attendance";
-
-import { cn } from "@/lib/utils";
-
-
-
-export type AttendanceModeTab = "MORNING" | "AFTERNOON" | "PERIOD_WISE";
-
-
+type OccurrenceRow = FacultyPeriodClassOption & {
+  id: string;
+  sno: number;
+  sectionLabel: string;
+  conductedLabel: string;
+  submittedLabel: string;
+  statusKey: FacultyAttendanceStatusFilter;
+};
 
 function periodCanMarkNotConducted(row: FacultyPeriodClassOption) {
-
   if (row.collegeLeave) return false;
-
   if (row.conductStatus && row.conductStatus !== "CONDUCTED") return false;
-
   if (row.sessionStatus === "SUBMITTED" || row.sessionStatus === "LOCKED") return false;
-
   return true;
-
 }
-
-
 
 function isNotConductedViewOnly(row: FacultyPeriodClassOption) {
-
   return Boolean(row.conductStatus && row.conductStatus !== "CONDUCTED");
-
 }
 
+function resolveStatusKey(row: FacultyPeriodClassOption): FacultyAttendanceStatusFilter {
+  if (row.collegeLeave) return "LEAVE";
+  if (row.conductStatus && row.conductStatus !== "CONDUCTED") return "NOT_CONDUCTED";
+  if (row.sessionStatus === "SUBMITTED" || row.sessionStatus === "LOCKED") return "SUBMITTED";
+  if (row.sessionStatus === "DRAFT") return "DRAFT";
+  if (row.periodEnded) return "ELIGIBLE";
+  return "UPCOMING";
+}
 
+function sectionContextLabel(row: FacultyPeriodClassOption) {
+  return [row.programmeName, row.batchName, row.semesterName, row.sectionName]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export function FacultyAttendanceLanding({
-
   today,
-
-  initialDate,
-
-  initialMode,
-
-  twiceDaily,
-
-  periodClasses,
-
+  fromDate,
+  toDate,
+  occurrences,
   dateError,
-
   summary,
-
+  institutionTimeZone,
 }: {
-
   today: string;
-
-  initialDate: string;
-
-  initialMode: AttendanceModeTab;
-
-  twiceDaily: FacultyTwiceDailySessionSummary[];
-
-  periodClasses: FacultyPeriodClassOption[];
-
+  fromDate: string;
+  toDate: string;
+  occurrences: FacultyPeriodClassOption[];
   dateError?: string;
-
   summary?: {
     assignedClasses: number;
+    teachingAssignmentCount?: number;
     sessionsConducted: number;
     sessionsSubmitted: number;
     sessionsDraft: number;
-    bySubject: Array<{
-      subjectName: string;
-      sectionLabel: string;
-      conducted: number;
-      submitted: number;
-    }>;
   } | null;
-
+  institutionTimeZone?: string | null;
 }) {
-
   const router = useRouter();
-
   const [pending, startTransition] = useTransition();
-
   const [error, setError] = useState<string | null>(dateError ?? null);
+  const [statusFilter, setStatusFilter] = useState<FacultyAttendanceStatusFilter>("ALL");
+  const [notConductedTarget, setNotConductedTarget] = useState<FacultyPeriodClassOption | null>(
+    null,
+  );
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
-  const [notConductedTarget, setNotConductedTarget] = useState<FacultyPeriodClassOption | null>(null);
+  const mappedRows = useMemo<OccurrenceRow[]>(() => {
+    const ranked = [...occurrences].sort((a, b) => {
+      const rank = (row: FacultyPeriodClassOption) => {
+        const key = resolveStatusKey(row);
+        if (key === "ELIGIBLE" || key === "DRAFT") return 0;
+        if (key === "UPCOMING") return 1;
+        if (key === "SUBMITTED") return 2;
+        return 3;
+      };
+      const diff = rank(a) - rank(b);
+      if (diff !== 0) return diff;
+      return (
+        a.attendanceDate.localeCompare(b.attendanceDate) ||
+        a.startTime.localeCompare(b.startTime) ||
+        a.subjectName.localeCompare(b.subjectName)
+      );
+    });
+    return ranked.map((row, index) => {
+      const statusKey = resolveStatusKey(row);
+      const conducted =
+        row.conductStatus === "CONDUCTED" ||
+        row.sessionStatus === "SUBMITTED" ||
+        row.sessionStatus === "LOCKED";
+      const submitted =
+        row.sessionStatus === "SUBMITTED" || row.sessionStatus === "LOCKED";
+      return {
+        ...row,
+        id: `${row.timetableEntryId}:${row.attendanceDate}`,
+        sno: index + 1,
+        sectionLabel: sectionContextLabel(row),
+        conductedLabel: conducted ? "Yes" : "No",
+        submittedLabel: submitted ? "Yes" : "No",
+        statusKey,
+      };
+    });
+  }, [occurrences]);
 
-  // Actionable sessions (not yet submitted) first, then by start time.
-  const twiceDailyDeskRows = useMemo(
-    () =>
-      twiceDaily.map((row) => ({
-        key: row.classTeacherAssignmentId ?? row.facultyAssignmentId ?? row.sectionId,
-        label: row.label,
-        subjectName: row.subjectName,
-        statusLabel: displayConductOrLifecycle({
-          lifecycleStatus: row.sessionStatus,
-          conductStatus: row.conductStatus,
-          collegeLeave: row.collegeLeave,
-        }),
-        collegeLeave: row.collegeLeave,
-        source: row,
-      })),
-    [twiceDaily],
+  const filteredRows = useMemo(() => {
+    const rows =
+      statusFilter === "ALL"
+        ? mappedRows
+        : mappedRows.filter((row) => row.statusKey === statusFilter);
+    return rows.map((row, index) => ({ ...row, sno: index + 1 }));
+  }, [mappedRows, statusFilter]);
+
+  const liveKpis = useMemo(() => {
+    let upcoming = 0;
+    let eligible = 0;
+    let draft = 0;
+    let submitted = 0;
+    for (const row of mappedRows) {
+      if (row.statusKey === "UPCOMING") upcoming += 1;
+      if (row.statusKey === "ELIGIBLE") eligible += 1;
+      if (row.statusKey === "DRAFT") draft += 1;
+      if (row.statusKey === "SUBMITTED") submitted += 1;
+    }
+    return { upcoming, eligible, draft, submitted };
+  }, [mappedRows]);
+
+  const columns = useMemo<IssmDataTableColumn<OccurrenceRow>[]>(
+    () => [
+      { key: "sno", label: "S.No", getValue: (row) => String(row.sno), sortable: false },
+      {
+        key: "date",
+        label: "Date",
+        getValue: (row) => formatDisplayDate(row.attendanceDate, { timeZone: institutionTimeZone }),
+      },
+      { key: "subject", label: "Subject", getValue: (row) => row.subjectName },
+      { key: "section", label: "Section", getValue: (row) => row.sectionLabel },
+      { key: "conducted", label: "Conducted", getValue: (row) => row.conductedLabel },
+      { key: "submitted", label: "Submitted", getValue: (row) => row.submittedLabel },
+      {
+        key: "actions",
+        label: "Actions",
+        sortable: false,
+        getValue: () => "",
+        className: "academic-col-actions w-[140px]",
+      },
+    ],
+    [institutionTimeZone],
   );
 
-  const orderedPeriodClasses = [...periodClasses].sort((a, b) => {
-    const rank = (row: FacultyPeriodClassOption) => {
-      if (row.collegeLeave) return 3;
-      if (!row.sessionId || row.sessionStatus === "DRAFT") return 0;
-      if (row.sessionStatus === "SUBMITTED" || row.sessionStatus === "LOCKED") return 2;
-      return 1;
-    };
-    const diff = rank(a) - rank(b);
-    if (diff !== 0) return diff;
-    return a.startTime.localeCompare(b.startTime);
-  });
-
-
-
-  function onDateChange(value: string) {
-
+  function pushRange(nextFrom: string, nextTo: string) {
     const params = new URLSearchParams();
-
-    params.set("date", value);
-
-    params.set("mode", initialMode === "PERIOD_WISE" ? "period" : initialMode.toLowerCase());
-
+    params.set("from", nextFrom);
+    params.set("to", nextTo);
     router.push(`/academics/faculty/attendance?${params.toString()}`);
-
   }
-
-
-
-  function onMode(mode: AttendanceModeTab) {
-
-    const params = new URLSearchParams();
-
-    params.set("date", initialDate);
-
-    params.set(
-
-      "mode",
-
-      mode === "PERIOD_WISE" ? "period" : mode === "MORNING" ? "morning" : "afternoon",
-
-    );
-
-    router.push(`/academics/faculty/attendance?${params.toString()}`);
-
-  }
-
-
-
-  function openTwiceDaily(row: FacultyTwiceDailySessionSummary) {
-
-    if (row.collegeLeave) {
-
-      setError("College Leave — Attendance not required");
-
-      return;
-
-    }
-
-    if (row.sessionId) {
-
-      router.push(`/academics/faculty/attendance/session/${row.sessionId}`);
-
-      return;
-
-    }
-
-    setError(null);
-
-    startTransition(async () => {
-
-      const result = await openTwiceDailyAttendanceAction({
-
-        attendanceDate: initialDate,
-
-        dailySlot: initialMode === "AFTERNOON" ? "AFTERNOON" : "MORNING",
-
-        ...(row.accessSource === "CLASS_TEACHER" && row.classTeacherAssignmentId
-          ? { classTeacherAssignmentId: row.classTeacherAssignmentId }
-          : { facultyAssignmentId: row.facultyAssignmentId ?? undefined }),
-
-      });
-
-      if (!result.ok || !result.sessionId) {
-
-        setError(result.ok ? "Attendance session could not be opened." : result.message);
-
-        return;
-
-      }
-
-      router.push(`/academics/faculty/attendance/session/${result.sessionId}`);
-
-    });
-
-  }
-
-
 
   function openPeriod(row: FacultyPeriodClassOption) {
     if (row.collegeLeave) {
@@ -254,377 +195,261 @@ export function FacultyAttendanceLanding({
       router.push(`/academics/faculty/attendance/session/${row.sessionId}`);
       return;
     }
+    const key = `${row.timetableEntryId}:${row.attendanceDate}`;
     setError(null);
+    setBusyKey(key);
     startTransition(async () => {
-      const result = await openPeriodWiseAttendanceAction({
-        attendanceDate: initialDate,
-        timetableEntryId: row.timetableEntryId,
-        facultyAssignmentId: row.facultyAssignmentId,
-      });
-      if (!result.ok || !result.sessionId) {
-        setError(result.ok ? "Attendance session could not be opened." : result.message);
-        return;
+      try {
+        const result = await openPeriodWiseAttendanceAction({
+          attendanceDate: row.attendanceDate,
+          timetableEntryId: row.timetableEntryId,
+          facultyAssignmentId: row.facultyAssignmentId,
+        });
+        if (!result.ok || !result.sessionId) {
+          setError(result.ok ? "Attendance session could not be opened." : result.message);
+          return;
+        }
+        router.push(`/academics/faculty/attendance/session/${result.sessionId}`);
+      } finally {
+        setBusyKey(null);
       }
-      router.push(`/academics/faculty/attendance/session/${result.sessionId}`);
     });
   }
 
-
-
   return (
-
     <div className="space-y-3">
-
-      {summary ? (
-        <AdmissionsSectionCard
-          title="My classes attendance"
-          description="Rolling summary for the last 30 institution-local days."
-        >
-          <div className="space-y-3">
-            <AcademicsDeskKpiChips
-              ariaLabel="Faculty attendance summary"
-              items={[
-                { key: "assigned", label: "Assigned classes", value: summary.assignedClasses, active: true },
-                { key: "conducted", label: "Sessions conducted", value: summary.sessionsConducted },
-                { key: "submitted", label: "Sessions submitted", value: summary.sessionsSubmitted },
-                { key: "draft", label: "Draft", value: summary.sessionsDraft },
-              ]}
-            />
-            {summary.bySubject.length > 0 ? (
-              <FacultyAttendanceSummaryBySubjectDeskTable rows={summary.bySubject} />
-            ) : null}
-          </div>
-        </AdmissionsSectionCard>
-      ) : null}
-
-      <AdmissionsSectionCard title="Mark attendance">
-      <div className="space-y-3">
-      <div className="flex flex-wrap items-end gap-3">
-
-        <div className="space-y-1">
-
-          <label htmlFor="attendance-date" className="block text-[12px] font-semibold text-[var(--issm-muted)]">
-
-            Attendance date
-
-          </label>
-
-          <input
-
-            id="attendance-date"
-
-            type="date"
-
-            max={today}
-
-            value={initialDate}
-
-            onChange={(e) => onDateChange(e.target.value)}
-
-            className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-3 text-[13px]"
-
+      <AdmissionsSectionCard
+        title="Attendance"
+        description="Scheduled teaching periods — one row per class occurrence."
+      >
+        <div className="space-y-3">
+          <AcademicsDeskKpiChips
+            ariaLabel="Faculty attendance summary"
+            items={[
+              {
+                key: "teaching",
+                label: "Teaching assignments",
+                value: summary?.teachingAssignmentCount ?? summary?.assignedClasses ?? null,
+                active: true,
+              },
+              {
+                key: "conducted",
+                label: "Conducted",
+                value: summary?.sessionsConducted ?? null,
+              },
+              {
+                key: "submitted",
+                label: "Submitted",
+                value: summary?.sessionsSubmitted ?? liveKpis.submitted,
+              },
+              { key: "draft", label: "Draft", value: summary?.sessionsDraft ?? liveKpis.draft },
+              { key: "eligible", label: "Eligible now", value: liveKpis.eligible },
+              { key: "upcoming", label: "Upcoming", value: liveKpis.upcoming },
+            ]}
           />
 
-        </div>
-
-        <p className="pb-2 text-[12px] text-[var(--issm-muted)]">Institution-local today: {today}</p>
-
-      </div>
-
-
-
-      <div className="inline-flex rounded-md border border-[var(--issm-line)] bg-white p-0.5" role="tablist" aria-label="Attendance mode">
-
-        {(
-
-          [
-
-            ["MORNING", "Morning", `Morning · ${formatAmPm(TWICE_DAILY_SLOT_DEFAULTS.MORNING.localTime)}`],
-
-            ["AFTERNOON", "Afternoon", `Afternoon · ${formatAmPm(TWICE_DAILY_SLOT_DEFAULTS.AFTERNOON.localTime)}`],
-
-            ["PERIOD_WISE", "Period-wise", "Period-wise · timetable classes"],
-
-          ] as const
-
-        ).map(([mode, label, hint]) => (
-
-          <button
-
-            key={mode}
-
-            type="button"
-
-            role="tab"
-
-            aria-selected={initialMode === mode}
-
-            title={hint}
-
-            onClick={() => onMode(mode)}
-
-            className={cn(
-
-              "rounded-[5px] px-3 py-1.5 text-[13px] font-semibold",
-
-              initialMode === mode
-
-                ? "bg-[var(--issm-ink)] text-white"
-
-                : "text-[var(--issm-muted)] hover:bg-accent hover:text-[var(--issm-ink)]",
-
-            )}
-
-          >
-
-            {label}
-
-          </button>
-
-        ))}
-
-      </div>
-
-
-
-      <p className="text-[12px] text-[var(--issm-muted)]">
-
-        {initialMode === "MORNING"
-
-          ? `Morning · ${formatAmPm(TWICE_DAILY_SLOT_DEFAULTS.MORNING.localTime)}`
-
-          : initialMode === "AFTERNOON"
-
-            ? `Afternoon · ${formatAmPm(TWICE_DAILY_SLOT_DEFAULTS.AFTERNOON.localTime)}`
-
-            : "Select a scheduled class for this date."}
-
-      </p>
-
-
-
-      {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
-
-
-
-      {initialMode === "PERIOD_WISE" ? (
-
-        periodClasses.length === 0 ? (
-
-          <div
-            data-empty-state="no-classes"
-            className="flex flex-col items-start gap-2 rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-8"
-          >
-            <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
-              No classes are scheduled for this date
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <label
+                htmlFor="attendance-from"
+                className="block text-[12px] font-semibold text-[var(--issm-muted)]"
+              >
+                From
+              </label>
+              <input
+                id="attendance-from"
+                type="date"
+                max={toDate}
+                value={fromDate}
+                onChange={(e) => pushRange(e.target.value, toDate)}
+                className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-3 text-[13px]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor="attendance-to"
+                className="block text-[12px] font-semibold text-[var(--issm-muted)]"
+              >
+                To
+              </label>
+              <input
+                id="attendance-to"
+                type="date"
+                min={fromDate}
+                value={toDate}
+                onChange={(e) => pushRange(fromDate, e.target.value)}
+                className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-3 text-[13px]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor="attendance-status"
+                className="block text-[12px] font-semibold text-[var(--issm-muted)]"
+              >
+                Status
+              </label>
+              <select
+                id="attendance-status"
+                value={statusFilter}
+                onChange={(e) =>
+                  setStatusFilter(e.target.value as FacultyAttendanceStatusFilter)
+                }
+                className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-3 text-[13px]"
+              >
+                <option value="ALL">All</option>
+                <option value="UPCOMING">Upcoming</option>
+                <option value="ELIGIBLE">Eligible</option>
+                <option value="DRAFT">Draft</option>
+                <option value="SUBMITTED">Submitted</option>
+                <option value="NOT_CONDUCTED">Not conducted</option>
+                <option value="LEAVE">College leave</option>
+              </select>
+            </div>
+            <p className="pb-2 text-[12px] text-[var(--issm-muted)]">
+              Institution-local today: {formatDisplayDate(today, { timeZone: institutionTimeZone })}
             </p>
-            <p className="text-[13px] text-[var(--issm-muted)]">
-              Pick another date above, or switch to Morning / Afternoon if your institution uses twice-daily attendance. Period-wise attendance stays limited to subject assignments.
-            </p>
-            <Button asChild size="compact" variant="outline">
-              <Link href="/academics/faculty/timetable">View my timetable</Link>
-            </Button>
           </div>
 
-        ) : (
+          {error ? <p className="text-[13px] text-destructive">{error}</p> : null}
 
-          <div className="space-y-2">
-
-            {orderedPeriodClasses.map((row) => {
-
-              const displayStatus = displayConductOrLifecycle({
-
-                lifecycleStatus: row.sessionStatus,
-
-                conductStatus: row.conductStatus,
-
-                collegeLeave: row.collegeLeave,
-
-              });
-
-              const viewOnly = isNotConductedViewOnly(row) || row.collegeLeave;
-
-              return (
-
-                <div
-
-                  key={`${row.timetableEntryId}:${row.attendanceDate}`}
-
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--issm-line)] bg-white px-3 py-2"
-
-                >
-
-                  <div className="min-w-0 space-y-0.5 text-[13px]">
-
-                    <p className="font-semibold">
-
-                      {row.startTime.slice(0, 5)} – {row.endTime.slice(0, 5)} · {row.subjectName}
-
-                    </p>
-
-                    <p className="text-[12px] text-[var(--issm-muted)]">
-
-                      {row.programmeName} · {row.semesterName} · {row.sectionName}
-
-                      {row.room ? ` · ${row.room}` : ""}
-
-                    </p>
-
-                    <p className="text-[12px] font-semibold">
-
-                      {row.collegeLeave ? "College Leave / Attendance not required" : displayStatus}
-
-                    </p>
-
-                  </div>
-
-                  <AcademicIconActions>
-
-                    {row.collegeLeave ? null : (
-
-                      <>
-
-                        <AcademicIconAction
-                          label={
-                            !row.sessionId && !row.periodEnded
-                              ? (row.finishBlockedReason ??
-                                "Class Finished is available after the period ends.")
-                              : row.sessionId
-                                ? viewOnly || row.attendanceRecorded
-                                  ? `Open attendance for ${row.subjectName}`
-                                  : row.sessionStatus === "DRAFT"
-                                    ? `Continue attendance for ${row.subjectName}`
-                                    : `Open attendance for ${row.subjectName}`
-                                : `Class Finished for ${row.subjectName}`
-                          }
-                          icon={row.sessionId ? "open" : "setup"}
-                          data-action={row.sessionId ? "OPEN" : "CLASS_FINISHED"}
-                          disabled={
-                            pending ||
-                            (!row.sessionId && !row.periodEnded)
-                          }
-                          onClick={() => openPeriod(row)}
-                        />
-
-                        {periodCanMarkNotConducted(row) ? (
-
-                          <AcademicIconAction
-                            label={`Mark class not conducted for ${row.subjectName}`}
-                            icon="warning"
-                            data-action="NOT_CONDUCTED"
-                            disabled={pending}
-                            onClick={() => setNotConductedTarget(row)}
-                          />
-
-                        ) : null}
-
-                      </>
-
-                    )}
-
-                  </AcademicIconActions>
-
-                </div>
-
-              );
-
-            })}
-
-          </div>
-
-        )
-
-      ) : twiceDaily.length === 0 ? (
-
-        <div
-          data-empty-state="no-sections"
-          className="flex flex-col items-start gap-2 rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-8"
-        >
-          <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
-            No assigned sections for this slot
-          </p>
-          <p className="text-[13px] text-[var(--issm-muted)]">
-            You need a subject faculty mapping or an active Class Teacher assignment for this section. Period-wise attendance is not opened from a Class Teacher assignment alone.
-          </p>
-          <Button asChild size="compact" variant="outline">
-            <Link href="/academics/faculty/timetable">View my timetable</Link>
-          </Button>
+          {filteredRows.length === 0 ? (
+            <div
+              data-empty-state="no-classes"
+              className="flex flex-col items-start gap-2 rounded-md border border-dashed border-[var(--issm-line)] bg-white px-4 py-8"
+            >
+              <p className="text-[14px] font-semibold text-[var(--issm-ink)]">
+                No scheduled classes in this range
+              </p>
+              <p className="text-[13px] text-[var(--issm-muted)]">
+                Adjust the date range, or open Timetable to finish a class before taking attendance.
+                Morning and Afternoon attendance for class-teacher sections is on My Class Students.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button asChild size="compact" variant="outline">
+                  <Link href="/academics/faculty/timetable">View my timetable</Link>
+                </Button>
+                <Button asChild size="compact" variant="outline">
+                  <Link href="/academics/faculty/class-students">My Class Students</Link>
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <div className="lead-desk-datatable">
+              <IssmDataTable
+                tableId="faculty-attendance-occurrences"
+                className="lead-desk-datatable"
+                columnSort={false}
+                rows={filteredRows}
+                columns={columns}
+                getRowKey={(row) => row.id}
+                searchPlaceholder="Search subject or section"
+                emptyMessage="No scheduled classes match this filter."
+                tableClassName="min-w-[720px]"
+                renderRow={(row) => {
+                  const viewOnly = isNotConductedViewOnly(row) || row.collegeLeave;
+                  const rowBusy = pending && busyKey === row.id;
+                  const upcomingLocked = !row.sessionId && !row.periodEnded;
+                  return (
+                    <>
+                      <td>{row.sno}</td>
+                      <td>
+                        {formatDisplayDate(row.attendanceDate, {
+                          timeZone: institutionTimeZone,
+                        })}
+                        <div className="text-[11px] text-[var(--issm-muted)]">
+                          {row.startTime.slice(0, 5)}–{row.endTime.slice(0, 5)}
+                        </div>
+                      </td>
+                      <td>{row.subjectName}</td>
+                      <td>
+                        <div>{row.sectionName}</div>
+                        <div className="text-[11px] text-[var(--issm-muted)]">
+                          {[row.programmeName, row.batchName, row.semesterName]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </div>
+                      </td>
+                      <td>{row.conductedLabel}</td>
+                      <td>{row.submittedLabel}</td>
+                      <td className="academic-col-actions">
+                        <AcademicIconActions>
+                          {row.collegeLeave ? null : (
+                            <>
+                              <AcademicIconAction
+                                label={
+                                  upcomingLocked
+                                    ? (row.finishBlockedReason ??
+                                      "Unavailable until the class is eligible")
+                                    : row.sessionId
+                                      ? viewOnly || row.attendanceRecorded
+                                        ? `View locked attendance for ${row.subjectName}`
+                                        : row.sessionStatus === "DRAFT"
+                                          ? `Continue attendance for ${row.subjectName}`
+                                          : `Open attendance for ${row.subjectName}`
+                                      : `Class Finished for ${row.subjectName}`
+                                }
+                                icon={
+                                  row.attendanceRecorded
+                                    ? "view"
+                                    : row.sessionId
+                                      ? "open"
+                                      : "setup"
+                                }
+                                data-action={
+                                  row.sessionId
+                                    ? row.attendanceRecorded
+                                      ? "VIEW"
+                                      : "OPEN"
+                                    : "CLASS_FINISHED"
+                                }
+                                disabled={pending || upcomingLocked}
+                                loading={rowBusy}
+                                onClick={() => openPeriod(row)}
+                              />
+                              {periodCanMarkNotConducted(row) && row.periodEnded ? (
+                                <AcademicIconAction
+                                  label={`Mark class not conducted for ${row.subjectName}`}
+                                  icon="warning"
+                                  data-action="NOT_CONDUCTED"
+                                  disabled={pending}
+                                  onClick={() => setNotConductedTarget(row)}
+                                />
+                              ) : null}
+                              {row.attendanceRecorded ? (
+                                <AcademicIconAction
+                                  label={`Request correction for ${row.subjectName}`}
+                                  icon="history"
+                                  data-action="CORRECTION"
+                                  disabled={pending}
+                                  onClick={() => {
+                                    if (row.sessionId) {
+                                      router.push(
+                                        `/academics/faculty/attendance/session/${row.sessionId}`,
+                                      );
+                                    }
+                                  }}
+                                />
+                              ) : null}
+                            </>
+                          )}
+                        </AcademicIconActions>
+                      </td>
+                    </>
+                  );
+                }}
+              />
+            </div>
+          )}
         </div>
-
-      ) : (
-
-        <FacultyTwiceDailySessionsDeskTable
-          rows={twiceDailyDeskRows}
-          renderStatus={(deskRow) =>
-            deskRow.collegeLeave
-              ? "College Leave / Attendance not required"
-              : deskRow.statusLabel
-          }
-          renderOpenAction={(deskRow) => {
-            const row = deskRow.source;
-            return row.sessionId ? (
-              <AcademicIconLink
-                label={`Open attendance for ${row.subjectName}`}
-                icon="open"
-                href={`/academics/faculty/attendance/session/${row.sessionId}`}
-                data-action="OPEN"
-                data-record-id={row.sessionId}
-              />
-            ) : (
-              <AcademicIconAction
-                label={`Start attendance for ${row.subjectName}`}
-                icon="setup"
-                data-action="START"
-                disabled={pending}
-                onClick={() => openTwiceDaily(row)}
-              />
-            );
-          }}
-        />
-
-      )}
-
-
-
-      </div>
       </AdmissionsSectionCard>
 
       {notConductedTarget ? (
-
         <FacultyClassNotConductedDialog
-
           row={notConductedTarget}
-
-          attendanceDate={initialDate}
-
+          attendanceDate={notConductedTarget.attendanceDate}
           onClose={() => setNotConductedTarget(null)}
-
         />
-
       ) : null}
-
     </div>
-
   );
-
 }
-
-
-
-function formatAmPm(hhmm: string) {
-
-  const [hRaw, mRaw] = hhmm.split(":");
-
-  const h = Number(hRaw);
-
-  const m = mRaw ?? "00";
-
-  const suffix = h >= 12 ? "PM" : "AM";
-
-  const hour12 = ((h + 11) % 12) + 1;
-
-  return `${hour12}:${m} ${suffix}`;
-
-}
-
-

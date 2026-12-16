@@ -21,6 +21,7 @@ import {
   useAcademicToast,
 } from "@/components/academic/academic-toast";
 import { MasterForm } from "@/components/academic/master-forms";
+import { SectionFacultyAllocationFields } from "@/components/academic/section-faculty-allocation-fields";
 import { SubjectCreateWizard } from "@/components/academic/subject-create-wizard";
 import { SubjectSyllabusModal } from "@/components/academic/subject-syllabus-modal";
 import { HousesPanel } from "@/components/academic/houses-panel";
@@ -62,6 +63,7 @@ import {
 } from "@/components/admissions/ui";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
+import { SelectField } from "@/components/academic/fields";
 import {
   createAcademicYearAction,
   createBatchAction,
@@ -70,6 +72,7 @@ import {
   createSemesterAction,
   createSpecializationAction,
   createSubjectAction,
+  linkProgrammeAcademicYearAction,
   setAcademicYearStatusAction,
   setBatchStatusAction,
   setProgrammeStatusAction,
@@ -124,7 +127,8 @@ const SETUP_BLURB = "Configure your programme structure from Academic Year throu
 const TAB_HELPERS: Partial<Record<AcademicTab, string>> = {
   programmes:
     "Programmes are shared institution-wide masters (e.g., MBA, PGPM). Batches, sections, students, faculty, and assignments are scoped to your active campus.",
-  "academic-years": "Link each year to a programme. The programme cohort is maintained automatically.",
+  "academic-years":
+    "Create each year with a programme (required). Missing links use Link programme — never auto-created on startup.",
   specializations: "Applicable from Semester 3 onward. Not required for Semesters 1–2.",
 };
 
@@ -268,6 +272,7 @@ export function AcademicWorkspace({
   const [editing, setEditing] = useState<Row | null>(null);
   const [syllabusSubject, setSyllabusSubject] = useState<Row | null>(null);
   const [teacherSection, setTeacherSection] = useState<Row | null>(null);
+  const [linkYear, setLinkYear] = useState<Row | null>(null);
   const [houseCreateSignal, setHouseCreateSignal] = useState(0);
   const [mentorCreateSignal, setMentorCreateSignal] = useState(0);
   const [assignmentCreateSignal, setAssignmentCreateSignal] = useState(0);
@@ -1244,6 +1249,15 @@ export function AcademicWorkspace({
                         onClick={() => setTeacherSection(row)}
                       />
                     ) : null}
+                    {masterTab === "academic-years" ? (
+                      <AcademicIconAction
+                        label={`Link programme ${String(row.name ?? "year")}`}
+                        icon="academic"
+                        data-action="LINK_PROGRAMME"
+                        data-record-id={String(row.id)}
+                        onClick={() => setLinkYear(row)}
+                      />
+                    ) : null}
                     <StatusButton
                       tab={masterTab}
                       id={String(row.id)}
@@ -1320,6 +1334,22 @@ export function AcademicWorkspace({
           campusName={campusName ?? "this campus"}
           faculty={faculty}
           onClose={() => setTeacherSection(null)}
+        />
+      ) : null}
+
+      {linkYear ? (
+        <LinkProgrammeYearDialog
+          year={linkYear}
+          programmes={optionsState.programmes}
+          linkedProgrammeIds={optionsState.batches
+            .filter((batch) => batch.academicYearId === String(linkYear.id))
+            .map((batch) => batch.programmeId)}
+          campusName={campusName}
+          onClose={() => setLinkYear(null)}
+          onSuccess={() => {
+            setLinkYear(null);
+            router.refresh();
+          }}
         />
       ) : null}
 
@@ -1474,6 +1504,94 @@ function tabCells(
   return [String(row.name ?? "—"), String(row.code ?? "—"), String(row.status)];
 }
 
+function LinkProgrammeYearDialog({
+  year,
+  programmes,
+  linkedProgrammeIds,
+  campusName,
+  onClose,
+  onSuccess,
+}: {
+  year: Row;
+  programmes: Array<MasterOption & { code?: string }>;
+  linkedProgrammeIds: string[];
+  campusName?: string | null;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const toast = useAcademicToast();
+  const linked = new Set(linkedProgrammeIds);
+  const [result, formAction, pending] = useActionState(
+    async (_prev: MasterActionResult | null, formData: FormData) => {
+      formData.set("confirm", "link-programme-cohort");
+      const next = await linkProgrammeAcademicYearAction(formData);
+      if (next.ok) {
+        toast.success(next.message);
+        onSuccess();
+      } else {
+        toast.error(
+          academicFeedbackMessage(
+            next.message,
+            "Unable to link this programme to the academic year.",
+          ),
+        );
+      }
+      return next;
+    },
+    null,
+  );
+
+  return (
+    <AcademicDialog
+      title="Link programme cohort"
+      size="workspace"
+      onClose={onClose}
+      footer={
+        <>
+          <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" size="compact" form="link-programme-year-form" disabled={pending}>
+            {pending ? "Linking..." : "Link programme"}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="link-programme-year-form"
+        data-issm-confirm="save"
+        action={formAction}
+        className="space-y-4"
+      >
+        <input type="hidden" name="academicYearId" value={String(year.id)} />
+        <p className="text-[13px] text-[var(--issm-muted)]">
+          Links <strong>{String(year.code ?? "")} — {String(year.name ?? "")}</strong> to one programme
+          on campus {campusName ?? "the active campus"}. This creates or reactivates the internal
+          cohort used for enrolment. Existing section <code>batch_id</code> values are not rewritten.
+        </p>
+        <SelectField
+          name="programmeId"
+          label="Programme"
+          options={programmes.map((row) => ({
+            id: row.id,
+            label: linked.has(row.id) ? `${row.label} (already linked)` : row.label,
+          }))}
+          allowEmpty={false}
+          required
+          error={result && !result.ok ? result.fieldErrors?.programmeId : undefined}
+        />
+        <p className="text-[12px] text-[var(--issm-muted)]">
+          Confirm deliberately. This write runs only when you submit Link programme — never during app
+          startup.
+        </p>
+        {result && !result.ok ? (
+          <p className="text-sm text-destructive">{result.message}</p>
+        ) : null}
+      </form>
+    </AcademicDialog>
+  );
+}
+
 function MasterFormDialog({
   tab,
   editing,
@@ -1546,10 +1664,33 @@ function MasterFormDialog({
         <MasterForm
           tab={tab}
           options={options}
-          defaults={toDefaults(tab, editing)}
+          defaults={toDefaults(tab, editing, options)}
           result={result}
           pending={pending}
           hideSubmit
+          facultyAllocationSlot={
+            tab === "sections" && editing?.id
+              ? (() => {
+                  const defaults = toDefaults(tab, editing, options);
+                  if (!defaults?.batchId || !defaults.semesterId || !defaults.programmeId) {
+                    return (
+                      <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
+                        Programme cohort context is required before faculty can be allocated.
+                      </p>
+                    );
+                  }
+                  return (
+                    <SectionFacultyAllocationFields
+                      sectionId={String(editing.id)}
+                      programmeId={defaults.programmeId}
+                      batchId={defaults.batchId}
+                      semesterId={defaults.semesterId}
+                      disabled={pending}
+                    />
+                  );
+                })()
+              : null
+          }
         />
       </form>
     </AcademicDialog>
@@ -1640,8 +1781,23 @@ function StatusButton({
   );
 }
 
-function toDefaults(tab: AcademicTab, row: Row | null) {
+function toDefaults(
+  tab: AcademicTab,
+  row: Row | null,
+  options?: {
+    batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null }>;
+  },
+) {
   if (!row) return undefined;
+  const batchId = String(row.batch_id ?? "");
+  const batch = options?.batches.find((item) => item.id === batchId);
+  // Section list rows expose batch_id only — derive programme/year from the cohort.
+  const programmeId =
+    String(row.programme_id ?? "") ||
+    (tab === "sections" ? String(batch?.programmeId ?? "") : "");
+  const academicYearId =
+    String(row.academic_year_id ?? "") ||
+    (tab === "sections" ? String(batch?.academicYearId ?? "") : "");
   return {
     id: String(row.id ?? ""),
     code: String(row.code ?? ""),
@@ -1649,10 +1805,10 @@ function toDefaults(tab: AcademicTab, row: Row | null) {
     description: String(row.description ?? ""),
     startsOn: String(row.starts_on ?? ""),
     endsOn: String(row.ends_on ?? ""),
-    programmeId: String(row.programme_id ?? ""),
-    academicYearId: String(row.academic_year_id ?? ""),
+    programmeId,
+    academicYearId,
     sequenceNo: String(row.sequence_no ?? ""),
-    batchId: String(row.batch_id ?? ""),
+    batchId,
     semesterId: String(row.semester_id ?? ""),
     tab,
   };

@@ -5,7 +5,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { listAcademicSelectOptions } from "@/server/services/academic-mapping/options";
+import { listAcademicReportFilterOptions } from "@/server/services/academic-mapping/options";
 import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
 import { hasAnyRole } from "@/types/roles";
 
@@ -114,24 +114,6 @@ async function resolveOptionalCampusId(session: SessionUser): Promise<string | n
   }
 }
 
-async function safeCount(
-  query: PromiseLike<{ count: number | null; error: { code?: string; message?: string } | null }>,
-): Promise<{ count: number | null; missingTable: boolean }> {
-  try {
-    const res = await query;
-    if (res.error) {
-      const missingTable =
-        res.error.code === "PGRST205" ||
-        res.error.code === "42P01" ||
-        /schema cache|does not exist/i.test(res.error.message ?? "");
-      return { count: null, missingTable };
-    }
-    return { count: res.count ?? 0, missingTable: false };
-  } catch {
-    return { count: null, missingTable: false };
-  }
-}
-
 export async function loadAcademicReportsHubData(
   roleScope: AcademicReportsRoleScope,
 ): Promise<AcademicReportsHubData> {
@@ -162,100 +144,14 @@ export async function loadAcademicReportsHubData(
   const campusId = await resolveOptionalCampusId(session);
   const supabase = await createAuthenticatedServerClient();
 
-  const [
-    selectOptions,
-    campusRow,
-    studentsCount,
-    facultyCount,
-    attendanceCount,
-    assessmentsCount,
-    publishedMarksCount,
-    timetableCount,
-    documentsCount,
-    complianceCount,
-    housesCount,
-  ] = await Promise.all([
-    listAcademicSelectOptions().catch(() => null),
+  // Hub first paint: filter options only. Exact category counts previously ran 9+ nested
+  // PostgREST head counts in parallel (~44s p95) and amplified 57014 under desk load.
+  // Counts stay null/PARTIAL — export and detail routes remain the source of truth.
+  const [selectOptions, campusRow] = await Promise.all([
+    listAcademicReportFilterOptions(campusId).catch(() => null),
     campusId
       ? supabase.from("campuses").select("name").eq("id", campusId).maybeSingle()
       : Promise.resolve({ data: null }),
-    safeCount(
-      campusId
-        ? supabase
-            .from("student_academic_enrolments")
-            .select("id, sections!inner(campus_id)", { count: "exact", head: true })
-            .eq("status", "ACTIVE")
-            .eq("sections.campus_id", campusId)
-        : supabase
-            .from("student_academic_enrolments")
-            .select("id", { count: "exact", head: true })
-            .eq("status", "ACTIVE"),
-    ),
-    safeCount(
-      campusId
-        ? supabase
-            .from("faculty_assignments")
-            .select("id, sections!inner(campus_id)", { count: "exact", head: true })
-            .eq("status", "ACTIVE")
-            .eq("sections.campus_id", campusId)
-        : supabase
-            .from("faculty_assignments")
-            .select("id", { count: "exact", head: true })
-            .eq("status", "ACTIVE"),
-    ),
-    safeCount(
-      campusId
-        ? supabase
-            .from("attendance_sessions")
-            .select("id, sections!inner(campus_id)", { count: "exact", head: true })
-            .eq("sections.campus_id", campusId)
-        : supabase.from("attendance_sessions").select("id", { count: "exact", head: true }),
-    ),
-    safeCount(
-      campusId
-        ? supabase
-            .from("assessments")
-            .select("id, sections!inner(campus_id)", { count: "exact", head: true })
-            .eq("sections.campus_id", campusId)
-        : supabase.from("assessments").select("id", { count: "exact", head: true }),
-    ),
-    safeCount(
-      campusId
-        ? supabase
-            .from("assessments")
-            .select("id, sections!inner(campus_id)", { count: "exact", head: true })
-            .in("status", ["PUBLISHED", "COMPLETED", "LOCKED"])
-            .eq("sections.campus_id", campusId)
-        : supabase
-            .from("assessments")
-            .select("id", { count: "exact", head: true })
-            .in("status", ["PUBLISHED", "COMPLETED", "LOCKED"]),
-    ),
-    safeCount(
-      campusId
-        ? supabase
-            .from("timetable_slots")
-            .select("id, timetable_versions!inner(sections!inner(campus_id))", {
-              count: "exact",
-              head: true,
-            })
-            .eq("timetable_versions.sections.campus_id", campusId)
-        : supabase.from("timetable_slots").select("id", { count: "exact", head: true }),
-    ),
-    safeCount(supabase.from("academic_documents").select("id", { count: "exact", head: true })),
-    safeCount(
-      supabase.from("academic_document_requirements").select("id", { count: "exact", head: true }),
-    ),
-    roleScope === "ADMIN"
-      ? safeCount(
-          campusId
-            ? supabase
-                .from("academic_houses")
-                .select("id", { count: "exact", head: true })
-                .eq("campus_id", campusId)
-            : supabase.from("academic_houses").select("id", { count: "exact", head: true }),
-        )
-      : Promise.resolve({ count: null, missingTable: false }),
   ]);
 
   const filters: AcademicReportsFilterOptions = {
@@ -268,93 +164,93 @@ export async function loadAcademicReportsHubData(
     sections: selectOptions?.sections ?? [],
   };
 
+  const deferredCountNote = "Open the detail view or export for live totals.";
+
   const categories: AcademicReportCategorySummary[] = [
     {
       key: "students",
       title: "Students & Enrolments",
       description: "Active student enrolment roster filtered by programme, batch, semester and section.",
-      count: studentsCount.count,
-      status: studentsCount.missingTable ? "UNAVAILABLE" : "AVAILABLE",
-      statusNote: null,
+      count: null,
+      status: "PARTIAL",
+      statusNote: deferredCountNote,
       detailHref:
         roleScope === "ADMIN" ? "/academics/admin/students" : "/academics/coordinator/enrolments",
       detailLabel: "Open Students",
-      supportsExport: !studentsCount.missingTable,
+      supportsExport: true,
     },
     {
       key: "faculty",
       title: "Faculty & Teaching Assignments",
       description: "Active faculty subject-section teaching assignments and effective dates.",
-      count: facultyCount.count,
-      status: facultyCount.missingTable ? "UNAVAILABLE" : "AVAILABLE",
-      statusNote: null,
+      count: null,
+      status: "PARTIAL",
+      statusNote: deferredCountNote,
       detailHref:
         roleScope === "ADMIN"
           ? "/academics/admin/academic?tab=faculty-assignments"
           : "/academics/coordinator/faculty",
       detailLabel: roleScope === "ADMIN" ? "Open Faculty Assignments" : "Open Faculty",
-      supportsExport: !facultyCount.missingTable,
+      supportsExport: true,
     },
     {
       key: "attendance",
       title: "Attendance",
       description: "Session attendance records by section, subject and date range.",
-      count: attendanceCount.count,
-      status: attendanceCount.missingTable ? "UNAVAILABLE" : "AVAILABLE",
-      statusNote: null,
+      count: null,
+      status: "PARTIAL",
+      statusNote: deferredCountNote,
       detailHref: `${basePath}/attendance`,
       detailLabel: "Open Attendance",
-      supportsExport: !attendanceCount.missingTable,
+      supportsExport: true,
     },
     {
       key: "assessments",
       title: "Assessments",
       description: "Assessment schedules, status summaries and section-level assessment analytics.",
-      count: assessmentsCount.count,
-      status: assessmentsCount.missingTable ? "UNAVAILABLE" : "AVAILABLE",
-      statusNote: null,
+      count: null,
+      status: "PARTIAL",
+      statusNote: deferredCountNote,
       detailHref: `${basePath}/assessments/reports`,
       detailLabel: "Open Assessment Reports",
       secondaryHref: `${basePath}/assessments`,
       secondaryLabel: "List Assessments",
-      supportsExport: !assessmentsCount.missingTable,
+      supportsExport: true,
     },
     {
       key: "marks",
       title: "Marks & Results",
       description: "Published and locked assessment marks summaries and result reports.",
-      count: publishedMarksCount.count,
-      status: publishedMarksCount.missingTable ? "UNAVAILABLE" : "AVAILABLE",
-      statusNote: null,
+      count: null,
+      status: "PARTIAL",
+      statusNote: deferredCountNote,
       detailHref: `${basePath}/marks/reports`,
       detailLabel: "Open Marks Reports",
       secondaryHref: `${basePath}/marks`,
       secondaryLabel: "List Marks",
-      supportsExport: !publishedMarksCount.missingTable,
+      supportsExport: true,
     },
     {
       key: "timetable",
       title: "Timetable",
       description: "Scheduled timetable allocations by section, day, time slot and faculty.",
-      count: timetableCount.count,
-      status: timetableCount.missingTable ? "UNAVAILABLE" : "AVAILABLE",
-      statusNote: null,
+      count: null,
+      status: "PARTIAL",
+      statusNote: deferredCountNote,
       detailHref: `${basePath}/timetable`,
       detailLabel: "Open Timetable",
-      supportsExport: !timetableCount.missingTable,
+      supportsExport: true,
     },
     {
       key: "documents",
       title: "Documents & Compliance",
       description: "Academic document repository inventory and compliance tracking availability.",
-      count: documentsCount.count,
-      status: complianceCount.missingTable ? "PARTIAL" : "AVAILABLE",
-      statusNote: complianceCount.missingTable
-        ? "Document Repository is available; compliance tracker tables are not enabled in this environment yet."
-        : null,
+      count: null,
+      status: "PARTIAL",
+      statusNote: deferredCountNote,
       detailHref: `${basePath}/documents?tab=repository`,
       detailLabel: "Open Documents",
-      supportsExport: !documentsCount.missingTable,
+      supportsExport: true,
     },
   ];
 
@@ -363,14 +259,14 @@ export async function loadAcademicReportsHubData(
       key: "houses-mentors",
       title: "Houses & Mentors",
       description: "Campus houses, active status and mentor assignments (Academics Admin only).",
-      count: housesCount.count,
-      status: housesCount.missingTable ? "UNAVAILABLE" : "AVAILABLE",
-      statusNote: null,
+      count: null,
+      status: "PARTIAL",
+      statusNote: deferredCountNote,
       detailHref: "/academics/admin/academic?tab=houses",
       detailLabel: "Open Houses",
       secondaryHref: "/academics/admin/academic?tab=mentors",
       secondaryLabel: "Open Mentors",
-      supportsExport: !housesCount.missingTable,
+      supportsExport: true,
     });
   }
 

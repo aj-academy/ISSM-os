@@ -96,6 +96,9 @@ export default async function AdminAttendancePage({
             search={report.filter.search}
             filterOptions={report.filterOptions}
             metrics={report.metrics}
+            metricsIncomplete={
+              "metricsIncomplete" in report ? Boolean(report.metricsIncomplete) : false
+            }
             columns={report.columns}
             rows={report.rows}
             emptyMessage={report.emptyMessage}

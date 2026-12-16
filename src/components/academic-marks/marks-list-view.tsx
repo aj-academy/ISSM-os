@@ -1,7 +1,6 @@
 "use client";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
-import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
 import {
   AcademicIconAction,
@@ -10,13 +9,7 @@ import {
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { MarksWorkspaceView } from "@/components/academic-marks/marks-workspace-view";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
-import { Button } from "@/components/ui/button";
 import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
-import {
-  ADMIN_ASSESSMENTS_PATH,
-  COORDINATOR_ASSESSMENTS_PATH,
-  FACULTY_ASSESSMENTS_PATH,
-} from "@/lib/academic/assessment-ui";
 import { isLocalDemoRecordId, LOCAL_DEMO_BANNER } from "@/lib/academic/local-demo";
 import { createRecordRequestGate } from "@/lib/academic/record-request";
 import { isMarksDemoId } from "@/lib/academic/marks-demo-fixtures";
@@ -28,7 +21,6 @@ import {
   type MarksListDisplayStatus,
   type MarksWorkspaceRole,
 } from "@/lib/academic/marks-ui";
-import { marksReportsPath } from "@/lib/academic/marks-reports";
 import { loadMarksWorkspaceModalAction } from "@/server/actions/academic-action-modals";
 import { ACADEMIC_ASSESSMENT_TYPE_LABELS } from "@/types/academic-assessments";
 import type { AcademicAssessmentType } from "@/types/academic-assessments";
@@ -83,12 +75,6 @@ function primaryActionIcon(role: MarksWorkspaceRole, status: MarksListDisplaySta
   if (role === "ACADEMIC_ADMIN" && status === "LOCKED") return "publish";
   if (status === "NOT_STARTED" || status === "DRAFT") return "edit";
   return "open";
-}
-
-function assessmentsHrefForRole(role: MarksWorkspaceRole) {
-  if (role === "ACADEMIC_ADMIN") return ADMIN_ASSESSMENTS_PATH;
-  if (role === "FACULTY_COORDINATOR") return COORDINATOR_ASSESSMENTS_PATH;
-  return FACULTY_ASSESSMENTS_PATH;
 }
 
 export function MarksListView({
@@ -209,11 +195,8 @@ export function MarksListView({
         >
           <p className="text-[14px] font-semibold text-[var(--issm-ink)]">{EMPTY[role]}</p>
           <p className="text-[13px] text-[var(--issm-muted)]">
-            Complete an assessment first, then open Marks to enter results.
+            Eligible examinations for marks entry and publication will appear here automatically.
           </p>
-          <Button asChild size="compact" variant="outline">
-            <Link href={assessmentsHrefForRole(role)}>Open assessments</Link>
-          </Button>
         </div>
       </div>
     );
@@ -223,11 +206,9 @@ export function MarksListView({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="m-0 text-[13px] text-[var(--issm-muted)]">
-          Workflow: Draft → Submitted → Locked → Published. Filter by status to find the next action.
+          Workflow: Draft → Submitted → Locked → Published. Open an examination to download the Excel
+          template or import marks.
         </p>
-        <Button asChild size="compact" variant="outline">
-          <Link href={marksReportsPath(role)}>Reports</Link>
-        </Button>
       </div>
       {demoPreview ? (
         <div

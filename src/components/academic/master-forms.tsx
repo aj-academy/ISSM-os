@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { SelectField, TextField } from "@/components/academic/fields";
 import type { MasterActionResult } from "@/server/actions/academic-masters";
@@ -22,6 +22,7 @@ export function MasterForm({
   pending,
   onCancel,
   hideSubmit = false,
+  facultyAllocationSlot = null,
 }: {
   tab: AcademicTab;
   options: Options;
@@ -30,6 +31,8 @@ export function MasterForm({
   pending: boolean;
   onCancel?: () => void;
   hideSubmit?: boolean;
+  /** Optional section faculty allocation UI (edit mode). */
+  facultyAllocationSlot?: ReactNode;
 }) {
   const [programmeId, setProgrammeId] = useState(defaults?.programmeId ?? "");
   const [academicYearId, setAcademicYearId] = useState(defaults?.academicYearId ?? "");
@@ -81,14 +84,23 @@ export function MasterForm({
 
       {tab === "academic-years" ? (
         <>
-          <SelectField
-            name="programmeId"
-            label="Programme"
-            options={options.programmes}
-            defaultValue={defaults?.programmeId}
-            error={errors?.programmeId}
-            onChange={setProgrammeId}
-          />
+          {!defaults?.id ? (
+            <SelectField
+              name="programmeId"
+              label="Programme"
+              options={options.programmes}
+              defaultValue={defaults?.programmeId}
+              error={errors?.programmeId}
+              onChange={setProgrammeId}
+              allowEmpty={false}
+              required
+            />
+          ) : (
+            <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
+              Programme cohorts are linked with <strong>Link programme</strong> on the Academic Years
+              list. Editing here updates year dates and labels only.
+            </p>
+          )}
           <TextField name="name" label="Academic year" defaultValue={defaults?.name} error={errors?.name} />
           <TextField name="code" label="Code" defaultValue={defaults?.code} error={errors?.code} />
           <TextField
@@ -105,9 +117,12 @@ export function MasterForm({
             defaultValue={defaults?.endsOn}
             error={errors?.endsOn}
           />
-          <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
-            Selecting a programme links this year to a programme cohort automatically.
-          </p>
+          {!defaults?.id ? (
+            <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
+              A programme is required. Creating this year also creates the campus programme cohort used
+              for enrolment and scheduling.
+            </p>
+          ) : null}
         </>
       ) : null}
 
@@ -210,11 +225,12 @@ export function MasterForm({
             />
           ) : (
             <p className="text-[12px] text-[var(--issm-muted)] sm:col-span-1 sm:self-end">
-              Specialization: General (Semesters 1–2)
+              Specialization: General (sequence {selectedSemester?.sequenceNo ?? "—"} — Semesters 1–2)
             </p>
           )}
           <TextField name="name" label="Section name" defaultValue={defaults?.name} error={errors?.name} />
           <TextField name="code" label="Code (optional)" defaultValue={defaults?.code} error={errors?.code} />
+          {facultyAllocationSlot}
         </>
       ) : null}
 

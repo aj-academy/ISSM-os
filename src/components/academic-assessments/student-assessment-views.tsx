@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { AssessmentDetails } from "@/components/academic-assessments/assessment-details";
 import {
   AssessmentAccessNotice,
@@ -63,16 +62,11 @@ export function StudentAssessmentListView({
   const centerItems = allItems ?? items;
   return (
     <div className="space-y-4" data-assessment-center="student">
-      <header className="space-y-1 border-b border-[var(--issm-line)] pb-3">
-        <h1 className="text-[20px] font-semibold tracking-tight text-[var(--issm-ink)]">
-          Assessment Center
-        </h1>
-        <p className="text-[13px] text-[var(--issm-muted)]">
-          {enrolment
-            ? `Assessments for your current enrolment: ${studentEnrolmentLabel(enrolment)}.`
-            : "Assessments for your current academic enrolment."}
-        </p>
-      </header>
+      <p className="text-[13px] text-[var(--issm-muted)]">
+        {enrolment
+          ? `Assessments for your current enrolment: ${studentEnrolmentLabel(enrolment)}.`
+          : "Assessments for your current academic enrolment."}
+      </p>
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
         <AssessmentErrorState
@@ -126,7 +120,6 @@ export function StudentAssessmentDetailView({
 }) {
   return (
     <div className="space-y-3">
-      <AcademicBackLink href={STUDENT_ASSESSMENTS_PATH} label="Back to My Assessments" />
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
         <AssessmentErrorState
@@ -141,7 +134,7 @@ export function StudentAssessmentDetailView({
       ) : accessNotice ? (
         <AssessmentAccessNotice message={accessNotice} />
       ) : !assessment ? (
-        configured ? <AssessmentNotFoundState backHref={STUDENT_ASSESSMENTS_PATH} /> : null
+        configured ? <AssessmentNotFoundState /> : null
       ) : (
         <>
           <AssessmentDetails audience="student" assessment={assessment} timeZone={timeZone} />

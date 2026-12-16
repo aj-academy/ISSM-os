@@ -48,11 +48,18 @@ export function broadcastActiveAuthUser(userId: string | null): void {
   if (typeof window === "undefined") return;
 
   const serialized = userId ?? SIGNED_OUT_SENTINEL;
+  let changed = true;
   try {
-    window.localStorage.setItem(ACTIVE_AUTH_USER_STORAGE_KEY, serialized);
+    // Avoid no-op writes that still notify other tabs in some browsers.
+    changed = window.localStorage.getItem(ACTIVE_AUTH_USER_STORAGE_KEY) !== serialized;
+    if (changed) {
+      window.localStorage.setItem(ACTIVE_AUTH_USER_STORAGE_KEY, serialized);
+    }
   } catch {
     // Ignore storage quota or private-mode restrictions; BroadcastChannel and focus probe still apply.
   }
+
+  if (!changed) return;
 
   if (typeof BroadcastChannel !== "undefined") {
     try {

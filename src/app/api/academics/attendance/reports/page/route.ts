@@ -49,10 +49,14 @@ export async function POST(request: Request) {
       page: body.page != null ? String(body.page) : "1",
       pageSize: body.pageSize != null ? String(body.pageSize) : undefined,
     };
+    const includeShortage =
+      tab === "overview" &&
+      (body.includeShortage === true || body.enrichShortage === true);
     const report = await loadAttendanceReportWorkspace({
       searchParams,
       today,
       tab,
+      includeShortage,
     });
     return NextResponse.json(
       {
@@ -66,6 +70,8 @@ export async function POST(request: Request) {
         pageSize: report.filter.pageSize,
         pageCount: report.pageCount,
         metrics: report.metrics,
+        metricsIncomplete:
+          "metricsIncomplete" in report ? Boolean(report.metricsIncomplete) : false,
         emptyMessage: report.emptyMessage,
         exportKind: tabToExportKind(tab),
       },

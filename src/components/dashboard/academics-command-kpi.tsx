@@ -45,10 +45,10 @@ export function AcademicsCommandKpi({
     <AdmissionsStatCard
       label={label}
       value={value}
-      href={href}
       hint={hint}
       tone={tone}
       icon={<Icon className="h-4 w-4" aria-hidden />}
+      chevron={false}
       data-testid="academics-command-kpi"
     />
   );

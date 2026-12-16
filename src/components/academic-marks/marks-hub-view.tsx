@@ -1,17 +1,14 @@
 "use client";
 
-import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { MarksListView } from "@/components/academic-marks/marks-list-view";
 import { AcademicIconAction } from "@/components/academic/academic-icon-action";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { Button } from "@/components/ui/button";
 import { LOCAL_DEMO_BANNER } from "@/lib/academic/local-demo";
 import type { MarksHubSheetRow } from "@/lib/academic/marks-demo-fixtures";
-import { marksReportsPath } from "@/lib/academic/marks-reports";
 import {
   filterMarksByBucket,
-  marksBasePathForRole,
   marksRowMatchesCategory,
   type MarksBucket,
   type MarksEligibleAssessmentRow,
@@ -20,6 +17,7 @@ import {
 import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { ACADEMIC_MARK_ENTRY_STATUS_LABELS } from "@/types/academic-marks";
 import { cn } from "@/lib/utils";
+import { IssmLoader } from "@/components/ux/issm-loader";
 
 const ALL = "ALL";
 
@@ -48,7 +46,6 @@ export function MarksHubView({
   liveLoadNotice?: string | null;
   bucket?: MarksBucket | null;
 }) {
-  const basePath = marksBasePathForRole(role);
   const [category, setCategory] = useState<MarksBucket>(bucket ?? "internal");
   const [programme, setProgramme] = useState(ALL);
   const [section, setSection] = useState(ALL);
@@ -58,10 +55,54 @@ export function MarksHubView({
   const [status, setStatus] = useState(ALL);
   const [showAssessmentWorkflow, setShowAssessmentWorkflow] = useState(false);
   const [selected, setSelected] = useState<MarksHubSheetRow | null>(null);
+  const shouldSoftFetch = !demoPreview && configured && !loadError && sheetRows.length === 0;
+  const [fetchedRows, setFetchedRows] = useState<MarksHubSheetRow[] | null>(null);
+  const [sheetLoading, setSheetLoading] = useState(shouldSoftFetch);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const liveSheetRows = fetchedRows ?? sheetRows;
+
+  useEffect(() => {
+    if (!shouldSoftFetch) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch("/api/academics/marks/hub/page", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role }),
+        });
+        const json = (await response.json()) as {
+          ok?: boolean;
+          sheetRows?: MarksHubSheetRow[];
+          loadError?: string | null;
+          message?: string;
+        };
+        if (cancelled) return;
+        if (!response.ok || json.ok === false) {
+          setSheetError(json.message || json.loadError || "Marks sheet could not be loaded.");
+          setFetchedRows([]);
+          return;
+        }
+        if (json.loadError) setSheetError(json.loadError);
+        setFetchedRows(Array.isArray(json.sheetRows) ? json.sheetRows : []);
+      } catch {
+        if (!cancelled) {
+          setSheetError("Marks sheet could not be loaded.");
+          setFetchedRows([]);
+        }
+      } finally {
+        if (!cancelled) setSheetLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [shouldSoftFetch, role]);
 
   const categoryRows = useMemo(
-    () => sheetRows.filter((row) => marksRowMatchesCategory(row, category)),
-    [category, sheetRows],
+    () => liveSheetRows.filter((row) => marksRowMatchesCategory(row, category)),
+    [category, liveSheetRows],
   );
 
   const filterOptions = useMemo(
@@ -149,10 +190,19 @@ export function MarksHubView({
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <p className="m-0 text-[13px] text-[var(--issm-muted)]">
-          Physical examination marks entered by faculty. Online assessments stay in Assessment Center.
+          Physical examination marks entered by faculty. Use PGPM or MBA, open an examination, then
+          Download Excel Template / Import Excel or CSV. Online assessments stay in Assessment Center.
         </p>
-        <Button asChild size="compact" variant="outline">
-          <Link href={marksReportsPath(role)}>Reports</Link>
+        <Button
+          type="button"
+          size="compact"
+          data-marks-action="open-import-workflow"
+          onClick={() => {
+            setCategory((current) => (current === "internal" ? "pgpm" : current));
+            setShowAssessmentWorkflow(true);
+          }}
+        >
+          {role === "FACULTY" ? "Enter / Import Marks" : "Review / Manage Marks"}
         </Button>
       </div>
 
@@ -245,7 +295,17 @@ export function MarksHubView({
         </div>
       ) : null}
 
-      {!loadError ? (
+      {sheetLoading ? (
+        <div className="py-6" aria-live="polite">
+          <IssmLoader variant="section" label="Loading marks sheet" />
+        </div>
+      ) : null}
+      {sheetError && !sheetLoading ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {sheetError}
+        </p>
+      ) : null}
+      {!loadError && !sheetLoading ? (
         <IssmDataTable
           tableId="academic-marks-hub-sheet"
           className="lead-desk-datatable"
@@ -256,8 +316,8 @@ export function MarksHubView({
           getRowKey={(row) => row.id}
           searchPlaceholder="Search student, reg no, subject…"
           emptyMessage={
-            sheetRows.length === 0
-              ? "No marks rows yet. Complete an assessment and enter marks, or use local demo preview."
+            liveSheetRows.length === 0
+              ? "No marks rows recorded yet. Use Enter / Import Marks or Review / Manage Marks to record or publish examination marks."
               : "No marks match these filters."
           }
           tableClassName="min-w-[1100px]"
@@ -332,10 +392,14 @@ export function MarksHubView({
 
       {!demoPreview && items.length > 0 ? (
         <p className="text-[12px] text-[var(--issm-muted)]">
-          {items.length} completed assessment{items.length === 1 ? "" : "s"} ready for workflow entry.{" "}
-          <Link href={`${basePath}?bucket=internal`} className="underline-offset-2 hover:underline">
-            Open internal marks
-          </Link>
+          {items.length} examination{items.length === 1 ? "" : "s"} ready in Marks workflow.{" "}
+          <button
+            type="button"
+            onClick={() => setShowAssessmentWorkflow(true)}
+            className="font-medium text-[var(--issm-ink)] underline-offset-2 hover:underline"
+          >
+            Open marks workflow
+          </button>
         </p>
       ) : null}
     </div>

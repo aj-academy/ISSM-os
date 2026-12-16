@@ -41,6 +41,10 @@ import {
   listOwnClassTeacherRosters,
   listOwnMenteeRosters,
 } from "@/server/services/academic-mapping/house-and-class-rosters";
+import {
+  loadSectionFacultyAllocation,
+  upsertSectionSubjectFaculty,
+} from "@/server/services/academic-mapping/section-faculty-allocation";
 import type { AcademicsStaffScopeInput } from "@/types/academics-staff";
 import type {
   AcademicHouseStudentRow,
@@ -50,6 +54,7 @@ import type {
   HouseAssignableStudentOption,
   SectionClassTeacherDetail,
 } from "@/types/academic-campus-setup";
+import type { SectionFacultyAllocationContext } from "@/types/section-faculty-allocation";
 
 export type MappingActionResult =
   | {
@@ -473,5 +478,64 @@ export async function loadOwnMenteeRostersAction(): Promise<
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message };
+  }
+}
+
+export async function loadSectionFacultyAllocationAction(input: {
+  sectionId: string;
+  programmeId: string;
+  batchId: string;
+  semesterId: string;
+}): Promise<
+  | { ok: true; data: SectionFacultyAllocationContext }
+  | { ok: false; message: string }
+> {
+  try {
+    const data = await loadSectionFacultyAllocation(input);
+    return { ok: true, data };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Section faculty allocation load failed");
+    }
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function upsertSectionSubjectFacultyAction(
+  formData: FormData,
+): Promise<MappingActionResult> {
+  try {
+    const result = await upsertSectionSubjectFaculty({
+      sectionId: fieldText(formData, "sectionId"),
+      programmeId: fieldText(formData, "programmeId"),
+      batchId: fieldText(formData, "batchId"),
+      semesterId: fieldText(formData, "semesterId"),
+      subjectId: fieldText(formData, "subjectId"),
+      facultyProfileId: fieldText(formData, "facultyProfileId"),
+      changeReason: fieldText(formData, "changeReason") || null,
+    });
+    for (const path of [
+      ...SETUP_PATHS,
+      "/academics/admin/mappings",
+      "/academics/coordinator/mappings",
+      "/academics/admin/scheduling",
+      "/academics/admin/students",
+    ]) {
+      revalidatePath(path);
+    }
+    return {
+      ok: true,
+      message: result.changed
+        ? "Subject faculty assignment saved for this section."
+        : "Subject faculty assignment unchanged.",
+      assignmentId: result.assignmentId,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Section subject faculty upsert failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
 }

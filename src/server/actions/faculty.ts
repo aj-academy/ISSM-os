@@ -59,6 +59,8 @@ export async function updateOwnFacultyProfileAction(formData: FormData) {
     });
     revalidatePath("/faculty/profile");
     revalidatePath("/faculty");
+    revalidatePath("/academics/faculty/profile");
+    revalidatePath("/academics/faculty");
     return { ok: true as const, message: "Personal information saved." };
   } catch (error) {
     const safe = toSafeClientError(error);

@@ -15,7 +15,7 @@ import {
 import type { AcademicAssessmentQuestion } from "@/lib/academic/assessment-questions";
 import { saveAcademicAssessmentDeliveryAction } from "@/server/actions/academic-assessment-questions";
 
-type Source = "upload" | "google" | "native";
+type Source = "upload" | "google";
 
 const MAX_SPREADSHEET_BYTES = 2 * 1024 * 1024;
 const MAX_PDF_BYTES = 8 * 1024 * 1024;
@@ -31,7 +31,7 @@ export function AssessmentQuestionSources({
 }) {
   const { confirm } = useIssmConfirm();
   const { ask, report } = useGuardedMutation();
-  const [source, setSource] = useState<Source>("native");
+  const [source, setSource] = useState<Source>("upload");
   const [preview, setPreview] = useState<QuestionImportPreview | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [formsUrl, setFormsUrl] = useState("");
@@ -167,7 +167,6 @@ export function AssessmentQuestionSources({
           [
             ["upload", "Upload question file"],
             ["google", "Google Forms link"],
-            ["native", "Create questions in ISSM"],
           ] as const
         ).map(([id, label]) => (
           <Button
@@ -294,13 +293,6 @@ export function AssessmentQuestionSources({
         </div>
       ) : null}
 
-      {source === "native" ? (
-        <p className="text-[13px] text-[var(--issm-muted)]">
-          Use the question bank below. Imported Excel/CSV rows land here and stay editable. Objective
-          questions score from the answer key. Descriptive answers stay for faculty marking. PDF papers
-          are not auto-graded.
-        </p>
-      ) : null}
     </div>
   );
 }

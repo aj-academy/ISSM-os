@@ -182,6 +182,13 @@ export async function markAttendanceEntry(input: z.infer<typeof markAttendanceEn
   return data as AcademicAttendanceEntry;
 }
 
+/** Roster rows via SECURITY DEFINER RPC — caller must already authorize the session. */
+export async function listAttendanceSessionRosterRows(sessionId: string) {
+  requireConfigured();
+  await requireAttendanceMarker();
+  return loadSessionRoster(sessionId);
+}
+
 export async function listSectionRosterForAttendance(sessionId: string) {
   requireConfigured();
   await requireAttendanceMarker();

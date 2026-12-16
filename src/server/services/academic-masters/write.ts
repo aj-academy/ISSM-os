@@ -4,9 +4,18 @@ import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
+  buildProgrammeYearCohortLabels,
+  decideProgrammeAcademicYearCohortLink,
+  sectionsReferencingOtherProgrammeForYear,
+  type CohortCandidate,
+  type SectionCohortRef,
+} from "@/lib/academic-year-cohort";
+import {
+  academicYearCreateInputSchema,
   academicYearInputSchema,
   archiveInputSchema,
   batchInputSchema,
+  linkProgrammeAcademicYearSchema,
   programmeInputSchema,
   sectionInputSchema,
   semesterInputSchema,
@@ -170,13 +179,222 @@ export async function setProgrammeStatus(input: unknown) {
   return setStatus(session, supabase, "programmes", "PROGRAMME", data.id, data.nextStatus);
 }
 
+async function loadProgrammeYearCohortCandidates(
+  supabase: Client,
+  input: { institutionId: string; programmeId: string; academicYearId: string; campusId: string },
+): Promise<CohortCandidate[]> {
+  const { data, error } = await supabase
+    .from("batches")
+    .select("id, status, programme_id, academic_year_id, campus_id, name")
+    .eq("institution_id", input.institutionId)
+    .eq("programme_id", input.programmeId)
+    .eq("academic_year_id", input.academicYearId)
+    .eq("campus_id", input.campusId)
+    .limit(20);
+  if (error) {
+    logger.error("Programme–year cohort lookup failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Programme cohort could not be verified.");
+  }
+  return (data ?? []).map((row) => ({
+    id: String(row.id),
+    status: String(row.status ?? "ACTIVE"),
+    programmeId: String(row.programme_id),
+    academicYearId: row.academic_year_id ? String(row.academic_year_id) : null,
+    campusId: row.campus_id ? String(row.campus_id) : null,
+    name: row.name ? String(row.name) : null,
+  }));
+}
+
+async function loadSectionCohortRefsForYear(
+  supabase: Client,
+  input: { institutionId: string; academicYearId: string; campusId: string },
+): Promise<SectionCohortRef[]> {
+  const { data: batches, error: batchError } = await supabase
+    .from("batches")
+    .select("id, programme_id, academic_year_id, campus_id")
+    .eq("institution_id", input.institutionId)
+    .eq("academic_year_id", input.academicYearId)
+    .eq("campus_id", input.campusId)
+    .limit(50);
+  if (batchError) {
+    logger.error("Section cohort batch lookup failed", { code: batchError.code });
+    throw new AppError("INTERNAL_ERROR", "Existing sections could not be verified.");
+  }
+  const batchRows = batches ?? [];
+  if (batchRows.length === 0) return [];
+  const batchIds = batchRows.map((row) => String(row.id));
+  const byId = new Map(
+    batchRows.map((row) => [
+      String(row.id),
+      {
+        programmeId: row.programme_id ? String(row.programme_id) : null,
+        academicYearId: row.academic_year_id ? String(row.academic_year_id) : null,
+        campusId: row.campus_id ? String(row.campus_id) : null,
+      },
+    ]),
+  );
+  const { data: sections, error: sectionError } = await supabase
+    .from("sections")
+    .select("id, name, batch_id, campus_id, status")
+    .eq("institution_id", input.institutionId)
+    .eq("campus_id", input.campusId)
+    .eq("status", "ACTIVE")
+    .in("batch_id", batchIds)
+    .limit(200);
+  if (sectionError) {
+    logger.error("Section cohort lookup failed", { code: sectionError.code });
+    throw new AppError("INTERNAL_ERROR", "Existing sections could not be verified.");
+  }
+  return (sections ?? []).map((row) => {
+    const batch = byId.get(String(row.batch_id));
+    return {
+      id: String(row.id),
+      name: String(row.name ?? "Section"),
+      batchId: String(row.batch_id),
+      batchProgrammeId: batch?.programmeId ?? null,
+      batchAcademicYearId: batch?.academicYearId ?? null,
+      batchCampusId: batch?.campusId ?? null,
+    };
+  });
+}
+
+/**
+ * Ensure one campus cohort for programme + academic year.
+ * Explicit repair / create path — never auto-runs on app init.
+ */
+export async function ensureProgrammeAcademicYearCohort(input: {
+  session: SessionUser;
+  supabase: Client;
+  institutionId: string;
+  programmeId: string;
+  academicYearId: string;
+  academicYearCode: string;
+  academicYearName: string;
+  campusId: string;
+  campusCode: string;
+  mode: "create" | "link";
+}) {
+  const { data: programme } = await input.supabase
+    .from("programmes")
+    .select("id, code, name, institution_id, status")
+    .eq("id", input.programmeId)
+    .eq("institution_id", input.institutionId)
+    .maybeSingle();
+  if (!programme || programme.status !== "ACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Select an active programme.", {
+      fieldErrors: { programmeId: "Select an active programme." },
+    });
+  }
+
+  const candidates = await loadProgrammeYearCohortCandidates(input.supabase, {
+    institutionId: input.institutionId,
+    programmeId: programme.id,
+    academicYearId: input.academicYearId,
+    campusId: input.campusId,
+  });
+  const decision = decideProgrammeAcademicYearCohortLink(candidates, {
+    programmeId: programme.id,
+    academicYearId: input.academicYearId,
+    campusId: input.campusId,
+  });
+
+  if (decision.action === "refuse") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      decision.reason === "ambiguous_active"
+        ? `Multiple active cohorts (${decision.count}) already link this programme and academic year on the campus. Resolve duplicates in Academic Setup before linking again.`
+        : `Multiple archived cohorts (${decision.count}) match this programme and academic year. Resolve them in Academic Setup before linking.`,
+      { fieldErrors: { programmeId: "Ambiguous programme–year cohort mapping." } },
+    );
+  }
+
+  if (input.mode === "link") {
+    const otherSections = sectionsReferencingOtherProgrammeForYear(
+      await loadSectionCohortRefsForYear(input.supabase, {
+        institutionId: input.institutionId,
+        academicYearId: input.academicYearId,
+        campusId: input.campusId,
+      }),
+      {
+        academicYearId: input.academicYearId,
+        campusId: input.campusId,
+        programmeId: programme.id,
+      },
+    );
+    if (otherSections.length > 0) {
+      // Informational only — other-programme sections keep their existing batch_id FKs.
+      logger.info("Programme–year link: sections already use another programme cohort", {
+        academicYearId: input.academicYearId,
+        otherSectionCount: otherSections.length,
+      });
+    }
+  }
+
+  if (decision.action === "reuse") {
+    return { batchId: decision.batchId, created: false, reactivated: false };
+  }
+
+  if (decision.action === "reactivate") {
+    const { data: before } = await input.supabase
+      .from("batches")
+      .select("id, name, programme_id, status")
+      .eq("id", decision.batchId)
+      .maybeSingle();
+    const { data: row, error } = await input.supabase
+      .from("batches")
+      .update({ status: "ACTIVE", updated_by: input.session.user.id })
+      .eq("id", decision.batchId)
+      .eq("institution_id", input.institutionId)
+      .select("id, name, programme_id, status")
+      .single();
+    if (error) {
+      mapCampusSetupError(error);
+      mapMasterWriteError(error);
+    }
+    await audit(
+      input.session,
+      "MASTER_REACTIVATED",
+      "BATCH",
+      decision.batchId,
+      before ?? undefined,
+      row ?? undefined,
+    );
+    return { batchId: decision.batchId, created: false, reactivated: true };
+  }
+
+  const labels = buildProgrammeYearCohortLabels({
+    campusCode: input.campusCode,
+    programmeCode: String(programme.code),
+    academicYearName: input.academicYearName,
+    academicYearCode: input.academicYearCode,
+  });
+  const { data: cohort, error: cohortError } = await input.supabase
+    .from("batches")
+    .insert({
+      institution_id: input.institutionId,
+      programme_id: programme.id,
+      academic_year_id: input.academicYearId,
+      campus_id: input.campusId,
+      name: labels.name,
+      code: labels.code,
+      created_by: input.session.user.id,
+      updated_by: input.session.user.id,
+    })
+    .select("id, name, programme_id, status")
+    .single();
+  if (cohortError) {
+    mapCampusSetupError(cohortError);
+    mapMasterWriteError(cohortError);
+  }
+  await audit(input.session, "MASTER_CREATED", "BATCH", cohort!.id, null, cohort ?? undefined);
+  return { batchId: cohort!.id, created: true, reactivated: false };
+}
+
 export async function createAcademicYear(input: unknown, requestedInstitutionId?: string) {
   const session = await requireManager();
   const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
-  const data = parseOrThrow(academicYearInputSchema, input);
-  const setupCampus = data.programmeId
-    ? await resolveSetupCampus(readClientCampusId(input))
-    : null;
+  const data = parseOrThrow(academicYearCreateInputSchema, input);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
   const { data: row, error } = await supabase
     .from("academic_years")
@@ -196,56 +414,65 @@ export async function createAcademicYear(input: unknown, requestedInstitutionId?
     mapMasterWriteError(error);
   }
 
-  // Link Programme via hidden cohort when Programme is provided on create.
-  if (data.programmeId && row) {
-    const { data: programme } = await supabase
-      .from("programmes")
-      .select("id, code, name, institution_id, status")
-      .eq("id", data.programmeId)
-      .eq("institution_id", institutionId)
-      .maybeSingle();
-    if (!programme || programme.status !== "ACTIVE") {
-      throw new AppError("VALIDATION_ERROR", "Select an active programme.", {
-        fieldErrors: { programmeId: "Select an active programme." },
-      });
-    }
-    const campusCode = setupCampus?.code || "CAMPUS";
-    const cohortName = `${campusCode} ${programme.code} ${data.name}`.slice(0, 120);
-    const cohortCode = `${campusCode}-${programme.code}-${data.code}`.slice(0, 32);
-    const { data: existingCohort } = await supabase
-      .from("batches")
-      .select("id")
-      .eq("institution_id", institutionId)
-      .eq("programme_id", programme.id)
-      .eq("academic_year_id", row.id)
-      .eq("campus_id", setupCampus!.id)
-      .eq("status", "ACTIVE")
-      .maybeSingle();
-    if (!existingCohort) {
-      const { data: cohort, error: cohortError } = await supabase
-        .from("batches")
-        .insert({
-          institution_id: institutionId,
-          programme_id: programme.id,
-          academic_year_id: row.id,
-          campus_id: setupCampus!.id,
-          name: cohortName,
-          code: cohortCode,
-          created_by: session.user.id,
-          updated_by: session.user.id,
-        })
-        .select("id, name, programme_id, status")
-        .single();
-      if (cohortError) {
-        mapCampusSetupError(cohortError);
-        mapMasterWriteError(cohortError);
-      }
-      await audit(session, "MASTER_CREATED", "BATCH", cohort!.id, null, cohort ?? undefined);
-    }
-  }
+  await ensureProgrammeAcademicYearCohort({
+    session,
+    supabase,
+    institutionId,
+    programmeId: data.programmeId,
+    academicYearId: row!.id,
+    academicYearCode: data.code,
+    academicYearName: data.name,
+    campusId: setupCampus.id,
+    campusCode: setupCampus.code || "CAMPUS",
+    mode: "create",
+  });
 
   await audit(session, "MASTER_CREATED", "ACADEMIC_YEAR", row!.id, null, row ?? undefined);
   return row;
+}
+
+/**
+ * Authorized repair: link an existing academic year to a programme cohort on the active campus.
+ * Requires explicit confirm=link-programme-cohort. Does not create duplicate years.
+ */
+export async function linkProgrammeToAcademicYear(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(linkProgrammeAcademicYearSchema, input);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
+  const supabase = await createAuthenticatedServerClient();
+  const { data: year } = await supabase
+    .from("academic_years")
+    .select("id, code, name, status")
+    .eq("id", data.academicYearId)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!year) throw new AppError("NOT_FOUND", "Academic year was not found.");
+  if (year.status !== "ACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Activate the academic year before linking a programme.", {
+      fieldErrors: { academicYearId: "Academic year must be active." },
+    });
+  }
+
+  const result = await ensureProgrammeAcademicYearCohort({
+    session,
+    supabase,
+    institutionId: session.user.institution_id,
+    programmeId: data.programmeId,
+    academicYearId: year.id,
+    academicYearCode: String(year.code),
+    academicYearName: String(year.name),
+    campusId: setupCampus.id,
+    campusCode: setupCampus.code || "CAMPUS",
+    mode: "link",
+  });
+
+  return {
+    academicYearId: year.id,
+    programmeId: data.programmeId,
+    batchId: result.batchId,
+    created: result.created,
+    reactivated: result.reactivated,
+  };
 }
 
 export async function updateAcademicYear(id: string, input: unknown) {

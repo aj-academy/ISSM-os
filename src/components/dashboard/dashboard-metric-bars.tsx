@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { cn } from "@/lib/utils";
 
 export type DashboardBarItem = {
   label: string;
   value: number;
+  /** Ignored — dashboard bars are informational only. */
   href?: string;
 };
 
@@ -25,8 +25,8 @@ export function DashboardMetricBars({
       <ul className="mt-3 space-y-2.5">
         {items.map((item) => {
           const width = `${Math.round((item.value / max) * 100)}%`;
-          const bar = (
-            <>
+          return (
+            <li key={item.label}>
               <div className="flex items-center justify-between gap-2 text-[12px]">
                 <span className="truncate text-[var(--issm-muted)]">{item.label}</span>
                 <span className="shrink-0 font-semibold text-[var(--issm-ink)]">{item.value}</span>
@@ -37,20 +37,6 @@ export function DashboardMetricBars({
                   style={{ width }}
                 />
               </div>
-            </>
-          );
-          return (
-            <li key={item.label}>
-              {item.href ? (
-                <Link
-                  href={item.href}
-                  className="block rounded-sm outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[var(--issm-navy)]/30"
-                >
-                  {bar}
-                </Link>
-              ) : (
-                bar
-              )}
             </li>
           );
         })}
