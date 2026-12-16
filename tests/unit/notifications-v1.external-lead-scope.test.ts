@@ -44,6 +44,7 @@ function createExternalLeadMockService(state: ExternalLeadTestState) {
     rowsInput: DbRow[],
     mode: "select" | "insert" | "upsert",
     payload?: DbRow | DbRow[],
+    upsertOptions?: { onConflict?: string; ignoreDuplicates?: boolean },
   ) {
     const filters: Array<(r: DbRow) => boolean> = [];
     let limitCount: number | null = null;
@@ -98,10 +99,39 @@ function createExternalLeadMockService(state: ExternalLeadTestState) {
           state.events.push(created);
           return { maybeSingle: async () => ({ data: { id: created.id }, error: null }) };
         }
-        if (mode === "insert" && Array.isArray(payload)) {
+        if ((mode === "insert" || mode === "upsert") && Array.isArray(payload)) {
           return Promise.resolve().then(() => {
+            const ignoreEventUserConflict = mode === "upsert" &&
+              upsertOptions?.onConflict === "event_id,user_id" &&
+              upsertOptions.ignoreDuplicates === true;
+            if (mode === "upsert" && !ignoreEventUserConflict) {
+              return {
+                data: null,
+                error: {
+                  code: "42P10",
+                  message: "there is no unique or exclusion constraint matching the ON CONFLICT specification",
+                },
+              };
+            }
             const seen = new Set<string>();
+            const seenEventUsers = new Set<string>();
+            const pending: DbRow[] = [];
             for (const item of payload) {
+              const eventUserKey = `${item.event_id}:${item.user_id}`;
+              const eventUserExists = state.notifications.some(
+                (n) => n.event_id === item.event_id && n.user_id === item.user_id,
+              ) || seenEventUsers.has(eventUserKey);
+              if (eventUserExists) {
+                if (ignoreEventUserConflict) continue;
+                return {
+                  data: null,
+                  error: {
+                    code: "23505",
+                    message: 'duplicate key value violates unique constraint "notifications_event_user_uidx"',
+                  },
+                };
+              }
+              seenEventUsers.add(eventUserKey);
               if (item.dedupe_key != null) {
                 const key = `${item.institution_id}:${item.user_id}:${item.dedupe_key}`;
                 const dup = state.notifications.some(
@@ -121,8 +151,9 @@ function createExternalLeadMockService(state: ExternalLeadTestState) {
                 }
                 seen.add(key);
               }
+              pending.push(item);
             }
-            const inserted = payload.map((item) => {
+            const inserted = pending.map((item) => {
               const row: DbRow = {
                 ...item,
                 id: `notif-${state.notifications.length + 1}`,
@@ -176,7 +207,8 @@ function createExternalLeadMockService(state: ExternalLeadTestState) {
         return {
           select: () => queryRows(state.notifications, "select"),
           insert: (rows: DbRow[]) => queryRows(state.notifications, "insert", rows),
-          upsert: (rows: DbRow[]) => queryRows(state.notifications, "upsert", rows),
+          upsert: (rows: DbRow[], opts?: { onConflict?: string; ignoreDuplicates?: boolean }) =>
+            queryRows(state.notifications, "upsert", rows, opts),
         };
       }
       return queryRows([], "select");

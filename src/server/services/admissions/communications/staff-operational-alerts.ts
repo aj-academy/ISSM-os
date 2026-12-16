@@ -2,7 +2,6 @@ import "server-only";
 
 import {
   DEFAULT_COMM_JOB_FAILURE_DAILY_ALERT_CAP,
-  isUniqueViolation,
   staffCommJobDailyAlertSlotKey,
   staffCommJobTerminalAlertKey,
   staffOpsAlertCivilDay,
@@ -21,6 +20,7 @@ import { logger } from "@/lib/logger/logger";
  * - Never includes passwords or secrets.
  * - Never recursively alerts when the staff alert itself fails.
  * - Prefer consolidated messages over one email per row.
+ * - A claim succeeds only on a newly inserted ledger row; conflicts never overwrite a claim.
  */
 
 const ALERT_MARKER = "staff-ops-alert";
@@ -93,18 +93,24 @@ async function claimCommunicationJobTerminalAlert(input: {
     .join("; ")
     .slice(0, 500);
 
-  const { error } = await service.from("admission_whatsapp_ops_alerts").insert({
-    institution_id: input.institutionId,
-    alert_key: alertKey,
-    severity: "WARNING",
-    title: "Communication job failure alert claimed",
-    summary,
-    metric_value: input.attemptCount,
-    last_seen_at: new Date().toISOString(),
-  });
+  const { data, error } = await service
+    .from("admission_whatsapp_ops_alerts")
+    .upsert(
+      {
+        institution_id: input.institutionId,
+        alert_key: alertKey,
+        severity: "WARNING",
+        title: "Communication job failure alert claimed",
+        summary,
+        metric_value: input.attemptCount,
+        last_seen_at: new Date().toISOString(),
+      },
+      { onConflict: "institution_id,alert_key", ignoreDuplicates: true },
+    )
+    .select("id");
 
-  if (!error) return true;
-  if (isUniqueViolation(error)) {
+  if (!error && data?.length) return true;
+  if (!error) {
     logger.info("Staff communication failure alert already claimed for job", {
       jobId: input.jobId,
     });
@@ -141,22 +147,26 @@ async function claimCommunicationJobDailyAlertSlot(input: {
       .join("; ")
       .slice(0, 500);
 
-    const { error } = await service.from("admission_whatsapp_ops_alerts").insert({
-      institution_id: input.institutionId,
-      alert_key: alertKey,
-      severity: "WARNING",
-      title: `Communication failure daily alert slot ${slot} claimed`,
-      summary,
-      metric_value: slot,
-      last_seen_at: new Date().toISOString(),
-    });
+    const { data, error } = await service
+      .from("admission_whatsapp_ops_alerts")
+      .upsert(
+        {
+          institution_id: input.institutionId,
+          alert_key: alertKey,
+          severity: "WARNING",
+          title: `Communication failure daily alert slot ${slot} claimed`,
+          summary,
+          metric_value: slot,
+          last_seen_at: new Date().toISOString(),
+        },
+        { onConflict: "institution_id,alert_key", ignoreDuplicates: true },
+      )
+      .select("id");
 
-    if (!error) {
+    if (!error && data?.length) {
       return { allowed: true, slotIndex: slot, isLastSlot: slot === cap };
     }
-    if (isUniqueViolation(error)) {
-      continue;
-    }
+    if (!error) continue;
     logger.warn("Communication failure daily alert slot claim failed; skipping to avoid SMTP spam", {
       code: error.code,
       slot,
@@ -364,17 +374,23 @@ async function claimVendorAckBacklogAlertDay(input: {
   ]
     .join("; ")
     .slice(0, 500);
-  const { error } = await service.from("admission_whatsapp_ops_alerts").insert({
-    institution_id: input.institutionId,
-    alert_key: alertKey,
-    severity: "WARNING",
-    title: "Vendor ack backlog email claimed",
-    summary,
-    metric_value: input.failedCount + input.stuckProcessingCount + input.stuckReceiptCount,
-    last_seen_at: new Date().toISOString(),
-  });
-  if (!error) return true;
-  if (isUniqueViolation(error)) {
+  const { data, error } = await service
+    .from("admission_whatsapp_ops_alerts")
+    .upsert(
+      {
+        institution_id: input.institutionId,
+        alert_key: alertKey,
+        severity: "WARNING",
+        title: "Vendor ack backlog email claimed",
+        summary,
+        metric_value: input.failedCount + input.stuckProcessingCount + input.stuckReceiptCount,
+        last_seen_at: new Date().toISOString(),
+      },
+      { onConflict: "institution_id,alert_key", ignoreDuplicates: true },
+    )
+    .select("id");
+  if (!error && data?.length) return true;
+  if (!error) {
     logger.info("Vendor ack backlog staff alert already claimed for civil day", {
       civilDay: input.civilDay,
     });
