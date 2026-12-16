@@ -92,4 +92,28 @@ describe("Academics Notifications P0 contracts (static & security)", () => {
     const deactivateIdx = reqs.indexOf("deactivateAcademicDocumentRequirement");
     expect(reqs.slice(deactivateIdx)).not.toContain("DOCUMENT_REQUESTED");
   });
+
+  it("implements complete authorized RPC handlers and emitters for all 5 new events in 20261216210000", () => {
+    const wide = read("supabase/migrations/20261216210000_academics_wide_notification_events.sql");
+    expect(wide).toContain("create or replace function public.record_academic_user_notification_fanout");
+    expect(wide).toContain("elsif p_event_key = 'DOCUMENT_SUBMITTED' then");
+    expect(wide).toContain("elsif p_event_key = 'MARKS_LOCKED' then");
+    expect(wide).toContain("elsif p_event_key = 'MARKS_CORRECTION_REQUESTED' then");
+    expect(wide).toContain("elsif p_event_key = 'MARKS_CORRECTION_DECIDED' then");
+    expect(wide).toContain("elsif p_event_key = 'STUDENT_ENROLLED' then");
+    expect(wide).toContain("'NEW_LEAD_RECEIVED'");
+    expect(wide).toContain("'LEAD_DELETED'");
+    expect(wide).toContain(
+      "revoke all on function public.record_academic_user_notification_fanout(text, uuid, jsonb)\n  from public, anon;",
+    );
+
+    const subs = read("src/server/services/academic-document-compliance/submissions.ts");
+    expect(subs).toContain('eventKey: "DOCUMENT_SUBMITTED"');
+    const marks = read("src/server/services/academic-marks/service.ts");
+    expect(marks).toContain('eventKey: "MARKS_LOCKED"');
+    expect(marks).toContain('eventKey: "MARKS_CORRECTION_REQUESTED"');
+    expect(marks).toContain('eventKey: "MARKS_CORRECTION_DECIDED"');
+    const enrolments = read("src/server/services/academic-mapping/enrolments.ts");
+    expect(enrolments).toContain('eventKey: "STUDENT_ENROLLED"');
+  });
 });

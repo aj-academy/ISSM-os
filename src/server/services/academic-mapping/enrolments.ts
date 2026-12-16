@@ -178,6 +178,18 @@ export async function createInitialEnrolment(input: unknown, requestedInstitutio
     reason: parsed.data.changeReason,
   });
 
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "STUDENT_ENROLLED",
+      sourceEntityId: String(data.id),
+    });
+  } catch {
+    // Notification failures must not roll back enrolment creation.
+  }
+
   const { data: classTeacher } = await supabase
     .from("section_class_teacher_assignments")
     .select("faculty_user_id")
@@ -310,6 +322,17 @@ export async function progressStudentEnrolment(input: unknown) {
     },
     reason: parsed.data.changeReason,
   });
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "STUDENT_ENROLLED",
+      sourceEntityId: String(newId),
+    });
+  } catch {
+    // Notification failures must not roll back student progression.
+  }
   await writeAuditLog({
     institutionId: session.user.institution_id,
     actorUserId: session.user.id,
