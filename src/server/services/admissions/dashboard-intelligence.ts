@@ -22,6 +22,7 @@ import {
 import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 import { utcIsoToCivilDateTime } from "@/lib/placement/institution-datetime";
 import { logger } from "@/lib/logger/logger";
+import { isStatementTimeoutError } from "@/lib/network/statement-timeout";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   createServiceRoleClient,
@@ -315,8 +316,13 @@ async function countLeadsInRange(
       return typeof rpcResult.data === "number" ? rpcResult.data : Number(rpcResult.data) || 0;
     }
 
-    // Retry a missing routine or a timed-out count. Authorization errors are final.
-    if (!["42883", "PGRST202", "57014"].includes(rpcResult.error.code)) {
+    // A statement timeout must not start a second exact count. A missing
+    // function still uses the indexed count so older databases keep working.
+    if (isStatementTimeoutError(rpcResult.error)) {
+      logger.warn("Dashboard lead count RPC timed out", { code: rpcResult.error.code });
+      return null;
+    }
+    if (!["42883", "PGRST202"].includes(rpcResult.error.code ?? "")) {
       logger.warn("Dashboard lead count RPC failed", { code: rpcResult.error.code });
       return null;
     }

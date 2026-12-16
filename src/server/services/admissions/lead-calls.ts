@@ -5,6 +5,7 @@ import { resolveDateRangePreset } from "@/lib/admissions/date-range-presets";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import { isStatementTimeoutError } from "@/lib/network/statement-timeout";
 import { sanitizeSearchTerm } from "@/lib/search";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
@@ -587,6 +588,9 @@ export async function listCalls(input: unknown): Promise<AdmissionCallsListResul
         };
         writeCallsSummaryCache(summaryCacheKey, computed);
         return computed;
+      }
+      if (isStatementTimeoutError(rpcError)) {
+        throwCallListError(rpcError, "aggregate");
       }
     }
 

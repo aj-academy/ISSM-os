@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth/session-validation";
 import { resolveStoredDataClass } from "@/lib/identity/data-class";
 import { AppError, isAppError } from "@/lib/errors/app-error";
+import { isStatementTimeoutError, shouldRetryTransientRead } from "@/lib/network/statement-timeout";
 import { logger } from "@/lib/logger/logger";
 import { type OsModule, isOsModule } from "@/lib/modules/catalog";
 import { assertActiveStatus, assertHasRole } from "@/server/authz/policies";
@@ -220,10 +221,11 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
             if (isExpiredJwtError(userError)) {
               throw new AppError("UNAUTHENTICATED", undefined, { cause: userError });
             }
-            if (
-              code === "57014" ||
-              /timeout|fetch failed|ECONNRESET|503|502|429/i.test(`${code} ${message}`)
-            ) {
+            if (isStatementTimeoutError(userError)) {
+              logger.error("Failed to load application user", { userId, code });
+              throw new AppError("INTERNAL_ERROR", undefined, { cause: userError });
+            }
+            if (shouldRetryTransientRead(userError)) {
               throw Object.assign(new Error(message || code || "user_load_transient"), { code });
             }
             logger.error("Failed to load application user", {
@@ -234,7 +236,11 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
           }
           return data as Record<string, unknown> | null;
         },
-        { attempts: 3, baseDelayMs: 200 },
+        {
+          attempts: 3,
+          baseDelayMs: 200,
+          shouldRetry: (error) => !(error instanceof AppError) && shouldRetryTransientRead(error),
+        },
       ).catch((error: unknown) => {
         if (error instanceof AppError) throw error;
         const code = error && typeof error === "object" && "code" in error ? error.code : "UNKNOWN";

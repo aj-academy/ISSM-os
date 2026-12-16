@@ -4,6 +4,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { toCsv } from "@/lib/imports/csv";
 import { logger } from "@/lib/logger/logger";
+import { isStatementTimeoutError } from "@/lib/network/statement-timeout";
 import {
   parseReportingFilters,
   resolveCounsellorFilterIds,
@@ -731,6 +732,9 @@ export async function getCounsellorPerformanceReport(
       logSlowReport("COUNSELLOR", startedAt, rows.length);
       return writeCachedReport(cacheKey, result);
     }
+    if (isStatementTimeoutError(rpcError)) {
+      throwReportQueryError(rpcError, "COUNSELLOR", "agg_rpc");
+    }
   }
 
   // Paginate through ALL matching rows — never silently truncate at 2,000 records.
@@ -1097,6 +1101,9 @@ export async function getSourcePerformanceReport(
       };
       logSlowReport("SOURCE", startedAt, rows.length);
       return writeCachedReport(cacheKey, result);
+    }
+    if (isStatementTimeoutError(rpcError)) {
+      throwReportQueryError(rpcError, "SOURCE", "agg_rpc");
     }
   }
 
@@ -1473,6 +1480,9 @@ export async function getProgrammePerformanceReport(
       };
       logSlowReport("PROGRAMME", startedAt, rows.length);
       return writeCachedReport(cacheKey, result);
+    }
+    if (isStatementTimeoutError(rpcError)) {
+      throwReportQueryError(rpcError, "PROGRAMME", "agg_rpc");
     }
   }
 

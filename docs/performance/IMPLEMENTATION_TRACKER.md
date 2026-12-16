@@ -1,5 +1,19 @@
 # ISSM-OS — Performance Implementation Tracker
 
+## December 2026 enterprise program
+
+Verified on 17 December 2026. Hypotheses are labelled as such. Production p95 figures below are the 16 December working-hours baseline, not a current measurement.
+
+| Item | Status | Evidence | Remaining blocker |
+|---|---|---|---|
+| Origin main | `ac5297fb` | `git fetch origin main` on 17 Dec 2026. No commits after that SHA. | None for sync. |
+| Batch 1 notifications | Commit `eb891807` on `perf/notifications-token-reuse`, parent `ac5297fb` | Token reuse, single-flight, session epoch, and `view=count` are in that commit. | QA passwords for `admissions-admin-ui@issm.test` and `admissions-officer-ui@issm.test` return `invalid_credentials`. Live account-switch and unread-count checks are not done. |
+| QA migration `20261216141500` | Applied outside this worktree and reported verified | Four indexes and five aggregation RPCs. Rollback: `docs/performance/ROLLBACK_20261216141500_admissions_perf.sql`. | Local `ISSM_QA_DATABASE_URL` still returns `28P01`, so this worktree cannot run `EXPLAIN`. |
+| Statement-timeout amplification | Implemented on `perf/notifications-token-reuse` | Login identity load, module access, dashboard lead count, three report aggregations, call summary, and staff workload no longer start a second scan after SQLSTATE 57014. Missing-function fallbacks remain. | No authenticated QA before/after timing. The 9.54s login/dashboard baseline is not claimed fixed. |
+| Global Super Admin, Academics, portals, Placements, API-wide, frontend, caching, workers, integrations, infrastructure | Not started in this pass | Existing list queries already use `.range()`. No new defect was confirmed from code inspection alone. | Needs QA query plans or an authenticated session before changing those workflows. |
+
+Production `ulfpefapjpglqrqbmgxp` was not modified. Stashes `stash@{0}` and `stash@{1}` were left in place.
+
 | Batch ID | Focus Module / Scope | Key Files | Planned Changes | Automated Tests | Fresh Baseline Results | Approval Checkpoint | Status |
 |---|---|---|---|---|---|---|---|
 | **BATCH-00** | Environment Recovery & Fresh Baseline | `docs/performance/*`, `src/lib/hr/*` | Code sync, QA credential recovery, production build fix, fresh 20-trial benchmarks | Full unit suite (5,145 tests), ESLint, Typecheck, Playwright, Pg Benchmark | Logged: Assess useful p50 4.2s, Filter p50 3.7s, Search p50 3.4s | Checkpoint 0 | **COMPLETED** |
