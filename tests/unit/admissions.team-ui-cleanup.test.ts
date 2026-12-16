@@ -185,9 +185,11 @@ describe("admissions staff membership remove", () => {
   });
 
   it("orders team list with status then name and counts assigned leads", () => {
+    const workloadCounts = read("src/server/services/admissions/workload-counts.ts");
     expect(memberships).toContain('order("status"');
     expect(memberships).toContain("assigned_lead_count");
-    expect(memberships).toContain("ACTIVE_WORKLOAD_STATUSES");
+    expect(memberships).toContain("countActiveAssignedLeadsByUsers");
+    expect(workloadCounts).toContain("ACTIVE_WORKLOAD_STATUSES");
     expect(memberships).toContain("getAdmissionsStaffStatusCounts");
   });
 });
