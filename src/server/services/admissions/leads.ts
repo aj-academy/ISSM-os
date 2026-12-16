@@ -2,7 +2,15 @@ import "server-only";
 
 import { cache } from "react";
 import { buildLeadContributionAttribution } from "@/lib/admissions/lead-contribution-attribution";
+import {
+  deriveLeadCallSummary,
+  deriveLeadWhatsAppSummary,
+  normalizeWhatsAppEventStatus,
+  type LeadCallSummary,
+  type LeadWhatsAppSummary,
+} from "@/lib/admissions/lead-communication-status";
 import { LEAD_DESK_SORT_COLUMN } from "@/lib/admissions/lead-desk-table";
+import { normalizePhoneForOutboundLink } from "@/lib/admissions/phone-links";
 import {
   buildLeadSourceOrFilter,
   partitionLeadSourceFilterValues,
@@ -66,10 +74,10 @@ import {
   applyLeadReadAccess,
   loadServiceLeadReadAccess,
 } from "@/server/services/admissions/lead-read-access";
+import { countActiveAssignedLeadsByUsers } from "@/server/services/admissions/workload-counts";
 import { buildLeadQueueCountCacheKeyParts } from "@/lib/admissions/lead-queue-count-parity";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
-  ACTIVE_WORKLOAD_STATUSES,
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadAuditSnapshot,
   admissionLeadSourceLabel,
@@ -468,6 +476,7 @@ async function hydrateLeadDeskPageRows(
   supabase: LeadLabelHydrateClient,
   institutionId: string,
   rawRows: Record<string, unknown>[],
+  commClient?: LeadLabelHydrateClient,
 ): Promise<AdmissionLeadListItem[]> {
   if (rawRows.length === 0) return [];
 
@@ -508,13 +517,34 @@ async function hydrateLeadDeskPageRows(
     ),
   ];
 
+  const leadIds = [
+    ...new Set(
+      rawRows
+        .map((row) => row.id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0),
+    ),
+  ];
+
   const labels = leadLabelBucket(institutionId);
   const missingProgrammeIds = programmeIds.filter((id) => !labels.programmes.has(id));
   const missingUserIds = userIds.filter((id) => !labels.users.has(id));
   const missingSourceIds = sourceIds.filter((id) => !labels.sources.has(id));
   const missingSourceCodes = sourceCodes.filter((code) => !labels.sourcesByCode.has(code));
 
-  const [programmeResult, userResult, sourceResult, sourceByCodeResult] = await Promise.all([
+  const commSummaryClient = commClient ?? supabase;
+  const callBatchLimit = Math.min(Math.max(leadIds.length * 10, 100), 1000);
+  const eventBatchLimit = Math.min(Math.max(leadIds.length * 10, 100), 1000);
+  const jobBatchLimit = Math.min(Math.max(leadIds.length * 4, 50), 400);
+
+  const [
+    programmeResult,
+    userResult,
+    sourceResult,
+    sourceByCodeResult,
+    callsResult,
+    commEventsResult,
+    commJobsResult,
+  ] = await Promise.all([
     missingProgrammeIds.length > 0
       ? supabase
           .from("programmes")
@@ -548,6 +578,36 @@ async function hydrateLeadDeskPageRows(
           data: [] as Array<{ id: string; code: string; name: string; category: string }>,
           error: null,
         }),
+    leadIds.length > 0
+      ? commSummaryClient
+          .from("admission_lead_calls")
+          .select("lead_id, outcome, called_at, staff_user_id")
+          .eq("institution_id", institutionId)
+          .in("lead_id", leadIds)
+          .order("called_at", { ascending: false })
+          .limit(callBatchLimit)
+      : Promise.resolve({ data: [], error: null }),
+    leadIds.length > 0
+      ? commSummaryClient
+          .from("admission_lead_crm_events")
+          .select("lead_id, event_type, from_value, to_value, remarks, performed_by, performed_at")
+          .eq("institution_id", institutionId)
+          .in("lead_id", leadIds)
+          .in("event_type", ["PHONE_ACTION_OPENED", "WHATSAPP_OPENED"])
+          .order("performed_at", { ascending: false })
+          .limit(eventBatchLimit)
+      : Promise.resolve({ data: [], error: null }),
+    leadIds.length > 0
+      ? commSummaryClient
+          .from("admission_communication_jobs")
+          .select("lead_id, status, sent_at, delivered_at, created_at")
+          .eq("institution_id", institutionId)
+          .eq("channel", "WHATSAPP")
+          .in("lead_id", leadIds)
+          .in("status", ["SENT", "DELIVERED", "FAILED"])
+          .order("created_at", { ascending: false })
+          .limit(jobBatchLimit)
+      : Promise.resolve({ data: [], error: null }),
   ]);
 
   if (programmeResult.error) {
@@ -562,6 +622,19 @@ async function hydrateLeadDeskPageRows(
   if (sourceByCodeResult.error) {
     logger.warn("Lead desk source-by-code hydrate skipped", {
       code: sourceByCodeResult.error.code,
+    });
+  }
+  if (callsResult.error) {
+    logger.warn("Lead desk call summary hydrate skipped", { code: callsResult.error.code });
+  }
+  if (commEventsResult.error) {
+    logger.warn("Lead desk communication event summary hydrate skipped", {
+      code: commEventsResult.error.code,
+    });
+  }
+  if (commJobsResult.error) {
+    logger.warn("Lead desk provider WhatsApp summary hydrate skipped", {
+      code: commJobsResult.error.code,
     });
   }
 
@@ -579,14 +652,86 @@ async function hydrateLeadDeskPageRows(
       .toUpperCase();
     if (codeKey) labels.sourcesByCode.set(codeKey, label);
   }
+
+  type LatestCallRow = {
+    lead_id: string;
+    outcome: import("@/types/admissions").AdmissionLeadCallOutcome;
+    called_at: string;
+    staff_user_id: string | null;
+  };
+  type LatestEventRow = {
+    lead_id: string;
+    event_type: string;
+    from_value: string | null;
+    to_value: string | null;
+    remarks: string | null;
+    performed_by: string | null;
+    performed_at: string;
+  };
+  type LatestJobRow = {
+    lead_id: string;
+    status: string;
+    sent_at: string | null;
+    delivered_at: string | null;
+    created_at: string;
+  };
+
+  const latestCallByLead = new Map<string, LatestCallRow>();
+  for (const row of (callsResult.data ?? []) as LatestCallRow[]) {
+    if (row.lead_id && !latestCallByLead.has(row.lead_id)) {
+      latestCallByLead.set(row.lead_id, row);
+    }
+  }
+  const latestPhoneOpenByLead = new Map<string, LatestEventRow>();
+  const latestWhatsAppEventByLead = new Map<string, LatestEventRow>();
+  for (const row of (commEventsResult.data ?? []) as LatestEventRow[]) {
+    if (!row.lead_id) continue;
+    if (row.event_type === "PHONE_ACTION_OPENED" && !latestPhoneOpenByLead.has(row.lead_id)) {
+      latestPhoneOpenByLead.set(row.lead_id, row);
+    } else if (row.event_type === "WHATSAPP_OPENED" && !latestWhatsAppEventByLead.has(row.lead_id)) {
+      latestWhatsAppEventByLead.set(row.lead_id, row);
+    }
+  }
+  const latestWhatsAppJobByLead = new Map<string, LatestJobRow>();
+  for (const row of (commJobsResult.data ?? []) as LatestJobRow[]) {
+    if (row.lead_id && !latestWhatsAppJobByLead.has(row.lead_id)) {
+      latestWhatsAppJobByLead.set(row.lead_id, row);
+    }
+  }
+
+  // Batch-resolve any staff actor names referenced by latest call/WhatsApp summaries.
+  const commActorIds = [
+    ...new Set(
+      [
+        ...Array.from(latestCallByLead.values()).map((r) => r.staff_user_id),
+        ...Array.from(latestPhoneOpenByLead.values()).map((r) => r.performed_by),
+        ...Array.from(latestWhatsAppEventByLead.values()).map((r) => r.performed_by),
+      ].filter((id): id is string => typeof id === "string" && id.length > 0 && !labels.users.has(id)),
+    ),
+  ];
+  if (commActorIds.length > 0) {
+    const { data: commUsers, error: commUsersError } = await supabase
+      .from("users")
+      .select("id, full_name, email")
+      .in("id", commActorIds);
+    if (commUsersError) {
+      logger.warn("Lead desk communication actor hydrate skipped", {
+        code: commUsersError.code,
+      });
+    } else {
+      for (const row of (commUsers ?? []) as Array<{ id: string; full_name: string; email: string }>) {
+        labels.users.set(row.id, { full_name: row.full_name, email: row.email });
+      }
+    }
+  }
+
   const programmesById = labels.programmes;
   const usersById = labels.users;
   const sourcesById = labels.sources;
   const sourcesByCode = labels.sourcesByCode;
 
-  // Journey call-outcome badges are painted client-side after Log call outcome
-  // (no per-page admission_lead_calls hydrate — that made Lead Desk feel slow).
   return rawRows.map((row) => {
+    const leadId = typeof row.id === "string" ? row.id : "";
     const programmeId = typeof row.programme_id === "string" ? row.programme_id : null;
     const assigneeId =
       typeof row.assigned_to_user_id === "string" ? row.assigned_to_user_id : null;
@@ -599,13 +744,61 @@ async function hydrateLeadDeskPageRows(
       (sourceId ? sourcesById.get(sourceId) : null) ??
       (sourceCode ? sourcesByCode.get(sourceCode) : null) ??
       null;
-    return mapLeadRow({
+
+    const latestCall = leadId ? latestCallByLead.get(leadId) ?? null : null;
+    const latestPhoneOpen = leadId ? latestPhoneOpenByLead.get(leadId) ?? null : null;
+    const latestWhatsAppEv = leadId ? latestWhatsAppEventByLead.get(leadId) ?? null : null;
+    const latestWhatsAppJob = leadId ? latestWhatsAppJobByLead.get(leadId) ?? null : null;
+
+    const callSummary: LeadCallSummary = deriveLeadCallSummary({
+      latestCall: latestCall
+        ? {
+            outcome: latestCall.outcome,
+            called_at: latestCall.called_at,
+            staff_name: latestCall.staff_user_id
+              ? usersById.get(latestCall.staff_user_id)?.full_name ?? null
+              : null,
+          }
+        : null,
+      latestPhoneOpen: latestPhoneOpen
+        ? {
+            performed_at: latestPhoneOpen.performed_at,
+            performed_by_name: latestPhoneOpen.performed_by
+              ? usersById.get(latestPhoneOpen.performed_by)?.full_name ?? null
+              : null,
+          }
+        : null,
+    });
+
+    const whatsappSummary: LeadWhatsAppSummary = deriveLeadWhatsAppSummary({
+      latestEvent: latestWhatsAppEv
+        ? {
+            from_value: latestWhatsAppEv.from_value,
+            to_value: latestWhatsAppEv.to_value,
+            remarks: latestWhatsAppEv.remarks,
+            performed_at: latestWhatsAppEv.performed_at,
+            performed_by_name: latestWhatsAppEv.performed_by
+              ? usersById.get(latestWhatsAppEv.performed_by)?.full_name ?? null
+              : null,
+          }
+        : null,
+      latestProviderJob: latestWhatsAppJob,
+    });
+
+    const mapped = mapLeadRow({
       ...row,
       programmes: programmeId ? programmesById.get(programmeId) ?? null : null,
       users: assigneeId ? usersById.get(assigneeId) ?? null : null,
       created_by_user: createdBy ? { full_name: createdBy.full_name } : null,
       admission_lead_sources: sourceLabel,
     });
+
+    return {
+      ...mapped,
+      last_call_outcome: latestCall?.outcome ?? mapped.last_call_outcome ?? null,
+      call_summary: callSummary,
+      whatsapp_summary: whatsappSummary,
+    };
   });
 }
 
@@ -697,25 +890,16 @@ export const listAssignableLeadStaff = cache(async (options?: {
   }
   const unique = [...byId.values()];
   const ids = unique.map((row) => row.id);
-  // Full lead scan under RLS is multi-second at 5k+ rows — skip for filter dropdowns.
+  // Indexed head-only workload counts (zero row payload transferred, 30s actor-scoped cache).
   if (includeWorkloadCounts && ids.length > 0) {
-    const { data: leadRows, error: leadError } = await supabase
-      .from("admission_leads")
-      .select("assigned_to_user_id")
-      .eq("institution_id", institutionId)
-      .in("assigned_to_user_id", ids)
-      .is("deleted_at", null)
-      .in("status", [...ACTIVE_WORKLOAD_STATUSES]);
-    if (!leadError) {
-      const counts = new Map<string, number>();
-      for (const row of leadRows ?? []) {
-        const owner = row.assigned_to_user_id as string | null;
-        if (!owner) continue;
-        counts.set(owner, (counts.get(owner) ?? 0) + 1);
-      }
-      for (const row of unique) {
-        row.assigned_lead_count = counts.get(row.id) ?? 0;
-      }
+    const counts = await countActiveAssignedLeadsByUsers({
+      institutionId,
+      actorUserId: ctx.session.user.id,
+      userIds: ids,
+      fallbackClient: supabase,
+    });
+    for (const row of unique) {
+      row.assigned_lead_count = counts.get(row.id) ?? 0;
     }
   }
 
@@ -1164,6 +1348,7 @@ export async function listLeads(
     hydrationClient,
     institutionId,
     (data ?? []) as Record<string, unknown>[],
+    access?.supabase ?? hydrationClient,
   );
   const rows = query.skipAttribution
     ? mapped.map((row) => ({ ...row }))
@@ -3344,6 +3529,13 @@ export async function addLeadNote(input: unknown, clientInstitutionId: string) {
     followupId: followup?.id ?? null,
     remarks: summary,
   });
+  // Keep Lead Desk "Updated" / activity-range filters aligned with journey activity.
+  await supabase
+    .from("admission_leads")
+    .update({ updated_at: nowIso, updated_by: ctx.session.user.id })
+    .eq("id", data.leadId)
+    .eq("institution_id", ctx.session.user.institution_id)
+    .is("deleted_at", null);
   await audit(ctx.session, "LEAD_NOTE_ADDED", data.leadId, null, {
     crm_event_id: crmEvent.id,
     followup_id: followup?.id ?? null,
@@ -3352,33 +3544,213 @@ export async function addLeadNote(input: unknown, clientInstitutionId: string) {
 }
 
 /**
- * Records that staff opened tel: / mailto: / wa.me — not a sent/connected claim.
+ * Records that staff opened tel: / mailto: / wa.me, or composed / manually confirmed a WhatsApp message.
  * Does not change lead status and does not create a follow-up work item.
  */
 export async function logLeadChannelOpened(
-  input: { leadId: string; channel: LeadChannelOpenKind; clientRequestId?: string | null },
+  input: {
+    leadId: string;
+    channel: LeadChannelOpenKind;
+    clientRequestId?: string | null;
+    recipient?: string | null;
+    messageBody?: string | null;
+    whatsappStatus?: "WHATSAPP_COMPOSED" | "WHATSAPP_OPENED" | "WHATSAPP_SENT_MANUAL" | null;
+  },
   clientInstitutionId: string,
 ) {
   requireConfigured();
   const ctx = await requireAdmissionsLeadsWriter();
   resolveInstitutionId(ctx.session.user.institution_id, clientInstitutionId);
   const supabase = await createAuthenticatedServerClient();
+  const institutionId = ctx.session.user.institution_id;
+  const reqId = (input.clientRequestId ?? "").trim() || null;
+
+  const hasWhatsAppDetails =
+    input.channel === "WHATSAPP" &&
+    (Boolean(input.recipient?.trim()) ||
+      typeof input.messageBody === "string" ||
+      Boolean(input.whatsappStatus));
+
+  if (hasWhatsAppDetails) {
+    const statusCode = normalizeWhatsAppEventStatus(input.whatsappStatus);
+    const trimmedMessage = String(input.messageBody ?? "").trim();
+    if (trimmedMessage.length > 2000) {
+      throw new AppError("VALIDATION_ERROR", "WhatsApp message cannot exceed 2000 characters.");
+    }
+    if (statusCode === "WHATSAPP_COMPOSED" && !trimmedMessage) {
+      throw new AppError("VALIDATION_ERROR", "Enter a message before saving a composed draft.");
+    }
+
+    const { data: lead, error: leadError } = await supabase
+      .from("admission_leads")
+      .select("id, assigned_to_user_id, mobile")
+      .eq("id", input.leadId)
+      .eq("institution_id", institutionId)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (leadError) throw new AppError("INTERNAL_ERROR");
+    if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
+    assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
+
+    const rawRecipient = (input.recipient ?? "").trim() || String(lead.mobile ?? "").trim();
+    const normalizedRecipient = normalizePhoneForOutboundLink(rawRecipient);
+    if (!normalizedRecipient) {
+      throw new AppError("VALIDATION_ERROR", "Enter a valid WhatsApp recipient mobile number.");
+    }
+
+    const actorName =
+      (ctx.session.user as { full_name?: string | null }).full_name ?? null;
+
+    if (reqId) {
+      const { data: existingEvent } = await supabase
+        .from("admission_lead_crm_events")
+        .select("*")
+        .eq("institution_id", institutionId)
+        .eq("client_request_id", reqId)
+        .eq("event_type", "WHATSAPP_OPENED")
+        .maybeSingle();
+      if (existingEvent) {
+        const crmEvent = {
+          ...(existingEvent as AdmissionLeadCrmEvent),
+          performed_by_name: actorName,
+        };
+        return {
+          leadId: input.leadId,
+          eventType: "WHATSAPP_OPENED" as const,
+          crmEvent,
+          staffName: actorName,
+          whatsappSummary: deriveLeadWhatsAppSummary({
+            latestEvent: {
+              from_value: crmEvent.from_value,
+              to_value: crmEvent.to_value,
+              remarks: crmEvent.remarks,
+              performed_at: crmEvent.performed_at,
+              performed_by_name: actorName,
+            },
+          }),
+          idempotentReplay: true,
+        };
+      }
+    }
+
+    const fallbackRemarks =
+      statusCode === "WHATSAPP_SENT_MANUAL"
+        ? "WhatsApp message sent (manually confirmed by staff)."
+        : "WhatsApp deep link opened (not sent by CRM).";
+
+    let crmEvent: AdmissionLeadCrmEvent;
+    try {
+      crmEvent = await recordRequiredCrmEvent(supabase, {
+        institutionId,
+        leadId: input.leadId,
+        eventType: "WHATSAPP_OPENED",
+        performedBy: ctx.session.user.id,
+        fromValue: statusCode,
+        toValue: normalizedRecipient.e164,
+        remarks: trimmedMessage || fallbackRemarks,
+        clientRequestId: reqId,
+      });
+    } catch (insertError) {
+      if (reqId) {
+        const { data: replayed } = await supabase
+          .from("admission_lead_crm_events")
+          .select("*")
+          .eq("institution_id", institutionId)
+          .eq("client_request_id", reqId)
+          .eq("event_type", "WHATSAPP_OPENED")
+          .maybeSingle();
+        if (replayed) {
+          const replayEv = {
+            ...(replayed as AdmissionLeadCrmEvent),
+            performed_by_name: actorName,
+          };
+          return {
+            leadId: input.leadId,
+            eventType: "WHATSAPP_OPENED" as const,
+            crmEvent: replayEv,
+            staffName: actorName,
+            whatsappSummary: deriveLeadWhatsAppSummary({
+              latestEvent: {
+                from_value: replayEv.from_value,
+                to_value: replayEv.to_value,
+                remarks: replayEv.remarks,
+                performed_at: replayEv.performed_at,
+                performed_by_name: actorName,
+              },
+            }),
+            idempotentReplay: true,
+          };
+        }
+      }
+      throw insertError;
+    }
+
+    const enrichedEvent: AdmissionLeadCrmEvent = {
+      ...crmEvent,
+      performed_by_name: actorName,
+    };
+
+    return {
+      leadId: input.leadId,
+      eventType: "WHATSAPP_OPENED" as const,
+      crmEvent: enrichedEvent,
+      staffName: actorName,
+      whatsappSummary: deriveLeadWhatsAppSummary({
+        latestEvent: {
+          from_value: enrichedEvent.from_value,
+          to_value: enrichedEvent.to_value,
+          remarks: enrichedEvent.remarks,
+          performed_at: enrichedEvent.performed_at,
+          performed_by_name: actorName,
+        },
+      }),
+      idempotentReplay: false,
+    };
+  }
 
   const { data: rpcPayload, error: rpcError } = await supabase.rpc(
     "admissions_crm_record_channel_open",
     {
       p_lead_id: input.leadId,
       p_channel: input.channel,
-      p_client_request_id: input.clientRequestId ?? null,
+      p_client_request_id: reqId,
     },
   );
   if (!rpcError && rpcPayload) {
     const payload = rpcPayload as Record<string, unknown>;
     const crmEvent = (payload.crm_event as AdmissionLeadCrmEvent | null | undefined) ?? null;
+    const staffName =
+      (payload.staff_name as string | null | undefined) ??
+      crmEvent?.performed_by_name ??
+      null;
+    const callSummary =
+      input.channel === "PHONE" && crmEvent
+        ? deriveLeadCallSummary({
+            latestPhoneOpen: {
+              performed_at: crmEvent.performed_at,
+              performed_by_name: staffName,
+            },
+          })
+        : undefined;
+    const whatsappSummary =
+      input.channel === "WHATSAPP" && crmEvent
+        ? deriveLeadWhatsAppSummary({
+            latestEvent: {
+              from_value: crmEvent.from_value,
+              to_value: crmEvent.to_value,
+              remarks: crmEvent.remarks,
+              performed_at: crmEvent.performed_at,
+              performed_by_name: staffName,
+            },
+          })
+        : undefined;
     return {
       leadId: input.leadId,
       eventType: crmEvent?.event_type ?? `${input.channel}_OPENED`,
       crmEvent,
+      staffName,
+      callSummary,
+      whatsappSummary,
       idempotentReplay: Boolean(payload.idempotent_replay),
     };
   }
@@ -3394,7 +3766,8 @@ export async function logLeadChannelOpened(
     .from("admission_leads")
     .select("id, assigned_to_user_id")
     .eq("id", input.leadId)
-    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("institution_id", institutionId)
+    .is("deleted_at", null)
     .maybeSingle();
   if (leadError) throw new AppError("INTERNAL_ERROR");
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
@@ -3414,15 +3787,47 @@ export async function logLeadChannelOpened(
         : "WhatsApp deep link opened (not sent by CRM).";
 
   const crmEvent = await recordRequiredCrmEvent(supabase, {
-    institutionId: ctx.session.user.institution_id,
+    institutionId,
     leadId: input.leadId,
     eventType,
     performedBy: ctx.session.user.id,
     toValue: input.channel,
     remarks,
+    clientRequestId: reqId,
   });
 
-  return { leadId: input.leadId, eventType, crmEvent, idempotentReplay: false };
+  const actorName = (ctx.session.user as { full_name?: string | null }).full_name ?? null;
+  const callSummary =
+    input.channel === "PHONE"
+      ? deriveLeadCallSummary({
+          latestPhoneOpen: {
+            performed_at: crmEvent.performed_at,
+            performed_by_name: actorName,
+          },
+        })
+      : undefined;
+  const whatsappSummary =
+    input.channel === "WHATSAPP"
+      ? deriveLeadWhatsAppSummary({
+          latestEvent: {
+            from_value: crmEvent.from_value,
+            to_value: crmEvent.to_value,
+            remarks: crmEvent.remarks,
+            performed_at: crmEvent.performed_at,
+            performed_by_name: actorName,
+          },
+        })
+      : undefined;
+
+  return {
+    leadId: input.leadId,
+    eventType,
+    crmEvent: { ...crmEvent, performed_by_name: actorName },
+    staffName: actorName,
+    callSummary,
+    whatsappSummary,
+    idempotentReplay: false,
+  };
 }
 
 export async function convertLead(input: unknown, clientInstitutionId: string) {

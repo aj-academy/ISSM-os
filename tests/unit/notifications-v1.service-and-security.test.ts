@@ -1457,6 +1457,66 @@ describe("Notifications V1 Stage 3A user-facing APIs & Realtime pilot restrictio
 
     const tokenRoute = await import("@/app/api/notifications/realtime-token/route");
     const tokenRes = await tokenRoute.GET();
-    expect(tokenRes.status).toBe(403);
+    expect(tokenRes.status).toBe(401);
+  });
+
+  it("rejects stale/mismatched Realtime session user and inactive (403) users on /api/notifications/realtime-token", async () => {
+    vi.resetModules();
+    vi.doMock("@/lib/env/public", () => ({
+      isPublicSupabaseConfigured: () => true,
+      getPublicEnv: () => ({
+        NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      }),
+    }));
+    vi.doMock("@/server/authz/require-user", async () => {
+      const { AppError } = await import("@/lib/errors/app-error");
+      return {
+        requireActiveUser: async () => {
+          throw new AppError("FORBIDDEN", "Account inactive.");
+        },
+      };
+    });
+    const forbiddenRoute = await import("@/app/api/notifications/realtime-token/route");
+    const forbiddenRes = await forbiddenRoute.GET();
+    expect(forbiddenRes.status).toBe(403);
+
+    vi.resetModules();
+    vi.doMock("@/lib/env/public", () => ({
+      isPublicSupabaseConfigured: () => true,
+      getPublicEnv: () => ({
+        NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_test",
+      }),
+    }));
+    vi.doMock("@/server/authz/require-user", () => ({
+      requireActiveUser: async () => ({
+        user: { id: USER_A, institution_id: INST_A, status: "ACTIVE" },
+        roles: ["FACULTY"],
+        moduleRoles: [],
+      }),
+    }));
+    vi.doMock("@/server/db/authenticated-client", () => ({
+      createAuthenticatedServerClient: async () => ({
+        auth: {
+          getSession: async () => ({
+            data: { session: { access_token: "stale-other-jwt", user: { id: USER_B } } },
+            error: null,
+          }),
+        },
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              eq: () => ({
+                maybeSingle: async () => ({ data: { data_class: "TEST" }, error: null }),
+              }),
+            }),
+          }),
+        }),
+      }),
+    }));
+    const mismatchRoute = await import("@/app/api/notifications/realtime-token/route");
+    const mismatchRes = await mismatchRoute.GET();
+    expect(mismatchRes.status).toBe(401);
   });
 });

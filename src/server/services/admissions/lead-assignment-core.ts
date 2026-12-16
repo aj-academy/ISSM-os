@@ -62,21 +62,27 @@ export async function pickLoadBalancedAssignee(
   eligible: AdmissionLeadEligibleCounsellor[],
 ): Promise<string | null> {
   if (eligible.length === 0) return null;
-  const eligibleIds = eligible.map((c) => c.id);
-  const { data, error } = await client
-    .from("admission_leads")
-    .select("assigned_to_user_id")
-    .eq("institution_id", institutionId)
-    .in("status", ACTIVE_WORKLOAD_STATUSES)
-    .in("assigned_to_user_id", eligibleIds);
-  if (error) throw new AppError("INTERNAL_ERROR");
-
   const counts = new Map<string, number>();
-  for (const c of eligible) counts.set(c.id, 0);
-  for (const row of (data ?? []) as Array<{ assigned_to_user_id: string | null }>) {
-    const id = row.assigned_to_user_id;
-    if (!id) continue;
-    counts.set(id, (counts.get(id) ?? 0) + 1);
+  const activeStatuses = [...ACTIVE_WORKLOAD_STATUSES];
+  const waveSize = 6;
+  for (let i = 0; i < eligible.length; i += waveSize) {
+    const wave = eligible.slice(i, i + waveSize);
+    const waveResults = await Promise.all(
+      wave.map(async (c) => {
+        const { count, error } = await client
+          .from("admission_leads")
+          .select("id", { count: "exact", head: true })
+          .eq("institution_id", institutionId)
+          .eq("assigned_to_user_id", c.id)
+          .is("deleted_at", null)
+          .in("status", activeStatuses);
+        if (error) throw new AppError("INTERNAL_ERROR");
+        return { id: c.id, count: typeof count === "number" ? count : 0 };
+      }),
+    );
+    for (const res of waveResults) {
+      counts.set(res.id, res.count);
+    }
   }
 
   const sorted = [...eligible].sort((a, b) => {

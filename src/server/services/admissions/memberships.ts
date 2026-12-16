@@ -22,8 +22,8 @@ import {
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
 import { mapAdmissionsMembershipLifecycleError } from "@/server/services/admissions/staff-removal";
+import { countActiveAssignedLeadsByUsers } from "@/server/services/admissions/workload-counts";
 import {
-  ACTIVE_WORKLOAD_STATUSES,
   ADMISSIONS_STAFF_ROLE_LABELS,
   type AdmissionsStaffMembershipListItem,
   type AdmissionsStaffStatusCounts,
@@ -138,25 +138,15 @@ export async function listAdmissionsStaffMemberships(input: unknown) {
 
   const items = ((data ?? []) as MembershipJoinRow[]).map(mapMembershipRow);
   const userIds = items.map((row) => row.user_id);
-  const leadCounts = new Map<string, number>();
-  if (userIds.length > 0) {
-    const { data: leadRows, error: leadError } = await supabase
-      .from("admission_leads")
-      .select("assigned_to_user_id")
-      .eq("institution_id", session.session.user.institution_id)
-      .in("assigned_to_user_id", userIds)
-      .is("deleted_at", null)
-      .in("status", ACTIVE_WORKLOAD_STATUSES);
-    if (leadError) {
-      logger.error("Admissions team assigned-work count failed", { code: leadError.code });
-    } else {
-      for (const row of leadRows ?? []) {
-        const owner = row.assigned_to_user_id as string | null;
-        if (!owner) continue;
-        leadCounts.set(owner, (leadCounts.get(owner) ?? 0) + 1);
-      }
-    }
-  }
+  const leadCounts =
+    userIds.length > 0
+      ? await countActiveAssignedLeadsByUsers({
+          institutionId: session.session.user.institution_id,
+          actorUserId: session.session.user.id,
+          userIds,
+          fallbackClient: supabase,
+        })
+      : new Map<string, number>();
 
   return {
     items: items.map((row) => ({

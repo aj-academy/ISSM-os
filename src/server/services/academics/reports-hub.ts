@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
 import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listAcademicSelectOptions } from "@/server/services/academic-mapping/options";
@@ -409,29 +410,64 @@ export async function exportAcademicReportDataset(input: {
   const supabase = await createAuthenticatedServerClient();
   const { programmeId, batchId, semesterId, sectionId, dateFrom, dateTo } = input.filters;
 
+  const EXPORT_PAGE_SIZE = 1000;
+  const EXPORT_MAX_ROWS = 25_000;
+  async function paginateExport<T>(
+    buildPage: (
+      from: number,
+      to: number,
+    ) => PromiseLike<{ data: unknown[] | null; error: { code?: string; message?: string } | null }>,
+    errorMessage: string,
+  ): Promise<T[]> {
+    const rows: T[] = [];
+    for (let from = 0; from < EXPORT_MAX_ROWS; from += EXPORT_PAGE_SIZE) {
+      const { data, error } = await buildPage(from, from + EXPORT_PAGE_SIZE - 1);
+      if (error) {
+        if (error.code === "57014") {
+          throw new AppError(
+            "INTERNAL_ERROR",
+            "This report export timed out under current load. Please narrow filters and retry.",
+          );
+        }
+        throw new AppError("INTERNAL_ERROR", errorMessage);
+      }
+      const batch = (data ?? []) as T[];
+      rows.push(...batch);
+      if (batch.length < EXPORT_PAGE_SIZE) break;
+    }
+    if (rows.length >= EXPORT_MAX_ROWS) {
+      logger.warn("Academics report export reached safety ceiling", {
+        category: input.category,
+        maxRows: EXPORT_MAX_ROWS,
+      });
+    }
+    return rows;
+  }
+
   switch (input.category) {
     case "students": {
-      let query = supabase
-        .from("student_academic_enrolments")
-        .select(
-          "id, status, created_at, student_profiles(full_name, register_number), programmes(name), batches(name), semesters(name), sections!inner(name, campus_id)",
-        )
-        .eq("status", "ACTIVE")
-        .order("created_at", { ascending: false })
-        .limit(1000);
-      if (campusId) query = query.eq("sections.campus_id", campusId);
-      if (programmeId) query = query.eq("programme_id", programmeId);
-      if (batchId) query = query.eq("batch_id", batchId);
-      if (semesterId) query = query.eq("semester_id", semesterId);
-      if (sectionId) query = query.eq("section_id", sectionId);
-      const { data, error } = await query;
-      if (error) throw new AppError("INTERNAL_ERROR", "Students report could not be exported.");
+      const data = await paginateExport<Record<string, unknown>>((from, to) => {
+        let query = supabase
+          .from("student_academic_enrolments")
+          .select(
+            "id, status, created_at, student_profiles(full_name, register_number), programmes(name), batches(name), semesters(name), sections!inner(name, campus_id)",
+          )
+          .eq("status", "ACTIVE")
+          .order("created_at", { ascending: false })
+          .range(from, to);
+        if (campusId) query = query.eq("sections.campus_id", campusId);
+        if (programmeId) query = query.eq("programme_id", programmeId);
+        if (batchId) query = query.eq("batch_id", batchId);
+        if (semesterId) query = query.eq("semester_id", semesterId);
+        if (sectionId) query = query.eq("section_id", sectionId);
+        return query;
+      }, "Students report could not be exported.");
       return {
         category: "students",
         title: "Students & Enrolments Report",
         filenameBase: "academics-students-report",
         columns: ["Student Name", "Register Number", "Programme", "Batch", "Semester", "Section", "Status"],
-        rows: (data ?? []).map((row) => {
+        rows: data.map((row) => {
           const sp = Array.isArray(row.student_profiles)
             ? row.student_profiles[0]
             : row.student_profiles;
@@ -449,21 +485,22 @@ export async function exportAcademicReportDataset(input: {
     }
 
     case "faculty": {
-      let query = supabase
-        .from("faculty_assignments")
-        .select(
-          "id, status, effective_from, effective_to, faculty_profiles(full_name, employee_id), subjects(name), programmes(name), batches(name), semesters(name), sections!inner(name, campus_id)",
-        )
-        .eq("status", "ACTIVE")
-        .order("created_at", { ascending: false })
-        .limit(1000);
-      if (campusId) query = query.eq("sections.campus_id", campusId);
-      if (programmeId) query = query.eq("programme_id", programmeId);
-      if (batchId) query = query.eq("batch_id", batchId);
-      if (semesterId) query = query.eq("semester_id", semesterId);
-      if (sectionId) query = query.eq("section_id", sectionId);
-      const { data, error } = await query;
-      if (error) throw new AppError("INTERNAL_ERROR", "Faculty assignments report could not be exported.");
+      const data = await paginateExport<Record<string, unknown>>((from, to) => {
+        let query = supabase
+          .from("faculty_assignments")
+          .select(
+            "id, status, effective_from, effective_to, faculty_profiles(full_name, employee_id), subjects(name), programmes(name), batches(name), semesters(name), sections!inner(name, campus_id)",
+          )
+          .eq("status", "ACTIVE")
+          .order("created_at", { ascending: false })
+          .range(from, to);
+        if (campusId) query = query.eq("sections.campus_id", campusId);
+        if (programmeId) query = query.eq("programme_id", programmeId);
+        if (batchId) query = query.eq("batch_id", batchId);
+        if (semesterId) query = query.eq("semester_id", semesterId);
+        if (sectionId) query = query.eq("section_id", sectionId);
+        return query;
+      }, "Faculty assignments report could not be exported.");
       return {
         category: "faculty",
         title: "Faculty Teaching Assignments Report",

@@ -922,6 +922,10 @@ export type AdmissionLeadListItem = AdmissionLead & {
   creation_method_code?: string | null;
   /** Latest logged call outcome for Lead Desk Journey column. */
   last_call_outcome?: AdmissionLeadCallOutcome | null;
+  /** Database-backed latest call activity summary for Lead Desk Actions column. */
+  call_summary?: import("@/lib/admissions/lead-communication-status").LeadCallSummary | null;
+  /** Database-backed latest WhatsApp activity summary for Lead Desk Actions column. */
+  whatsapp_summary?: import("@/lib/admissions/lead-communication-status").LeadWhatsAppSummary | null;
 };
 
 export type AdmissionLeadFollowup = {

@@ -31,15 +31,33 @@ const WHATSAPP_DRAFTS = [
   },
 ] as const;
 
+export type WhatsAppComposerActionPayload = {
+  recipient: string;
+  messageBody: string;
+  clientRequestId: string;
+};
+
+export type WhatsAppComposerActionResult =
+  | { ok: true }
+  | { ok: false; message: string }
+  | void;
+
 function applyDraft(template: string, studentName: string) {
   const name = studentName.trim() || "there";
   return template.replaceAll("{{name}}", name);
 }
 
+function createComposerRequestId(prefix: string) {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 /**
  * Personal WhatsApp composer for Lead Desk / Lead Profile.
  * Opens the official wa.me click-to-chat link with encoded text.
- * Does not use Meta Cloud API and does not claim SENT / DELIVERED.
+ * Does not use Meta Cloud API and does not claim provider SENT / DELIVERED.
  */
 export function LeadCommunicationComposerShell({
   open,
@@ -47,6 +65,8 @@ export function LeadCommunicationComposerShell({
   studentName,
   mobile,
   onOpenWhatsApp,
+  onSaveDraft,
+  onConfirmSent,
 }: {
   open: boolean;
   onClose: () => void;
@@ -54,10 +74,20 @@ export function LeadCommunicationComposerShell({
   /** Authorized lead mobile shown to staff (pre-filled recipient). */
   mobile: string;
   /**
-   * Called when staff opens WhatsApp from this composer (channel initiation only).
-   * Do not treat as delivery confirmation.
+   * Called when staff opens WhatsApp from this composer (persists composed message + channel open).
+   * Return `{ ok: false, message }` to block opening and display an error.
    */
-  onOpenWhatsApp?: () => void;
+  onOpenWhatsApp?: (
+    payload: WhatsAppComposerActionPayload,
+  ) => Promise<WhatsAppComposerActionResult> | WhatsAppComposerActionResult;
+  /** Optional: persist composed draft without opening WhatsApp yet. */
+  onSaveDraft?: (
+    payload: WhatsAppComposerActionPayload,
+  ) => Promise<WhatsAppComposerActionResult> | WhatsAppComposerActionResult;
+  /** Optional: allow staff to manually confirm they sent the message in external WhatsApp. */
+  onConfirmSent?: (
+    payload: WhatsAppComposerActionPayload,
+  ) => Promise<WhatsAppComposerActionResult> | WhatsAppComposerActionResult;
 }) {
   if (!open) return null;
   return (
@@ -67,6 +97,8 @@ export function LeadCommunicationComposerShell({
       studentName={studentName}
       mobile={mobile}
       onOpenWhatsApp={onOpenWhatsApp}
+      onSaveDraft={onSaveDraft}
+      onConfirmSent={onConfirmSent}
     />
   );
 }
@@ -76,26 +108,48 @@ function LeadWhatsAppComposerSession({
   studentName,
   mobile,
   onOpenWhatsApp,
+  onSaveDraft,
+  onConfirmSent,
 }: {
   onClose: () => void;
   studentName: string;
   mobile: string;
-  onOpenWhatsApp?: () => void;
+  onOpenWhatsApp?: (
+    payload: WhatsAppComposerActionPayload,
+  ) => Promise<WhatsAppComposerActionResult> | WhatsAppComposerActionResult;
+  onSaveDraft?: (
+    payload: WhatsAppComposerActionPayload,
+  ) => Promise<WhatsAppComposerActionResult> | WhatsAppComposerActionResult;
+  onConfirmSent?: (
+    payload: WhatsAppComposerActionPayload,
+  ) => Promise<WhatsAppComposerActionResult> | WhatsAppComposerActionResult;
 }) {
   const draftId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const openRequestIdRef = useRef<string | null>(null);
+  const draftRequestIdRef = useRef<string | null>(null);
+  const confirmRequestIdRef = useRef<string | null>(null);
   const [recipient, setRecipient] = useState(() => formatWhatsAppRecipientDisplay(mobile));
   const [body, setBody] = useState("");
   const [draftKey, setDraftKey] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [fileHint, setFileHint] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState<"open" | "draft" | "confirm" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [openedState, setOpenedState] = useState<{
+    recipient: string;
+    messageBody: string;
+  } | null>(null);
   const shareSupported =
     typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   const href = whatsappHref(recipient, body);
   const recipientValid = Boolean(href);
+  const busy = submitting !== null;
 
   function applySelectedDraft(value: string) {
+    openRequestIdRef.current = null;
+    draftRequestIdRef.current = null;
     setDraftKey(value);
     const draft = WHATSAPP_DRAFTS.find((row) => row.id === value);
     if (!draft) return;
@@ -143,10 +197,91 @@ function LeadWhatsAppComposerSession({
     }
   }
 
-  function openWhatsApp() {
-    if (!href) return;
-    onOpenWhatsApp?.();
-    window.open(href, "_blank", "noopener,noreferrer");
+  async function saveComposedDraft() {
+    if (!onSaveDraft || !recipientValid || busy) return;
+    if (!body.trim()) {
+      setError("Enter a message before saving a composed draft.");
+      return;
+    }
+    setError(null);
+    setSubmitting("draft");
+    if (!draftRequestIdRef.current) {
+      draftRequestIdRef.current = createComposerRequestId("wa-draft");
+    }
+    try {
+      const result = await onSaveDraft({
+        recipient: recipient.trim(),
+        messageBody: body.trim(),
+        clientRequestId: draftRequestIdRef.current,
+      });
+      if (result && "ok" in result && !result.ok) {
+        setError(result.message || "Could not save composed WhatsApp draft.");
+        return;
+      }
+      draftRequestIdRef.current = null;
+      onClose();
+    } catch {
+      setError("Could not save composed WhatsApp draft. Please retry.");
+    } finally {
+      setSubmitting(null);
+    }
+  }
+
+  async function openWhatsApp() {
+    if (!href || busy) return;
+    setError(null);
+    setSubmitting("open");
+    if (!openRequestIdRef.current) {
+      openRequestIdRef.current = createComposerRequestId("wa-open");
+    }
+    const payload: WhatsAppComposerActionPayload = {
+      recipient: recipient.trim(),
+      messageBody: body.trim(),
+      clientRequestId: openRequestIdRef.current,
+    };
+    try {
+      const result = await onOpenWhatsApp?.(payload);
+      if (result && "ok" in result && !result.ok) {
+        setError(result.message || "Could not log WhatsApp activity. Please retry.");
+        return;
+      }
+      openRequestIdRef.current = null;
+      window.open(href, "_blank", "noopener,noreferrer");
+      if (onConfirmSent) {
+        confirmRequestIdRef.current = null;
+        setOpenedState({ recipient: payload.recipient, messageBody: payload.messageBody });
+      }
+    } catch {
+      setError("Could not log WhatsApp activity. Please retry.");
+    } finally {
+      setSubmitting(null);
+    }
+  }
+
+  async function confirmSentManually() {
+    if (!onConfirmSent || !openedState || busy) return;
+    setError(null);
+    setSubmitting("confirm");
+    if (!confirmRequestIdRef.current) {
+      confirmRequestIdRef.current = createComposerRequestId("wa-sent");
+    }
+    try {
+      const result = await onConfirmSent({
+        recipient: openedState.recipient,
+        messageBody: openedState.messageBody,
+        clientRequestId: confirmRequestIdRef.current,
+      });
+      if (result && "ok" in result && !result.ok) {
+        setError(result.message || "Could not record manual send confirmation. Please retry.");
+        return;
+      }
+      confirmRequestIdRef.current = null;
+      onClose();
+    } catch {
+      setError("Could not record manual send confirmation. Please retry.");
+    } finally {
+      setSubmitting(null);
+    }
   }
 
   return (
@@ -157,17 +292,62 @@ function LeadWhatsAppComposerSession({
       description={`Personal chat for ${studentName}. Opens WhatsApp on this device — not Cloud API send.`}
       size="md"
       footer={
-        <>
-          <Button type="button" size="sm" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="button" size="sm" disabled={!recipientValid} onClick={openWhatsApp}>
-            Open WhatsApp
-          </Button>
-        </>
+        openedState && onConfirmSent ? (
+          <>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onClose}>
+              Not sent / Close
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={busy}
+              loading={submitting === "confirm"}
+              onClick={() => void confirmSentManually()}
+            >
+              Mark as Sent (Manually Confirmed)
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onClose}>
+              Cancel
+            </Button>
+            {onSaveDraft ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!recipientValid || !body.trim() || busy}
+                loading={submitting === "draft"}
+                onClick={() => void saveComposedDraft()}
+              >
+                Save draft
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="sm"
+              disabled={!recipientValid || busy}
+              loading={submitting === "open"}
+              onClick={() => void openWhatsApp()}
+            >
+              Open WhatsApp
+            </Button>
+          </>
+        )
       }
     >
       <div className="space-y-3">
+        {openedState && onConfirmSent ? (
+          <div className="rounded-[2px] border border-[var(--issm-green-border,#bbf7d0)] bg-green-50/70 p-3 text-xs text-[var(--issm-ink)]">
+            <p className="m-0 font-semibold">WhatsApp opened in a new tab.</p>
+            <p className="m-0 mt-1 text-[var(--issm-muted)]">
+              External WhatsApp cannot automatically confirm delivery or edits made outside the CRM.
+              Click <strong>Mark as Sent (Manually Confirmed)</strong> only after you send the message in WhatsApp.
+            </p>
+          </div>
+        ) : null}
+
         <AdmissionsField
           id={`${draftId}-to`}
           label="To (WhatsApp number)"
@@ -178,7 +358,12 @@ function LeadWhatsAppComposerSession({
             id={`${draftId}-to`}
             className={admissionsControlClassName}
             value={recipient}
-            onChange={(event) => setRecipient(event.target.value)}
+            disabled={Boolean(openedState) || busy}
+            onChange={(event) => {
+              openRequestIdRef.current = null;
+              draftRequestIdRef.current = null;
+              setRecipient(event.target.value);
+            }}
             inputMode="tel"
             autoComplete="tel"
           />
@@ -189,6 +374,7 @@ function LeadWhatsAppComposerSession({
             id={`${draftId}-draft`}
             className={admissionsControlClassName}
             value={draftKey}
+            disabled={Boolean(openedState) || busy}
             onChange={(event) => applySelectedDraft(event.target.value)}
           >
             <option value="">Start from blank</option>
@@ -205,8 +391,14 @@ function LeadWhatsAppComposerSession({
             id={`${draftId}-body`}
             className={admissionsTextareaClassName}
             rows={6}
+            maxLength={2000}
             value={body}
-            onChange={(event) => setBody(event.target.value)}
+            disabled={Boolean(openedState) || busy}
+            onChange={(event) => {
+              openRequestIdRef.current = null;
+              draftRequestIdRef.current = null;
+              setBody(event.target.value);
+            }}
             placeholder="Type the message staff will open in WhatsApp"
           />
         </AdmissionsField>
@@ -242,6 +434,12 @@ function LeadWhatsAppComposerSession({
             </p>
           )}
         </AdmissionsField>
+
+        {error ? (
+          <p className="m-0 text-sm text-[var(--issm-danger)]" role="alert">
+            {error}
+          </p>
+        ) : null}
       </div>
     </AdmissionsModal>
   );

@@ -79,9 +79,18 @@ function followUpLabel(value: string | null | undefined) {
 }
 
 function outcomeTone(outcome: string) {
-  if (outcome === "CONNECTED") return "success" as const;
-  if (outcome === "CALLBACK_REQUESTED") return "info" as const;
-  if (outcome === "NO_ANSWER" || outcome === "BUSY") return "warning" as const;
+  if (outcome === "CONNECTED" || outcome === "INTERESTED") return "success" as const;
+  if (outcome === "CALLBACK_REQUESTED" || outcome === "FOLLOW_UP_REQUIRED") return "info" as const;
+  if (
+    outcome === "NO_ANSWER" ||
+    outcome === "BUSY" ||
+    outcome === "VOICEMAIL" ||
+    outcome === "CALL_DISCONNECTED" ||
+    outcome === "SWITCH_OFF"
+  ) {
+    return "warning" as const;
+  }
+  if (outcome === "NOT_INTERESTED" || outcome === "WRONG_NUMBER") return "danger" as const;
   return "neutral" as const;
 }
 

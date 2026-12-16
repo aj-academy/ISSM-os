@@ -66,15 +66,17 @@ describe("admissions lead CRM workspace UI contract", () => {
   });
 
   it("reuses the merged timeline aggregation with filters and load-more paging", () => {
+    const timeline = read("src/lib/admissions/lead-activity-timeline.ts");
+    expect(workspace).toContain("buildLeadActivityEntries");
     for (const source of [
       "assignmentEvents.map",
-      "followups.map",
+      "followups",
       "calls.map",
       "tasks.map",
       "sourceAttributions.map",
       "FOLLOW_UP_RESCHEDULED",
     ]) {
-      expect(workspace).toContain(source);
+      expect(timeline).toContain(source);
     }
     expect(workspace).toContain("Clear filters"); expect(workspace).toMatch(/function clearFilters\(\)[\s\S]*?setDatePreset\("all"\)[\s\S]*?setKindFilter\(\[\]\)[\s\S]*?resetPaging\(\)/);
     expect(workspace).toContain("Load more");

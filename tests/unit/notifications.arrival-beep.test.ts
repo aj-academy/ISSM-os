@@ -31,12 +31,21 @@ describe("notification arrival", () => {
       "utf8",
     );
     expect(toast).toContain("Close notification");
+    expect(toast).toContain("ADMISSIONS_NOTIFICATION_ARRIVAL_DISMISS_MS");
+    expect(toast).toContain("syncArrivalDismissTimers");
     const provider = readFileSync(
       path.resolve(process.cwd(), "src/components/notifications/admissions-notification-provider.tsx"),
       "utf8",
     );
     expect(provider).toContain("playNotificationArrivalBeeps");
     expect(provider).toContain("NotificationArrivalToasts");
+    expect(provider).toContain("ADMISSIONS_NOTIFICATION_ARRIVAL_DISMISS_MS");
+    const admissionsLayout = readFileSync(
+      path.resolve(process.cwd(), "src/app/(protected)/admissions/layout.tsx"),
+      "utf8",
+    );
+    expect(admissionsLayout).toContain("ADMISSIONS_NOTIFICATION_ARRIVAL_DISMISS_MS");
+    expect(admissionsLayout).toContain("defaultDurationMs={ADMISSIONS_TOAST_DURATION_MS}");
     const layout = readFileSync(
       path.resolve(process.cwd(), "src/app/(protected)/layout.tsx"),
       "utf8",

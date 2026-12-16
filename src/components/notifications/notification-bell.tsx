@@ -5,9 +5,12 @@ import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
 import { notificationsHrefFromRoleLabel } from "@/lib/notifications/cta";
 
+const BELL_COUNT_CACHE_TTL_MS = 30_000;
+const bellCountCache = new Map<string, { at: number; count: number; disabled: boolean }>();
+
 /**
- * Client bell — count loads after paint so notifications never block shell /
- * Academic Setup / Students navigation (was an async RSC await on every render).
+ * Client bell — count loads after paint with a 30s route-transition TTL so
+ * navigating between pages never fires redundant /api/notifications requests.
  */
 export function NotificationBell({
   roleLabel,
@@ -17,10 +20,18 @@ export function NotificationBell({
   iconOnly?: boolean;
 }) {
   const href = notificationsHrefFromRoleLabel(roleLabel);
-  const [count, setCount] = useState(0);
+  const [count, setCount] = useState(() => {
+    if (!href) return 0;
+    const hit = bellCountCache.get(href);
+    return hit && Date.now() - hit.at <= BELL_COUNT_CACHE_TTL_MS ? hit.count : 0;
+  });
 
   useEffect(() => {
     if (!href) return;
+    const hit = bellCountCache.get(href);
+    if (hit && Date.now() - hit.at <= BELL_COUNT_CACHE_TTL_MS) {
+      return;
+    }
     let cancelled = false;
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
@@ -33,8 +44,15 @@ export function NotificationBell({
         .then(async (res) => {
           if (!res.ok) return;
           const data = (await res.json()) as { unreadCount?: number; enabled?: boolean };
-          if (cancelled || data.enabled === false) return;
-          setCount(typeof data.unreadCount === "number" ? data.unreadCount : 0);
+          if (cancelled) return;
+          if (data.enabled === false) {
+            bellCountCache.set(href, { at: Date.now(), count: 0, disabled: true });
+            setCount(0);
+            return;
+          }
+          const next = typeof data.unreadCount === "number" ? data.unreadCount : 0;
+          bellCountCache.set(href, { at: Date.now(), count: next, disabled: false });
+          setCount(next);
         })
         .catch(() => {
           /* transient — keep zero */

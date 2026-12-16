@@ -5,12 +5,10 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentProps,
   type MouseEvent,
   type ReactNode,
 } from "react";
-import Link from "next/link";
-import { Check, Copy, PanelRightOpen, Pencil } from "lucide-react";
+import { Check, Copy, Pencil } from "lucide-react";
 import { ChangePrimarySourceEditor } from "@/components/admissions/change-primary-source-editor";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
@@ -19,8 +17,7 @@ import {
   AdmissionsStatusBadge,
   toneForLeadStatus,
 } from "@/components/admissions/ui";
-import { LeadListContactActions } from "@/components/admissions/lead-list-contact-actions";
-import { LeadRowMoreMenu } from "@/components/admissions/lead-row-more-menu";
+import { LeadDeskRowActions } from "@/components/admissions/lead-desk-row-actions";
 import {
   formatLeadListSource,
   leadListJourney,
@@ -168,29 +165,6 @@ function LeadMobileCopyField({ mobile }: { mobile: string }) {
   );
 }
 
-function LeadListActionIcon({
-  title,
-  disabled,
-  className,
-  children,
-  ...props
-}: ComponentProps<"button"> & { title: string }) {
-  return (
-    <Button
-      type="button"
-      size="sm"
-      variant="ghost"
-      title={title}
-      disabled={disabled}
-      className={cn("h-8 w-8 shrink-0 px-0", className)}
-      {...props}
-    >
-      {children}
-      <span className="sr-only">{title}</span>
-    </Button>
-  );
-}
-
 export type LeadDeskDataTableProps = {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -220,14 +194,18 @@ export type LeadDeskDataTableProps = {
   /** Select the first `count` selectable leads in the current date-range filters (may fetch beyond the page). */
   onSelectByCount: (count: number) => void | Promise<void>;
   onClearSelection: () => void;
-  onOpenDesk: (leadId: string) => void;
+  onOpenDesk: (leadId: string, options?: { tab?: "overview" | "journey" }) => void;
   onAssign: (input: {
     leadId: string;
     leadLabel: string;
     currentOwnerId: string | null;
     currentOwnerName: string | null;
   }) => void;
-  onWhatsAppCompose: (lead: AdmissionLeadListItem) => void;
+  onCallInitiated?: (
+    leadId: string,
+    summary: import("@/lib/admissions/lead-communication-status").LeadCallSummary,
+  ) => void;
+  onWhatsAppCompose?: (lead: AdmissionLeadListItem) => void;
   onArchived?: () => void | Promise<void>;
   onQueryChange: (query: {
     page: number;
@@ -246,7 +224,7 @@ export function LeadDeskDataTable({
   search,
   sortParam,
   pending = false,
-  deskId = "",
+  deskId: _deskId = "",
   timeZone = null,
   canSelectLeads,
   canAssignLeads,
@@ -263,6 +241,7 @@ export function LeadDeskDataTable({
   onClearSelection,
   onOpenDesk,
   onAssign,
+  onCallInitiated,
   onWhatsAppCompose,
   onArchived,
   onQueryChange,
@@ -570,7 +549,6 @@ export function LeadDeskDataTable({
           ) : null
         }
         renderRow={(lead) => {
-          const deskOpen = deskId === lead.id;
           const fu = followUpLabel(lead.next_follow_up_at, timeZone);
           const name = admissionLeadDisplayName(lead);
           const journey = leadListJourney(lead);
@@ -679,17 +657,16 @@ export function LeadDeskDataTable({
                 />
               </td>
               <td className="hidden md:table-cell">
-                {journey.href ? (
-                  <Link
-                    href={journey.href}
-                    className="inline-flex no-underline"
-                    title="Open linked application"
-                  >
-                    <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
-                  </Link>
-                ) : (
+                <button
+                  type="button"
+                  className="inline-flex cursor-pointer rounded-[2px] no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--issm-brand)]"
+                  title="Open lead journey"
+                  aria-label={`Open journey for ${lead.lead_number || name}`}
+                  data-testid="lead-desk-journey-open"
+                  onClick={() => onOpenDesk(lead.id, { tab: "journey" })}
+                >
                   <AdmissionsStatusBadge label={journey.label} tone={journey.tone} />
-                )}
+                </button>
               </td>
               <td>
                 <span
@@ -708,39 +685,23 @@ export function LeadDeskDataTable({
                 {formatDateTime(lead.updated_at, timeZone)}
               </td>
               <td>
-                <div className="flex flex-nowrap items-center gap-0.5">
-                  <LeadListActionIcon
-                    title="Open Lead Desk"
-                    className={
-                      deskOpen
-                        ? "bg-[#2557a7]/10 text-[#2557a7]"
-                        : "text-[#2557a7] hover:bg-[#2557a7]/10"
-                    }
-                    onClick={() => onOpenDesk(lead.id)}
-                  >
-                    <PanelRightOpen className="h-4 w-4" aria-hidden />
-                  </LeadListActionIcon>
-                  <LeadListContactActions
-                    institutionId={institutionId}
-                    leadId={lead.id}
-                    mobile={lead.mobile}
-                    email={lead.email}
-                    leadLabel={`${name} · ${lead.lead_number}`}
-                    leadStatus={lead.status}
-                    showCopy={false}
-                    showEmail={false}
-                    onWhatsAppCompose={() => onWhatsAppCompose(lead)}
-                  />
-                  <LeadRowMoreMenu
-                    leadId={lead.id}
-                    leadLabel={`${name} · ${lead.lead_number}`}
-                    institutionId={institutionId}
-                    status={lead.status}
-                    canManageLeads={canManageLeads}
-                    convertedApplicationId={lead.converted_application_id}
-                    onArchived={onArchived}
-                  />
-                </div>
+                <LeadDeskRowActions
+                  leadId={lead.id}
+                  leadLabel={`${name} · ${lead.lead_number}`}
+                  institutionId={institutionId}
+                  mobile={lead.mobile}
+                  status={lead.status}
+                  canManageLeads={canManageLeads}
+                  convertedApplicationId={lead.converted_application_id}
+                  timeZone={timeZone}
+                  callSummary={lead.call_summary ?? null}
+                  whatsappSummary={lead.whatsapp_summary ?? null}
+                  onCallInitiated={onCallInitiated}
+                  onWhatsAppCompose={
+                    onWhatsAppCompose ? () => onWhatsAppCompose(lead) : undefined
+                  }
+                  onArchived={onArchived}
+                />
               </td>
             </>
           );
