@@ -8,7 +8,7 @@ on:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Single sequential job. Cap the V8 heap below the ~7 GiB runner RAM so
     # tsc/next build can grow without the default ~2 GiB limit aborting the
     # process (exit 134 / Aborted), while leaving headroom for the OS.
