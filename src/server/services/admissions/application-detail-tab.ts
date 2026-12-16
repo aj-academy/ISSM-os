@@ -63,6 +63,10 @@ export async function loadApplicationDetailShellJourney(applicationId: string) {
     getApplicationR1Decision(applicationId).catch(() => null),
   ]);
   const snapshot = snapshots.get(application.id);
+  const hasPublishedMetTests =
+    snapshot?.assessmentState === "pending" && snapshot.assessmentDetail === "MET not attempted"
+      ? true
+      : snapshot?.assessmentState !== "not_required";
   const businessJourney = snapshot
     ? deriveBusinessJourney(snapshot)
     : deriveBusinessJourney({
@@ -86,6 +90,7 @@ export async function loadApplicationDetailShellJourney(applicationId: string) {
       ? { decision: r1Decision.decision, reason: r1Decision.reason }
       : null,
     businessJourney,
+    hasPublishedMetTests,
   };
 }
 

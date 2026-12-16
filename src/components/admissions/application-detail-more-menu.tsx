@@ -6,6 +6,9 @@ import { createPortal } from "react-dom";
 import { MoreHorizontal } from "lucide-react";
 
 export type ApplicationDetailMoreAction =
+  | "complete-application"
+  | "change-university"
+  | "cancel-application"
   | "journey"
   | "history"
   | "manage-stage"
@@ -19,12 +22,18 @@ export type ApplicationDetailMoreAction =
  */
 export function ApplicationDetailMoreMenu({
   applicantHref,
+  canCompleteDraft = false,
+  canChangeUniversity = false,
+  canCancelApplication = false,
   canSendEmail,
   canWriteCustomEmail,
   canManageStages,
   onAction,
 }: {
   applicantHref: string;
+  canCompleteDraft?: boolean;
+  canChangeUniversity?: boolean;
+  canCancelApplication?: boolean;
   canSendEmail: boolean;
   canWriteCustomEmail: boolean;
   canManageStages: boolean;
@@ -105,6 +114,29 @@ export function ApplicationDetailMoreMenu({
               className="fixed z-[90] min-w-[12.5rem] overflow-hidden rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] py-1 shadow-lg"
               style={{ top: coords.top, right: coords.right }}
             >
+              {canCompleteDraft ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={itemClass}
+                  onClick={() => run("complete-application")}
+                >
+                  Edit &amp; submit draft
+                </button>
+              ) : null}
+              {canChangeUniversity ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={itemClass}
+                  onClick={() => run("change-university")}
+                >
+                  Change awarding university
+                </button>
+              ) : null}
+              {canCompleteDraft || canChangeUniversity ? (
+                <div className="my-1 border-t border-[var(--issm-line)]" role="separator" />
+              ) : null}
               <button type="button" role="menuitem" className={itemClass} onClick={() => run("journey")}>
                 View journey
               </button>
@@ -138,6 +170,19 @@ export function ApplicationDetailMoreMenu({
                 >
                   Custom email
                 </button>
+              ) : null}
+              {canCancelApplication ? (
+                <>
+                  <div className="my-1 border-t border-[var(--issm-line)]" role="separator" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center px-3 py-2 text-left text-sm text-red-700 hover:bg-red-50"
+                    onClick={() => run("cancel-application")}
+                  >
+                    Cancel application
+                  </button>
+                </>
               ) : null}
               <div className="my-1 border-t border-[var(--issm-line)]" role="separator" />
               <Link

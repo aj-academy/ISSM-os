@@ -102,6 +102,7 @@ export async function loadBusinessJourneySnapshots(input: {
     metAttempts,
     r1Decisions,
     stageEvents,
+    publishedMetTests,
   ] = await Promise.all([
     selectInChunks(ids, (chunk) =>
       supabase
@@ -221,7 +222,7 @@ export async function loadBusinessJourneySnapshots(input: {
     selectInChunks(ids, (chunk) =>
       supabase
         .from("admission_r1_decisions")
-        .select("application_id, decision")
+        .select("application_id, decision, reason")
         .eq("institution_id", inst)
         .in("application_id", chunk),
     ),
@@ -232,6 +233,12 @@ export async function loadBusinessJourneySnapshots(input: {
         .eq("institution_id", inst)
         .in("application_id", chunk),
     ),
+    supabase
+      .from("admission_met_tests")
+      .select("id")
+      .eq("institution_id", inst)
+      .eq("status", "PUBLISHED")
+      .limit(1),
   ]);
 
   const requiredAssessmentsByOffering = new Map<string, string[]>();
@@ -352,11 +359,15 @@ export async function loadBusinessJourneySnapshots(input: {
     });
     metByApp.set(id, list);
   }
-  const r1ByApp = new Map<string, "COMPLETED" | "NOT_REQUIRED">();
+  const hasPublishedMetTests = !publishedMetTests.error && (publishedMetTests.data?.length ?? 0) > 0;
+  const r1ByApp = new Map<string, { decision: "COMPLETED" | "NOT_REQUIRED"; reason: string | null }>();
   for (const row of r1Decisions.data ?? []) {
     const decision = String(row.decision);
     if (decision === "COMPLETED" || decision === "NOT_REQUIRED") {
-      r1ByApp.set(row.application_id as string, decision);
+      r1ByApp.set(row.application_id as string, {
+        decision,
+        reason: (row.reason as string | null) ?? null,
+      });
     }
   }
 
@@ -364,11 +375,14 @@ export async function loadBusinessJourneySnapshots(input: {
     const snap = map.get(app.id);
     if (!snap) continue;
     const offeringId = app.offeringId ?? "";
+    const r1 = r1ByApp.get(app.id);
     const assessment = resolveBatchAssessmentState({
       requiredAssessmentIds: offeringId ? (requiredAssessmentsByOffering.get(offeringId) ?? []) : [],
+      hasPublishedMetTests,
       attempts: attemptsByApp.get(app.id) ?? [],
       metAttempts: metByApp.get(app.id) ?? [],
-      r1Decision: r1ByApp.get(app.id) ?? null,
+      r1Decision: r1?.decision ?? null,
+      r1WaiverReason: r1?.reason ?? null,
     });
     snap.assessmentState = assessment.state;
     snap.assessmentDetail = assessment.detail;
