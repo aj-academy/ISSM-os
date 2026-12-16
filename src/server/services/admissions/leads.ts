@@ -74,10 +74,10 @@ import {
   applyLeadReadAccess,
   loadServiceLeadReadAccess,
 } from "@/server/services/admissions/lead-read-access";
+import { countActiveAssignedLeadsByUsers } from "@/server/services/admissions/workload-counts";
 import { buildLeadQueueCountCacheKeyParts } from "@/lib/admissions/lead-queue-count-parity";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import {
-  ACTIVE_WORKLOAD_STATUSES,
   ADMISSION_LEAD_TRANSITIONS,
   admissionLeadAuditSnapshot,
   admissionLeadSourceLabel,
@@ -476,6 +476,7 @@ async function hydrateLeadDeskPageRows(
   supabase: LeadLabelHydrateClient,
   institutionId: string,
   rawRows: Record<string, unknown>[],
+  commClient?: LeadLabelHydrateClient,
 ): Promise<AdmissionLeadListItem[]> {
   if (rawRows.length === 0) return [];
 
@@ -530,6 +531,7 @@ async function hydrateLeadDeskPageRows(
   const missingSourceIds = sourceIds.filter((id) => !labels.sources.has(id));
   const missingSourceCodes = sourceCodes.filter((code) => !labels.sourcesByCode.has(code));
 
+  const commSummaryClient = commClient ?? supabase;
   const callBatchLimit = Math.min(Math.max(leadIds.length * 10, 100), 1000);
   const eventBatchLimit = Math.min(Math.max(leadIds.length * 10, 100), 1000);
   const jobBatchLimit = Math.min(Math.max(leadIds.length * 4, 50), 400);
@@ -577,7 +579,7 @@ async function hydrateLeadDeskPageRows(
           error: null,
         }),
     leadIds.length > 0
-      ? supabase
+      ? commSummaryClient
           .from("admission_lead_calls")
           .select("lead_id, outcome, called_at, staff_user_id")
           .eq("institution_id", institutionId)
@@ -586,7 +588,7 @@ async function hydrateLeadDeskPageRows(
           .limit(callBatchLimit)
       : Promise.resolve({ data: [], error: null }),
     leadIds.length > 0
-      ? supabase
+      ? commSummaryClient
           .from("admission_lead_crm_events")
           .select("lead_id, event_type, from_value, to_value, remarks, performed_by, performed_at")
           .eq("institution_id", institutionId)
@@ -596,7 +598,7 @@ async function hydrateLeadDeskPageRows(
           .limit(eventBatchLimit)
       : Promise.resolve({ data: [], error: null }),
     leadIds.length > 0
-      ? supabase
+      ? commSummaryClient
           .from("admission_communication_jobs")
           .select("lead_id, status, sent_at, delivered_at, created_at")
           .eq("institution_id", institutionId)
@@ -888,25 +890,16 @@ export const listAssignableLeadStaff = cache(async (options?: {
   }
   const unique = [...byId.values()];
   const ids = unique.map((row) => row.id);
-  // Full lead scan under RLS is multi-second at 5k+ rows — skip for filter dropdowns.
+  // Indexed head-only workload counts (zero row payload transferred, 30s actor-scoped cache).
   if (includeWorkloadCounts && ids.length > 0) {
-    const { data: leadRows, error: leadError } = await supabase
-      .from("admission_leads")
-      .select("assigned_to_user_id")
-      .eq("institution_id", institutionId)
-      .in("assigned_to_user_id", ids)
-      .is("deleted_at", null)
-      .in("status", [...ACTIVE_WORKLOAD_STATUSES]);
-    if (!leadError) {
-      const counts = new Map<string, number>();
-      for (const row of leadRows ?? []) {
-        const owner = row.assigned_to_user_id as string | null;
-        if (!owner) continue;
-        counts.set(owner, (counts.get(owner) ?? 0) + 1);
-      }
-      for (const row of unique) {
-        row.assigned_lead_count = counts.get(row.id) ?? 0;
-      }
+    const counts = await countActiveAssignedLeadsByUsers({
+      institutionId,
+      actorUserId: ctx.session.user.id,
+      userIds: ids,
+      fallbackClient: supabase,
+    });
+    for (const row of unique) {
+      row.assigned_lead_count = counts.get(row.id) ?? 0;
     }
   }
 
@@ -1355,6 +1348,7 @@ export async function listLeads(
     hydrationClient,
     institutionId,
     (data ?? []) as Record<string, unknown>[],
+    access?.supabase ?? hydrationClient,
   );
   const rows = query.skipAttribution
     ? mapped.map((row) => ({ ...row }))
