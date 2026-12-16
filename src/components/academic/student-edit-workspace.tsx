@@ -1625,44 +1625,61 @@ function FacultyMentoringSection({
   >(null);
 
   useEffect(() => {
-    setHouseId(context.currentHouseId ?? "");
-    setMentorUserId(context.currentMentorUserId ?? "");
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setHouseId(context.currentHouseId ?? "");
+      setMentorUserId(context.currentMentorUserId ?? "");
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [context.currentHouseId, context.currentMentorUserId]);
 
   useEffect(() => {
-    if (!mappingOk || !programmeId || !batchId || !semesterId || !sectionId) {
-      setPreview(null);
-      setPreviewError(null);
-      setClassTeacherUserId("");
-      return;
-    }
     let cancelled = false;
-    setPreviewPending(true);
-    setPreviewError(null);
-    void loadStudentFacultyMentoringPreviewAction({
-      studentProfileId: context.student.id,
-      programmeId,
-      batchId,
-      semesterId,
-      sectionId,
-    }).then((res) => {
-      if (cancelled) return;
-      setPreviewPending(false);
-      if (res.ok) {
-        setPreview(res.data);
-        setPreviewError(null);
-        setClassTeacherUserId(res.data.classTeacherUserId ?? "");
-        if (!houseId && res.data.currentHouseId) {
-          setHouseId(res.data.currentHouseId);
-        }
-        if (!mentorUserId && res.data.currentMentorUserId) {
-          setMentorUserId(res.data.currentMentorUserId);
-        }
-      } else {
+    if (!mappingOk || !programmeId || !batchId || !semesterId || !sectionId) {
+      void Promise.resolve().then(() => {
+        if (cancelled) return;
         setPreview(null);
-        setPreviewError(res.message);
-      }
-    });
+        setPreviewError(null);
+        setClassTeacherUserId("");
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    void Promise.resolve()
+      .then(() => {
+        if (cancelled) return null;
+        setPreviewPending(true);
+        setPreviewError(null);
+        return loadStudentFacultyMentoringPreviewAction({
+          studentProfileId: context.student.id,
+          programmeId,
+          batchId,
+          semesterId,
+          sectionId,
+        });
+      })
+      .then((res) => {
+        if (cancelled || !res) return;
+        setPreviewPending(false);
+        if (res.ok) {
+          setPreview(res.data);
+          setPreviewError(null);
+          setClassTeacherUserId(res.data.classTeacherUserId ?? "");
+          if (!houseId && res.data.currentHouseId) {
+            setHouseId(res.data.currentHouseId);
+          }
+          if (!mentorUserId && res.data.currentMentorUserId) {
+            setMentorUserId(res.data.currentMentorUserId);
+          }
+        } else {
+          setPreview(null);
+          setPreviewError(res.message);
+        }
+      });
     return () => {
       cancelled = true;
     };
@@ -1680,13 +1697,20 @@ function FacultyMentoringSection({
     "";
 
   useEffect(() => {
-    if (!houseId) {
-      setMentorUserId("");
-      return;
-    }
-    if (selectedHouse?.mentorUserId) {
-      setMentorUserId(selectedHouse.mentorUserId);
-    }
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      if (!houseId) {
+        setMentorUserId("");
+        return;
+      }
+      if (selectedHouse?.mentorUserId) {
+        setMentorUserId(selectedHouse.mentorUserId);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [houseId, selectedHouse?.mentorUserId]);
 
   const filteredFaculty = filterFacultyOptions(facultyOptions, facultyQuery);

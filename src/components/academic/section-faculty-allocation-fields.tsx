@@ -69,7 +69,13 @@ export function SectionFacultyAllocationFields({
   }
 
   useEffect(() => {
-    reload();
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) reload();
+    });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when placement keys change
   }, [sectionId, programmeId, batchId, semesterId]);
 

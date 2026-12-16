@@ -28,7 +28,7 @@ export type AcademicsCommandKpiIcon = keyof typeof ICONS;
 export function AcademicsCommandKpi({
   label,
   value,
-  href,
+  href: _href,
   hint,
   tone = "default",
   icon = "structure",
