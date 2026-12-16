@@ -45,6 +45,7 @@ import { requireAdmissionsReportsViewer } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import {
+  getAdmissionsCommandCenterAttentionCounts,
   getAdmissionsCommandCenterMetrics,
   getAdmissionsCommandCenterPrimaryMetrics,
   getAdmissionsCommandCenterSecondaryMetrics,
@@ -852,6 +853,15 @@ export async function getCommandCenterMetrics(
   }
 
   return getFilteredCommandCenterMetrics(filters, names);
+}
+
+/** Document, task, and callback counts. Streams after primary KPIs on date-only dashboards. */
+export async function getCommandCenterAttentionCounts(filters: CommandCenterFilters) {
+  return getAdmissionsCommandCenterAttentionCounts({
+    datePreset: filters.datePreset,
+    from: filters.from,
+    to: filters.to,
+  });
 }
 
 /** Streaming-friendly primary metrics for date-only dashboards. */

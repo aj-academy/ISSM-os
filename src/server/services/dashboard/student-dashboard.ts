@@ -20,15 +20,26 @@ export async function getStudentDashboard(): Promise<StudentDashboardDto> {
   }
   const session = await requireRole(["STUDENT"]);
   const supabase = await createAuthenticatedServerClient();
-  const { data: profile, error: profileError } = await supabase
+  const profilePromise = supabase
     .from("student_profiles")
     .select("id, full_name, register_number, status")
     .eq("user_id", session.user.id)
     .maybeSingle();
+  const todaysClassesPromise = loadTodaysClassesMetric(session.user.institution_id);
+  const academicOpsPromise = loadAcademicOpsSnapshot(supabase, {
+    userId: session.user.id,
+    studentVisibleUpcoming: true,
+  });
+  const publishedResultsPromise = listStudentPublishedResults().catch(() => []);
+  const { data: profile, error: profileError } = await profilePromise;
   if (profileError) {
+    void todaysClassesPromise.catch(() => undefined);
+    void academicOpsPromise.catch(() => undefined);
     throw new AppError("INTERNAL_ERROR");
   }
   if (!profile) {
+    void todaysClassesPromise.catch(() => undefined);
+    void academicOpsPromise.catch(() => undefined);
     return {
       studentName: session.user.full_name,
       registerNumber: "",
@@ -46,17 +57,16 @@ export async function getStudentDashboard(): Promise<StudentDashboardDto> {
     .eq("student_profile_id", profile.id)
     .order("effective_from", { ascending: false });
   if (error) {
+    void todaysClassesPromise.catch(() => undefined);
+    void academicOpsPromise.catch(() => undefined);
     throw new AppError("INTERNAL_ERROR");
   }
 
   const current = currentPlacementOf(enrolments ?? []);
   const [todaysClasses, academicOpsBase, publishedResults] = await Promise.all([
-    loadTodaysClassesMetric(session.user.institution_id),
-    loadAcademicOpsSnapshot(supabase, {
-      userId: session.user.id,
-      studentVisibleUpcoming: true,
-    }),
-    listStudentPublishedResults().catch(() => []),
+    todaysClassesPromise,
+    academicOpsPromise,
+    publishedResultsPromise,
   ]);
 
   return {

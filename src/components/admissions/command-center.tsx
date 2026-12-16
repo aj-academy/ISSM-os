@@ -167,7 +167,13 @@ function AttentionCard({ item }: { item: AttentionItem }) {
       label={item.label}
       value={item.value}
       href={item.href}
-      hint={active ? `${item.hint} · View queue` : "Nothing pending · Open queue"}
+      hint={
+        typeof item.value !== "number"
+          ? "Count unavailable"
+          : active
+            ? `${item.hint} · View queue`
+            : "Nothing pending · Open queue"
+      }
       tone={item.urgent && active ? "warning" : "default"}
       icon={item.icon}
       data-testid="needs-attention-card"
@@ -327,112 +333,31 @@ export function TeamPerformance({
   );
 }
 
-export function AdmissionsCommandCenter({
-  metrics,
+export function buildCommandCenterAttention({
   roleLabel,
-  institutionName,
-  institutionShortName,
-  canManageTeam,
-  canManageLeads = false,
-  canManageSetup: _canManageSetup = false,
-  configured,
-  loadError,
-  scopeLabel,
-  filters = EMPTY_COMMAND_CENTER_FILTERS,
-  filterOptions,
-  deferSecondaryCharts = false,
-  secondaryFunnelSlot = null,
-  secondarySlot = null,
+  kpis,
+  queues,
+  linkTo,
 }: {
-  metrics: AdmissionsCommandCenterMetrics | null;
   roleLabel: string;
-  institutionName: string;
-  institutionShortName?: string | null;
-  canManageTeam: boolean;
-  canManageLeads?: boolean;
-  canManageSetup?: boolean;
-  configured: boolean;
-  loadError?: string;
-  scopeOptions?: {
-    cycles: Array<{ id: string; code: string; name: string; academic_year_label: string }>;
-    programmes: Array<{ id: string; code: string; name: string }>;
+  kpis: {
+    pendingDocuments: number | null;
+    pendingEligibility: number | null;
+    upcomingInterviews: number | null;
   };
-  scope?: { cycleId?: string; programmeId?: string; offeringId?: string };
-  scopeLabel?: string;
-  filters?: CommandCenterFilters;
-  filterOptions?: CommandCenterFilterOptions;
-  /** When true, growth/aging/performance sections come from secondarySlot. */
-  deferSecondaryCharts?: boolean;
-  /** Streamed funnel card for the Pipeline Overview row. */
-  secondaryFunnelSlot?: ReactNode;
-  secondarySlot?: ReactNode;
+  queues: {
+    followUpsToday: number;
+    overdueFollowUps: number;
+    unassignedLeads: number;
+    upcomingInterviews: number | null;
+    openTasks: number | null;
+    callbacksDue: number | null;
+  };
+  linkTo: (href: string) => string;
 }) {
-  if (!configured) {
-    return (
-      <AdmissionsEmptyState
-        title="Database is not configured"
-        description="Connect the development Supabase project before using the Admissions Command Center."
-      />
-    );
-  }
-
-  if (loadError) {
-    return (
-      <AdmissionsErrorState
-        title="Unable to load Command Center"
-        description={loadError}
-        action={
-          <Button asChild size="sm" variant="outline">
-            <Link href="/admissions/dashboard">Retry</Link>
-          </Button>
-        }
-      />
-    );
-  }
-
-  if (!metrics) {
-    return (
-      <AdmissionsEmptyState
-        title="Command Center unavailable"
-        description="Live metrics could not be loaded for this institution."
-        action={
-          <Button asChild size="sm" variant="outline">
-            <Link href="/admissions/dashboard">Retry</Link>
-          </Button>
-        }
-      />
-    );
-  }
-
-  const { kpis, queues, performance, businessJourney, intelligence } = metrics;
-  const linkTo = (href: string) => withCommandCenterFilters(href, filters);
-  const intelligenceUnavailable = intelligence?.status === "unavailable";
-  const period = !intelligenceUnavailable ? intelligence?.periodActivity : undefined;
-  const businessFunnel = visibleCommandCenterFunnelStages(businessJourney?.funnel ?? []).map((stage) => ({
-    ...stage,
-    href: linkTo(stage.href),
-  }));
-  const filtersActive = !isCommandCenterFilterEmpty(filters);
-  const businessOverview = businessJourney?.overview;
   const isCounsellor = /counsellor/i.test(roleLabel);
   const isReviewer = /reviewer/i.test(roleLabel);
   const isPanel = /panel/i.test(roleLabel);
-  const isManager = /manager/i.test(roleLabel);
-  const isAdmin = (/admin/i.test(roleLabel) || roleLabel === "Admin") && !isManager;
-  const showTeamPerformance = canManageTeam || isManager || isAdmin;
-  const showPipelineOverview = !isReviewer && !isPanel;
-  void institutionName;
-  void institutionShortName;
-  void _canManageSetup;
-
-  const primaryCta = isReviewer
-    ? { href: "/admissions/queues/documents", label: "Documents queue" }
-    : isPanel
-      ? { href: "/admissions/interviews?filter=assigned", label: "My interviews" }
-      : canManageLeads
-        ? { href: "/admissions/leads?create=1", label: "+ Add Lead" }
-        : { href: "/admissions/work", label: "Open My Work" };
-
   const attentionItems: AttentionItem[] = isReviewer
     ? [
         {
@@ -529,15 +454,193 @@ export function AdmissionsCommandCenter({
               ]),
         ];
 
-  // Prefer actionable non-zero / urgent items first; show up to 5 on wide layouts.
-  const primaryAttention = [...attentionItems].map((item) => ({ ...item, href: linkTo(item.href) }))
+  const items = [...attentionItems]
+    .map((item) => ({ ...item, href: linkTo(item.href) }))
     .sort(
       (a, b) =>
         Number((b.value ?? 0) > 0) - Number((a.value ?? 0) > 0) ||
         Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)),
     )
     .slice(0, Math.min(5, attentionItems.length));
+  const title = isCounsellor
+    ? "Today's priorities"
+    : isReviewer || isPanel
+      ? "Needs attention"
+      : "Needs attention";
+  return {
+    items,
+    title,
+    summary: items.reduce(
+      (sum, item) => sum + (typeof item.value === "number" ? item.value : 0),
+      0,
+    ),
+    summaryHref: linkTo(items[0]?.href ?? "/admissions/work"),
+  };
+}
 
+export function CommandCenterAttentionSummary({
+  view,
+}: {
+  view: ReturnType<typeof buildCommandCenterAttention>;
+}) {
+  return (
+    <ExecutiveKPICard
+      label="Needs Attention"
+      value={view.summary}
+      href={view.summaryHref}
+      icon={<Target className="h-4 w-4" />}
+      tone={view.summary > 0 ? "red" : "green"}
+      hint={view.title}
+    />
+  );
+}
+
+export function CommandCenterAttentionGrid({
+  view,
+}: {
+  view: ReturnType<typeof buildCommandCenterAttention>;
+}) {
+  return (
+    <section className="space-y-3" aria-label={view.title}>
+      <AdmissionsKpiGrid
+        className={cn(
+          view.items.length >= 5 && "!grid-cols-2 sm:!grid-cols-3 lg:!grid-cols-5",
+          view.items.length === 4 && "!grid-cols-2 lg:!grid-cols-4",
+          view.items.length === 3 && "!grid-cols-2 lg:!grid-cols-3",
+        )}
+      >
+        {view.items.map((item) => (
+          <AttentionCard key={item.label} item={item} />
+        ))}
+      </AdmissionsKpiGrid>
+    </section>
+  );
+}
+
+export function AdmissionsCommandCenter({
+  metrics,
+  roleLabel,
+  institutionName,
+  institutionShortName,
+  canManageTeam,
+  canManageLeads = false,
+  canManageSetup: _canManageSetup = false,
+  configured,
+  loadError,
+  scopeLabel,
+  filters = EMPTY_COMMAND_CENTER_FILTERS,
+  filterOptions,
+  deferSecondaryCharts = false,
+  secondaryFunnelSlot = null,
+  secondarySlot = null,
+  deferAttentionCounts = false,
+  attentionSummarySlot = null,
+  attentionSlot = null,
+}: {
+  metrics: AdmissionsCommandCenterMetrics | null;
+  roleLabel: string;
+  institutionName: string;
+  institutionShortName?: string | null;
+  canManageTeam: boolean;
+  canManageLeads?: boolean;
+  canManageSetup?: boolean;
+  configured: boolean;
+  loadError?: string;
+  scopeOptions?: {
+    cycles: Array<{ id: string; code: string; name: string; academic_year_label: string }>;
+    programmes: Array<{ id: string; code: string; name: string }>;
+  };
+  scope?: { cycleId?: string; programmeId?: string; offeringId?: string };
+  scopeLabel?: string;
+  filters?: CommandCenterFilters;
+  filterOptions?: CommandCenterFilterOptions;
+  /** When true, growth/aging/performance sections come from secondarySlot. */
+  deferSecondaryCharts?: boolean;
+  /** Streamed funnel card for the Pipeline Overview row. */
+  secondaryFunnelSlot?: ReactNode;
+  secondarySlot?: ReactNode;
+  /**
+   * Document, task, and callback counts paint after the lead KPIs.
+   * Reviewer and panel homes keep those counts on first paint.
+   */
+  deferAttentionCounts?: boolean;
+  attentionSummarySlot?: ReactNode;
+  attentionSlot?: ReactNode;
+}) {
+  if (!configured) {
+    return (
+      <AdmissionsEmptyState
+        title="Database is not configured"
+        description="Connect the development Supabase project before using the Admissions Command Center."
+      />
+    );
+  }
+
+  if (loadError) {
+    return (
+      <AdmissionsErrorState
+        title="Unable to load Command Center"
+        description={loadError}
+        action={
+          <Button asChild size="sm" variant="outline">
+            <Link href="/admissions/dashboard">Retry</Link>
+          </Button>
+        }
+      />
+    );
+  }
+
+  if (!metrics) {
+    return (
+      <AdmissionsEmptyState
+        title="Command Center unavailable"
+        description="Live metrics could not be loaded for this institution."
+        action={
+          <Button asChild size="sm" variant="outline">
+            <Link href="/admissions/dashboard">Retry</Link>
+          </Button>
+        }
+      />
+    );
+  }
+
+  const { kpis, queues, performance, businessJourney, intelligence } = metrics;
+  const linkTo = (href: string) => withCommandCenterFilters(href, filters);
+  const intelligenceUnavailable = intelligence?.status === "unavailable";
+  const period = !intelligenceUnavailable ? intelligence?.periodActivity : undefined;
+  const businessFunnel = visibleCommandCenterFunnelStages(businessJourney?.funnel ?? []).map((stage) => ({
+    ...stage,
+    href: linkTo(stage.href),
+  }));
+  const filtersActive = !isCommandCenterFilterEmpty(filters);
+  const businessOverview = businessJourney?.overview;
+  const isCounsellor = /counsellor/i.test(roleLabel);
+  const isReviewer = /reviewer/i.test(roleLabel);
+  const isPanel = /panel/i.test(roleLabel);
+  const isManager = /manager/i.test(roleLabel);
+  const isAdmin = (/admin/i.test(roleLabel) || roleLabel === "Admin") && !isManager;
+  const showTeamPerformance = canManageTeam || isManager || isAdmin;
+  const showPipelineOverview = !isReviewer && !isPanel;
+  void institutionName;
+  void institutionShortName;
+  void _canManageSetup;
+
+  const primaryCta = isReviewer
+    ? { href: "/admissions/queues/documents", label: "Documents queue" }
+    : isPanel
+      ? { href: "/admissions/interviews?filter=assigned", label: "My interviews" }
+      : canManageLeads
+        ? { href: "/admissions/leads?create=1", label: "+ Add Lead" }
+        : { href: "/admissions/work", label: "Open My Work" };
+
+  const attentionView = deferAttentionCounts
+    ? null
+    : buildCommandCenterAttention({
+        roleLabel,
+        kpis,
+        queues,
+        linkTo,
+      });
   const primaryKpis: KpiItem[] = isReviewer
     ? [
         {
@@ -633,12 +736,6 @@ export function AdmissionsCommandCenter({
 
   const overallRatio = pct(kpis.confirmedAdmissions, kpis.totalLeads);
 
-  const needsAttentionTitle = isCounsellor
-    ? "Today's priorities"
-    : isReviewer || isPanel
-      ? "Needs attention"
-      : "Needs attention";
-
   void scopeLabel;
   void primaryKpis;
   void overallRatio;
@@ -648,9 +745,6 @@ export function AdmissionsCommandCenter({
   const periodApps = period?.submittedApplications ?? null;
   const periodConfirmed = period?.confirmedAdmissions ?? null;
   const overdueCount = Number(queues.overdueFollowUps ?? 0);
-  const needsAttentionCount = primaryAttention.reduce(
-    (sum, item) => sum + (typeof item.value === "number" ? item.value : 0), 0,
-  );
   const displayLeads = Number(businessOverview?.totalLeads ?? kpis.totalLeads ?? 0);
   const displayApps = Number(businessOverview?.applications ?? kpis.applications ?? 0);
   const displayConfirmed = Number(businessOverview?.confirmed ?? kpis.confirmedAdmissions ?? 0);
@@ -726,14 +820,11 @@ export function AdmissionsCommandCenter({
             tone="orange"
             hint="Needs action"
           />
-          <ExecutiveKPICard
-            label="Needs Attention"
-            value={needsAttentionCount}
-            href={linkTo(primaryAttention[0]?.href ?? "/admissions/work")}
-            icon={<Target className="h-4 w-4" />}
-            tone={needsAttentionCount > 0 ? "red" : "green"}
-            hint={needsAttentionTitle}
-          />
+          {deferAttentionCounts ? (
+            attentionSummarySlot
+          ) : attentionView ? (
+            <CommandCenterAttentionSummary view={attentionView} />
+          ) : null}
         </div>
       ) : (
         <AdmissionsKpiGrid>
@@ -752,20 +843,11 @@ export function AdmissionsCommandCenter({
         </AdmissionsKpiGrid>
       )}
 
-      <section className="space-y-3" aria-label={needsAttentionTitle}>
-        <AdmissionsKpiGrid
-          className={cn(
-            primaryAttention.length >= 5 &&
-              "!grid-cols-2 sm:!grid-cols-3 lg:!grid-cols-5",
-            primaryAttention.length === 4 && "!grid-cols-2 lg:!grid-cols-4",
-            primaryAttention.length === 3 && "!grid-cols-2 lg:!grid-cols-3",
-          )}
-        >
-          {primaryAttention.map((item) => (
-            <AttentionCard key={item.label} item={item} />
-          ))}
-        </AdmissionsKpiGrid>
-      </section>
+      {deferAttentionCounts ? (
+        attentionSlot
+      ) : attentionView ? (
+        <CommandCenterAttentionGrid view={attentionView} />
+      ) : null}
 
       {showPipelineOverview ? (
         <div className="space-y-4">

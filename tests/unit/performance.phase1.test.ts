@@ -101,6 +101,9 @@ describe("Performance Phase 1 — query shape regressions", () => {
     expect(primary).not.toContain("getProgrammePerformanceReport(rawFilters)");
     expect(primary).not.toContain("getBusinessJourneyDashboardAnalytics");
     expect(primary).toContain("emptyDeferredBusinessJourney");
+    expect(primary).toContain("attentionCountsBlockFirstPaint");
+    expect(primary).not.toContain("admission_application_documents");
+    expect(src).toContain("export async function getDashboardAttentionCounts");
   });
 
   it("placement report facts load companies and drives in parallel", () => {
