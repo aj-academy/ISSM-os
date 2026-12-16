@@ -58,6 +58,8 @@ export type R1MetAttemptInput = {
   submittedAt: string | null;
   /** Current test pass mark. Null when the caller has not loaded it. */
   passMark: number | null;
+  /** Malpractice status from 3-strike tab-switch auto-submission or review. */
+  malpracticeStatus?: string | null;
 };
 
 export type R1LegacyAttemptInput = {
@@ -106,6 +108,13 @@ function finiteNumber(value: number | null | undefined): number | null {
  */
 export function qualifyMetPass(attempt: R1MetAttemptInput): MetPassEvidence | null {
   if (attempt.status !== "SUBMITTED" || attempt.result !== "PASS") return null;
+  if (
+    attempt.malpracticeStatus === "FLAGGED_AUTO_SUBMITTED" ||
+    attempt.malpracticeStatus === "UNDER_REVIEW" ||
+    attempt.malpracticeStatus === "CONFIRMED_MALPRACTICE"
+  ) {
+    return null;
+  }
   const score = finiteNumber(attempt.score);
   const percentage = finiteNumber(attempt.percentage);
   const passMark = finiteNumber(attempt.passMark);
@@ -379,10 +388,11 @@ export function evaluateR1Progression(input: {
 }): R1ProgressionEvaluation {
   const applicationOpen =
     input.applicationStatus !== "DRAFT" && input.applicationStatus !== "CANCELLED";
+  // Documents are optional and non-blocking in the approved admission journey.
+  // Eligibility remains enforced so authorized NOT_ELIGIBLE exceptions still block R1→R2.
   const prescreeningReady =
-    input.documentsComplete &&
-    (input.eligibilityStatus === "ELIGIBLE" ||
-      input.eligibilityStatus === "CONDITIONALLY_ELIGIBLE");
+    input.eligibilityStatus === "ELIGIBLE" ||
+    input.eligibilityStatus === "CONDITIONALLY_ELIGIBLE";
   const activeAttemptIds = input.metAttempts
     .filter((attempt) => ACTIVE_MET.has(attempt.status))
     .map((attempt) => attempt.id);
@@ -423,7 +433,7 @@ export function evaluateR1Progression(input: {
     waiveBlockers.push("R1 is already marked not required.");
   }
   if (!prescreeningReady) {
-    completeBlockers.push("Finish documents and eligibility before moving to R2.");
+    completeBlockers.push("Eligibility must be ELIGIBLE or CONDITIONALLY_ELIGIBLE before moving to R2.");
   }
   if (activeAttemptIds.length > 0) {
     completeBlockers.push("Cancel the active MET link before completing R1.");

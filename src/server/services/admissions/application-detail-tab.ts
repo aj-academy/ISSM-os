@@ -22,6 +22,7 @@ import { listCommunicationTemplates } from "@/server/services/admissions/communi
 import { getApplicationCounsellorPanel } from "@/server/services/admissions/counsellor-discussions";
 import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
 import { getApplicationFeePanel } from "@/server/services/admissions/fee-discussions";
+import { getExternalBookingAcknowledgement } from "@/server/services/admissions/counselling-workflow";
 import {
   getApplicationInterviewPanel,
   listEligiblePanelMembers,
@@ -192,16 +193,23 @@ export async function loadApplicationDetailTab(
       };
     }
     case "counselling": {
-      const counsellorPanel = await getApplicationCounsellorPanel(applicationId);
-      return { tab, payload: { counsellorPanel } };
+      const [counsellorPanel, offerPanel, externalBookingAck] = await Promise.all([
+        getApplicationCounsellorPanel(applicationId),
+        getApplicationOfferPanel(applicationId).catch(() => null),
+        getExternalBookingAcknowledgement(applicationId).catch(() => null),
+      ]);
+      return { tab, payload: { counsellorPanel, offerPanel, externalBookingAck } };
     }
     case "selection": {
       const selectionPanel = await getApplicationSelectionPanel(applicationId);
       return { tab, payload: { selectionPanel } };
     }
     case "fees": {
-      const feePanel = await getApplicationFeePanel(applicationId);
-      return { tab, payload: { feePanel } };
+      const [feePanel, externalBookingAck] = await Promise.all([
+        getApplicationFeePanel(applicationId),
+        getExternalBookingAcknowledgement(applicationId).catch(() => null),
+      ]);
+      return { tab, payload: { feePanel, externalBookingAck } };
     }
     case "offer": {
       const offerPanel = await getApplicationOfferPanel(applicationId);

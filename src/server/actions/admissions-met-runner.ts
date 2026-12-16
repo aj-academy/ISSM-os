@@ -18,6 +18,7 @@ import {
   resolveMetAttemptByToken,
   saveMetAnswer,
   recordMetMonitoringEvent,
+  reviewMetMalpracticeAttempt,
   submitHtmlMetAttempt,
   submitMetAttempt,
   type SaveMetAnswerResult,
@@ -181,10 +182,40 @@ export async function submitHtmlMetAttemptAction(
 
 export async function recordMetMonitoringEventAction(token: string, eventType: string) {
   try {
-    await recordMetMonitoringEvent(token, eventType);
-    return { ok: true as const };
+    const incident = await recordMetMonitoringEvent(token, eventType);
+    return { ok: true as const, incident };
   } catch (error) {
     return failure(error, "recordMetMonitoringEvent");
+  }
+}
+
+export async function reviewMetMalpracticeAction(input: {
+  attemptId: string;
+  applicationId?: string;
+  decision: "CLEARED" | "CONFIRMED_MALPRACTICE";
+  remarks: string;
+}) {
+  try {
+    const result = await reviewMetMalpracticeAttempt({
+      attemptId: input.attemptId,
+      decision: input.decision,
+      remarks: input.remarks,
+    });
+    revalidatePath(`/admissions/assessments/attempts/${input.attemptId}`);
+    if (input.applicationId) {
+      revalidatePath(`/admissions/applications/${input.applicationId}`);
+    }
+    revalidatePath("/admissions/assessments");
+    return {
+      ok: true as const,
+      message:
+        input.decision === "CLEARED"
+          ? "Attempt cleared after administrative review."
+          : "Malpractice confirmed on attempt.",
+      result,
+    };
+  } catch (error) {
+    return failure(error, "reviewMetMalpractice");
   }
 }
 

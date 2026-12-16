@@ -18,7 +18,6 @@ import {
 import {
   cancelInterview,
   finalizeInterview,
-  listEligiblePanelMembers,
   markInterviewNoShow,
   rescheduleInterview,
   scheduleInterview,
@@ -27,6 +26,7 @@ import {
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { queueStudentInterviewInvitation } from "@/server/services/admissions/communications/interview-invitation";
 import { createManualJob } from "@/server/services/admissions/communications/jobs";
+import { notifyInterviewParticipantsServer } from "@/server/services/admissions/faculty-interview-portal";
 import { resolveDefaultTemplateId } from "@/server/services/admissions/communications/default-templates";
 import type { AdmissionCommunicationChannel } from "@/types/admissions";
 
@@ -206,45 +206,31 @@ export async function scheduleInterviewAndSendAction(
     }
 
     // Panel / counsellor notifications use the panel-assignment template (student template as fallback).
+    // Resolves authorized registered faculty & counsellor emails on the server (fixing the faculty email gap).
     const panelTemplateId = await resolveInterviewPanelTemplateId(institutionId, templateId);
-
-    const selectedPanel = String(formData.get("panelUserIds") ?? "")
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean);
-    if (selectedPanel.length > 0) {
-      try {
-        const members = await listEligiblePanelMembers();
-        for (const member of members) {
-          if (!selectedPanel.includes(member.userId) || !member.email) continue;
-          try {
-            await createManualJob({
-              templateId: panelTemplateId,
-              channel: "EMAIL",
-              recipientType: "CUSTOM_EMAIL",
-              applicationId,
-              customEmail: member.email,
-            });
-            queuedFor.push(`panel:${member.fullName}`);
-          } catch {
-            // Keep student queue success; panel invite is best-effort.
-          }
-        }
-      } catch {
-        // Panel fan-out is optional when membership listing is unavailable.
-      }
-    }
-
-    try {
-      await createManualJob({
-        templateId: panelTemplateId,
-        channel: "EMAIL",
-        recipientType: "ASSIGNED_COUNSELLOR",
+    if (panelTemplateId && applicationId) {
+      const serverNotified = await notifyInterviewParticipantsServer({
+        interviewId: interview.id,
         applicationId,
+        templateId: panelTemplateId,
+        eventKind: "SCHEDULED",
+        versionTag: String(formData.get("scheduledAt") ?? "v1"),
       });
-      queuedFor.push("counsellor");
-    } catch {
-      // Counsellor invite only when a linked lead has an assigned counsellor.
+      queuedFor.push(...serverNotified.queued);
+
+      if (!serverNotified.queued.includes("counsellor")) {
+        try {
+          await createManualJob({
+            templateId: panelTemplateId,
+            channel: "EMAIL",
+            recipientType: "ASSIGNED_COUNSELLOR",
+            applicationId,
+          });
+          queuedFor.push("counsellor");
+        } catch {
+          // Counsellor invite only when a linked lead has an assigned counsellor.
+        }
+      }
     }
 
     return {
@@ -280,10 +266,21 @@ export async function rescheduleInterviewAction(formData: FormData) {
         channel: "EMAIL",
         createWhenNone: false,
       });
-      if (queued === "queued") {
+      const panelTemplateId = await resolveInterviewPanelTemplateId(institutionId, templateId);
+      const applicationId = String(formData.get("applicationId") ?? "");
+      const notified = applicationId
+        ? await notifyInterviewParticipantsServer({
+            interviewId: result.id,
+            applicationId,
+            templateId: panelTemplateId,
+            eventKind: "RESCHEDULED",
+            versionTag: String(formData.get("scheduledAt") ?? Date.now()),
+          })
+        : { queued: [] };
+      if (queued === "queued" || notified.queued.length > 0) {
         return {
           ...result,
-          message: "Interview rescheduled. An updated invitation was queued.",
+          message: "Interview rescheduled. Updated notifications were queued for student, faculty, and counsellor.",
         };
       }
     }
@@ -294,11 +291,30 @@ export async function rescheduleInterviewAction(formData: FormData) {
 }
 
 export async function cancelInterviewAction(formData: FormData) {
-  return run(
+  const result = await run(
     "Interview cancelled.",
     () => cancelInterview(formObject(formData), String(formData.get("institutionId") ?? "")),
     interviewPaths(formData),
   );
+  if (!result.ok || !result.id) return result;
+  try {
+    const institutionId = String(formData.get("institutionId") ?? "");
+    const applicationId = String(formData.get("applicationId") ?? "");
+    const templateId = await resolveInterviewInvitationTemplateId(institutionId, "");
+    if (templateId && applicationId) {
+      const panelTemplateId = await resolveInterviewPanelTemplateId(institutionId, templateId);
+      await notifyInterviewParticipantsServer({
+        interviewId: result.id,
+        applicationId,
+        templateId: panelTemplateId,
+        eventKind: "CANCELLED",
+        versionTag: `cancelled-${Date.now()}`,
+      });
+    }
+  } catch {
+    // Best-effort cancellation notification
+  }
+  return result;
 }
 
 export async function markInterviewNoShowAction(formData: FormData) {

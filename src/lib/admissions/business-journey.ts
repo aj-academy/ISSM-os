@@ -398,30 +398,29 @@ export function deriveBusinessJourney(snapshot: BusinessJourneySnapshot): Busine
         ? round("APPLICATION", "current", "Not submitted")
         : round("APPLICATION", "completed", snapshot.applicationStatus);
 
-  const docsComplete = snapshot.documentsState === "COMPLETE";
+  // Documents are optional and non-blocking in the approved admission journey.
+  // Eligibility is auto-established on submission while preserving authorized NOT_ELIGIBLE exceptions.
   const eligibilityOk =
     snapshot.eligibilityStatus === "ELIGIBLE" ||
     snapshot.eligibilityStatus === "CONDITIONALLY_ELIGIBLE";
   const eligibilityBlocked = snapshot.eligibilityStatus === "NOT_ELIGIBLE";
-  const docsBlocked = snapshot.documentsState === "ACTION_REQUIRED";
 
   let preScreening: LifecycleStage;
-  if (docsComplete && eligibilityOk) {
-    preScreening = round("PRE_SCREENING", "completed", "Documents & eligibility complete");
-  } else if (docsBlocked || eligibilityBlocked) {
+  if (eligibilityOk) {
     preScreening = round(
       "PRE_SCREENING",
-      "blocked",
-      eligibilityBlocked
-        ? "Eligibility not eligible"
-        : (snapshot.documentsSummary ?? "Documents action required"),
+      "completed",
+      snapshot.documentsSummary
+        ? `Eligible · Docs (optional): ${snapshot.documentsSummary}`
+        : "Eligible",
     );
+  } else if (eligibilityBlocked) {
+    preScreening = round("PRE_SCREENING", "blocked", "Eligibility not eligible");
   } else {
     preScreening = round(
       "PRE_SCREENING",
       "pending",
-      snapshot.documentsSummary ??
-        (snapshot.eligibilityStatus ? `Eligibility: ${snapshot.eligibilityStatus}` : "Incomplete"),
+      snapshot.eligibilityStatus ? `Eligibility: ${snapshot.eligibilityStatus}` : "Eligibility pending",
     );
   }
 
