@@ -187,6 +187,7 @@ describe("Approved Admission Journey Refinement — Domain & Migration Contracts
       "20261216160000_admissions_unified_counselling_and_ownership_rls.sql",
       "20261216161500_admissions_booking_payments_and_confirmation_gate.sql",
       "20261216163000_admissions_journey_domain_events.sql",
+      "20261216170000_admissions_remove_booking_payments_add_ext_ack.sql",
     ];
 
     it("all 7 staged migrations exist, revoke trigger execution from authenticated, and enforce RLS", () => {
@@ -213,7 +214,7 @@ describe("Approved Admission Journey Refinement — Domain & Migration Contracts
       expect(sql).toContain("TIMETABLE_INTERVIEW_CONFLICT");
     });
 
-    it("fixes the COUNSELLOR role_code bug and prevents counsellor self-verification of booking payments", () => {
+    it("fixes the COUNSELLOR role_code bug and enables ownership-aware offer/counselling actions", () => {
       const stage5 = readFileSync(
         path.join(
           process.cwd(),
@@ -225,18 +226,21 @@ describe("Approved Admission Journey Refinement — Domain & Migration Contracts
       expect(stage5).toContain("is_admissions_authorized_for_application_action");
       expect(stage5).toContain("'COUNSELLOR'");
       expect(stage5).toContain("record_physical_offer_acceptance");
+    });
 
-      const stage6 = readFileSync(
+    it("replaces booking payment module with external booking acknowledgement on fee discussion", () => {
+      const corrective = readFileSync(
         path.join(
           process.cwd(),
           "supabase/migrations",
-          "20261216161500_admissions_booking_payments_and_confirmation_gate.sql",
+          "20261216170000_admissions_remove_booking_payments_add_ext_ack.sql",
         ),
         "utf8",
       );
-      expect(stage6).toContain("is_admissions_booking_payment_verifier");
-      expect(stage6).toContain("PENDING_VERIFICATION");
-      expect(stage6).toContain("admission_application_booking_payment_gate_ok");
+      expect(corrective).toContain("drop table if exists public.admission_booking_payments");
+      expect(corrective).toContain("record_external_booking_acknowledgement");
+      expect(corrective).toContain("admission_application_fee_discussion_gate_ok");
+      expect(corrective).toContain("external_booking_acknowledged");
     });
   });
 });

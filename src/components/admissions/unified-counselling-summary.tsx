@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import {
   markOfferPhysicallyPrintedAction,
   recordPhysicalOfferAcceptanceAction,
-} from "@/server/actions/admissions-booking-payments";
+} from "@/server/actions/admissions-counselling-workflow";
 
 export function UnifiedCounsellingOfferCard({
   applicationId,
@@ -108,7 +108,7 @@ export function UnifiedCounsellingOfferCard({
 
       {canConfirmDirectly ? (
         <p className="text-xs text-emerald-700 font-medium">
-          All confirmation gates (accepted offer, completed fee discussion, verified booking payment) are satisfied. You may confirm admission directly.
+          All confirmation gates (accepted offer, completed fee discussion, external booking acknowledged) are satisfied. You may confirm admission directly.
         </p>
       ) : null}
 

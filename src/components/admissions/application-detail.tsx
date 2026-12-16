@@ -54,9 +54,9 @@ import { ApplicationInterviewPanel } from "@/components/admissions/application-i
 import { ApplicationCounsellorPanel } from "@/components/admissions/application-counsellor-panel";
 import { ApplicationSelectionPanel } from "@/components/admissions/application-selection-panel";
 import { ApplicationFeePanel } from "@/components/admissions/application-fee-panel";
-import { BookingPaymentsPanel } from "@/components/admissions/booking-payments-panel";
+import { ExternalBookingAcknowledgementCard } from "@/components/admissions/external-booking-acknowledgement-card";
 import { UnifiedCounsellingOfferCard } from "@/components/admissions/unified-counselling-summary";
-import type { BookingPaymentSummary } from "@/server/services/admissions/booking-payments";
+import type { ExternalBookingAcknowledgement } from "@/server/services/admissions/counselling-workflow";
 import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
 import { ApplicationAdmissionPanel } from "@/components/admissions/application-admission-panel";
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
@@ -501,7 +501,7 @@ export function AdmissionsApplicationDetail({
   const [metEmailTemplates, setMetEmailTemplates] = useState(metEmailTemplatesProp);
   const [stageEvents, setStageEvents] = useState(stageEventsProp);
   const [timelineItems, setTimelineItems] = useState(timelineItemsProp);
-  const [bookingPayments, setBookingPayments] = useState<BookingPaymentSummary | null>(null);
+  const [externalBookingAck, setExternalBookingAck] = useState<ExternalBookingAcknowledgement | null>(null);
   const shellJourney = initialBusinessJourney;
   const [ownerDialogOpen, setOwnerDialogOpen] = useState(false);
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
@@ -633,8 +633,8 @@ export function AdmissionsApplicationDetail({
       if (payload.offerPanel) {
         setOfferPanel(payload.offerPanel as AdmissionApplicationOfferPanel);
       }
-      if (payload.bookingPayments) {
-        setBookingPayments(payload.bookingPayments as BookingPaymentSummary);
+      if (payload.externalBookingAck) {
+        setExternalBookingAck(payload.externalBookingAck as ExternalBookingAcknowledgement);
       }
     }
     if (tab === "selection" && payload.selectionPanel) {
@@ -644,8 +644,8 @@ export function AdmissionsApplicationDetail({
       if (payload.feePanel) {
         setFeePanel(payload.feePanel as AdmissionApplicationFeePanel);
       }
-      if (payload.bookingPayments) {
-        setBookingPayments(payload.bookingPayments as BookingPaymentSummary);
+      if (payload.externalBookingAck) {
+        setExternalBookingAck(payload.externalBookingAck as ExternalBookingAcknowledgement);
       }
     }
     if (tab === "offer" && payload.offerPanel) {
@@ -1363,7 +1363,7 @@ export function AdmissionsApplicationDetail({
     const canConfirmDirectly =
       activeOffer?.status === "ACCEPTED" &&
       feePanel.discussion?.status === "COMPLETED" &&
-      Boolean(bookingPayments?.satisfied);
+      Boolean(externalBookingAck?.acknowledged);
 
     return (
       <div className="space-y-4">
@@ -1408,10 +1408,11 @@ export function AdmissionsApplicationDetail({
           selectionSelected={selectionPanel.decision?.decision === "SELECTED"}
           onRefresh={refreshActiveTab}
         />
-        {bookingPayments ? (
-          <BookingPaymentsPanel
+        {externalBookingAck ? (
+          <ExternalBookingAcknowledgementCard
             applicationId={application.id}
-            summary={bookingPayments}
+            acknowledgement={externalBookingAck}
+            onSaved={refreshActiveTab}
           />
         ) : null}
       </div>

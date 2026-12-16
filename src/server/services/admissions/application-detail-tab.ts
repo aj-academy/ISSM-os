@@ -22,7 +22,7 @@ import { listCommunicationTemplates } from "@/server/services/admissions/communi
 import { getApplicationCounsellorPanel } from "@/server/services/admissions/counsellor-discussions";
 import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
 import { getApplicationFeePanel } from "@/server/services/admissions/fee-discussions";
-import { listApplicationBookingPayments } from "@/server/services/admissions/booking-payments";
+import { getExternalBookingAcknowledgement } from "@/server/services/admissions/counselling-workflow";
 import {
   getApplicationInterviewPanel,
   listEligiblePanelMembers,
@@ -193,23 +193,23 @@ export async function loadApplicationDetailTab(
       };
     }
     case "counselling": {
-      const [counsellorPanel, offerPanel, bookingPayments] = await Promise.all([
+      const [counsellorPanel, offerPanel, externalBookingAck] = await Promise.all([
         getApplicationCounsellorPanel(applicationId),
         getApplicationOfferPanel(applicationId).catch(() => null),
-        listApplicationBookingPayments(applicationId).catch(() => null),
+        getExternalBookingAcknowledgement(applicationId).catch(() => null),
       ]);
-      return { tab, payload: { counsellorPanel, offerPanel, bookingPayments } };
+      return { tab, payload: { counsellorPanel, offerPanel, externalBookingAck } };
     }
     case "selection": {
       const selectionPanel = await getApplicationSelectionPanel(applicationId);
       return { tab, payload: { selectionPanel } };
     }
     case "fees": {
-      const [feePanel, bookingPayments] = await Promise.all([
+      const [feePanel, externalBookingAck] = await Promise.all([
         getApplicationFeePanel(applicationId),
-        listApplicationBookingPayments(applicationId).catch(() => null),
+        getExternalBookingAcknowledgement(applicationId).catch(() => null),
       ]);
-      return { tab, payload: { feePanel, bookingPayments } };
+      return { tab, payload: { feePanel, externalBookingAck } };
     }
     case "offer": {
       const offerPanel = await getApplicationOfferPanel(applicationId);
