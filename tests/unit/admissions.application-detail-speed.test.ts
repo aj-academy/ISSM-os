@@ -42,11 +42,12 @@ describe("application detail speed + clean tabs", () => {
 
   it("refetches the active tab after panel mutations when deferred", () => {
     const detail = read("src/components/admissions/application-detail.tsx");
+    const modal = read("src/components/admissions/application-complete-modal.tsx");
     expect(detail).toContain("refreshActiveTab");
     expect(detail).toContain("fetchApplicationTabClient");
     expect(detail).toContain("onRefresh={refreshActiveTab}");
     expect(detail).toContain("selectDetailTab");
     expect(detail).toContain("formatDisplayDateTime");
-    expect(detail).toContain("AdmissionsField");
+    expect(modal).toContain("AdmissionsField");
   });
 });

@@ -122,7 +122,8 @@ describe("Canonical MET stage progression (no silent bypass)", () => {
       r1WaiverReason: "Approved exemption",
       metRequired: true,
     });
-    expect(waivedSummary.met?.outcome).toBe("SKIPPED_WITH_REASON");
+    expect(waivedSummary.met?.outcome).toBe("NOT_ATTEMPTED");
+    expect(waivedSummary.r1Waiver).toEqual({ reason: "Approved exemption" });
   });
 });
 

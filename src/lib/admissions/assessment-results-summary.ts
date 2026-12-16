@@ -332,15 +332,13 @@ export function buildAssessmentResultsSummary(input: {
     (mapping) => mapping.requirementLevel === "REQUIRED" && mapping.status === "ACTIVE",
   );
   let met = summarizeMet(input.metAttempts);
-  if (met.outcome === "NOT_ATTEMPTED") {
-    if (input.r1Decision === "NOT_REQUIRED") {
-      met = {
-        ...met,
-        outcome: input.r1WaiverReason?.trim() ? "SKIPPED_WITH_REASON" : "NOT_REQUIRED",
-      };
-    } else if (input.metRequired === false && required.length === 0) {
-      met = { ...met, outcome: "NOT_REQUIRED" };
-    }
+  if (
+    met.outcome === "NOT_ATTEMPTED" &&
+    input.r1Decision == null &&
+    input.metRequired === false &&
+    required.length === 0
+  ) {
+    met = { ...met, outcome: "NOT_REQUIRED" };
   }
   const metBest = summarizeBestMet(input.metAttempts);
   const metOfficialReady = Boolean(

@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { startTransition, useActionState, useMemo, useRef, useState } from "react";
+import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 import { AlertCircle, CheckCircle2, ChevronLeft, ChevronRight, FileCheck2, ShieldAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -93,6 +94,14 @@ export function ApplicationCompleteModal({
   const busyRef = useRef(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [toastResult, dispatchToast] = useActionState(
+    async (
+      _prev: { ok: boolean; message?: string } | null,
+      next: { ok: boolean; message?: string },
+    ) => next,
+    null,
+  );
+  useActionResultToast(toastResult);
 
   const applicantName = admissionApplicantDisplayName({
     first_name: application.applicant_first_name,
@@ -159,6 +168,7 @@ export function ApplicationCompleteModal({
       fd.set("admissionProgramOfferingId", selectedOfferingId);
       if (selectedUniversityId) fd.set("awardingUniversityId", selectedUniversityId);
       const result = await updateDraftApplicationAction(fd);
+      startTransition(() => dispatchToast(result));
       if (!result.ok) {
         setErrorMessage(result.message || "Could not save draft.");
         return false;
@@ -204,6 +214,7 @@ export function ApplicationCompleteModal({
       fd.set("institutionId", institutionId);
       fd.set("id", application.id);
       const result = await submitApplicationAction(fd);
+      startTransition(() => dispatchToast(result));
       if (!result.ok) {
         setErrorMessage(result.message || "Could not submit application.");
         return;
@@ -230,6 +241,7 @@ export function ApplicationCompleteModal({
       fd.set("institutionId", institutionId);
       fd.set("id", application.id);
       const result = await cancelApplicationAction(fd);
+      startTransition(() => dispatchToast(result));
       if (!result.ok) {
         setErrorMessage(result.message || "Could not cancel application.");
         return;
@@ -262,6 +274,7 @@ export function ApplicationCompleteModal({
       fd.set("awardingUniversityId", selectedUniversityId);
       if (universityReason.trim()) fd.set("reason", universityReason.trim());
       const result = await setApplicationAwardingUniversityAction(fd);
+      startTransition(() => dispatchToast(result));
       if (!result.ok) {
         setErrorMessage(result.message || "Could not update awarding university.");
         return;
