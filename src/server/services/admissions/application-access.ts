@@ -41,11 +41,16 @@ function mustForceApplicationPortfolioScope(ctx: ApplicationVisibilityCtx): bool
   return !ctx.canViewUnassignedLeads;
 }
 
+export type ApplicationOwnerScope = {
+  forcedOwnerId: string | null;
+  hideUnassigned: boolean;
+};
+
 /** Force non-portfolio list scope onto the current assignee. */
 export function resolveApplicationListOwnerFilter(
   ctx: ApplicationVisibilityCtx,
   requestedAssignedToUserId?: string | null,
-): { forcedOwnerId: string | null; hideUnassigned: boolean } {
+): ApplicationOwnerScope {
   if (mustForceApplicationPortfolioScope(ctx)) {
     return {
       forcedOwnerId: ctx.session.user.id,
@@ -56,6 +61,22 @@ export function resolveApplicationListOwnerFilter(
     forcedOwnerId: requestedAssignedToUserId ?? null,
     hideUnassigned: false,
   };
+}
+
+/** Apply canonical application ownership isolation at the database query level. */
+export function applyApplicationOwnerFilter<T>(
+  query: T,
+  ownerScope?: ApplicationOwnerScope | null,
+): T {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  const builder = query as any;
+  if (ownerScope?.forcedOwnerId) {
+    return builder.eq("assigned_to_user_id", ownerScope.forcedOwnerId) as T;
+  }
+  if (ownerScope?.hideUnassigned) {
+    return builder.not("assigned_to_user_id", "is", null) as T;
+  }
+  return query;
 }
 
 export function isCounsellorApplicationScoped(
