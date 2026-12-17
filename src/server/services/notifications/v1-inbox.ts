@@ -53,12 +53,18 @@ export async function isUserNotificationPilotEligible(
   supabase: unknown,
   userId: string,
   institutionId: string,
+  knownDataClass?: string | null,
 ): Promise<boolean> {
   if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
     return false;
   }
   if (!isNotificationsPilotTestScopeOnly()) {
     return true;
+  }
+  // Reuse verified users.data_class already loaded by requireActiveUser() to avoid
+  // an extra users round-trip on every notification and realtime-token request.
+  if (typeof knownDataClass === "string" && knownDataClass.trim().length > 0) {
+    return knownDataClass.trim().toUpperCase() === "TEST";
   }
   try {
     const client = supabase as {
@@ -103,6 +109,7 @@ export async function isNotificationsEnabledForCurrentUser(
       supabase,
       session.user.id,
       session.user.institution_id,
+      session.dataClass,
     );
   } catch (error) {
     if (
@@ -120,9 +127,12 @@ export async function listOwnNotificationsPaginated(options: {
   filter?: "all" | "unread";
   page?: number;
   pageSize?: number;
+  /** Skip exact total count for lightweight dropdown/bell loads (uses limit+1 for hasMore). */
+  skipTotal?: boolean;
 } = {}): Promise<PaginatedNotificationsResult> {
   const pageSize = Math.min(Math.max(options.pageSize ?? 20, 1), 50);
   const page = Math.max(options.page ?? 1, 1);
+  const skipTotal = Boolean(options.skipTotal);
 
   if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
     return {
@@ -139,7 +149,12 @@ export async function listOwnNotificationsPaginated(options: {
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
   if (
-    !(await isUserNotificationPilotEligible(supabase, session.user.id, session.user.institution_id))
+    !(await isUserNotificationPilotEligible(
+      supabase,
+      session.user.id,
+      session.user.institution_id,
+      session.dataClass,
+    ))
   ) {
     return {
       enabled: false,
@@ -152,7 +167,7 @@ export async function listOwnNotificationsPaginated(options: {
     };
   }
   const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
+  const to = skipTotal ? from + pageSize : from + pageSize - 1;
   const nowIso = new Date().toISOString();
   const notExpiredFilter = `expires_at.is.null,expires_at.gt.${nowIso}`;
 
@@ -160,7 +175,7 @@ export async function listOwnNotificationsPaginated(options: {
     .from("notifications")
     .select(
       "id, title, body_text, cta_path, importance, event_type, category, priority, target_type, target_id, read_at, created_at",
-      { count: "exact" },
+      skipTotal ? undefined : { count: "exact" },
     )
     .eq("user_id", session.user.id)
     .eq("institution_id", session.user.institution_id)
@@ -191,8 +206,13 @@ export async function listOwnNotificationsPaginated(options: {
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const total = listRes.count ?? 0;
-  const mapped: NotificationItemV1[] = (listRes.data ?? []).map((row) => ({
+  const rawRows = listRes.data ?? [];
+  const hasMore = skipTotal
+    ? rawRows.length > pageSize
+    : from + rawRows.length < (listRes.count ?? 0);
+  const pageRows = skipTotal ? rawRows.slice(0, pageSize) : rawRows;
+  const total = skipTotal ? from + pageRows.length + (hasMore ? 1 : 0) : (listRes.count ?? 0);
+  const mapped: NotificationItemV1[] = pageRows.map((row) => ({
     id: String(row.id),
     title: String(row.title),
     bodyText: String(row.body_text),
@@ -219,7 +239,7 @@ export async function listOwnNotificationsPaginated(options: {
     total,
     page,
     pageSize,
-    hasMore: from + mapped.length < total,
+    hasMore,
   };
 }
 
@@ -234,7 +254,12 @@ export async function countOwnUnreadNotifications(): Promise<{
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
   if (
-    !(await isUserNotificationPilotEligible(supabase, session.user.id, session.user.institution_id))
+    !(await isUserNotificationPilotEligible(
+      supabase,
+      session.user.id,
+      session.user.institution_id,
+      session.dataClass,
+    ))
   ) {
     return { enabled: false, unreadCount: 0 };
   }

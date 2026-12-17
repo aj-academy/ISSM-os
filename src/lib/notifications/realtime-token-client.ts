@@ -19,6 +19,10 @@ export type RealtimeTokenConfig = {
 export const REALTIME_TOKEN_REFRESH_SKEW_MS = 60_000;
 /** Tokens without a readable exp are reused only briefly. */
 export const REALTIME_TOKEN_FALLBACK_TTL_MS = 45_000;
+/** Hard stop cooldown for 401/403/404 so disabled/unauthenticated sessions never loop. */
+export const REALTIME_TOKEN_HARD_FAILURE_COOLDOWN_MS = 5 * 60_000;
+/** Exponential backoff for transient 5xx/network failures. */
+const TRANSIENT_BACKOFF_STEPS_MS = [10_000, 30_000, 60_000] as const;
 
 type CacheEntry = {
   key: string;
@@ -26,7 +30,14 @@ type CacheEntry = {
   refreshAfterMs: number;
 };
 
+type FailureBackoff = {
+  key: string;
+  count: number;
+  retryAfterMs: number;
+};
+
 let cached: CacheEntry | null = null;
+let failureBackoff: FailureBackoff | null = null;
 let inflight: { key: string; promise: Promise<RealtimeTokenConfig | null> } | null = null;
 /** Bumped on logout and account switch so a late response cannot refill the cache. */
 let sessionEpoch = 0;
@@ -34,6 +45,7 @@ let sessionEpoch = 0;
 export function clearRealtimeTokenClientCache() {
   sessionEpoch += 1;
   cached = null;
+  failureBackoff = null;
   inflight = null;
 }
 
@@ -76,9 +88,34 @@ export async function fetchRealtimeTokenConfig(input: {
   if (cached && cached.key !== key) {
     cached = null;
   }
+  if (failureBackoff && failureBackoff.key === key && failureBackoff.retryAfterMs > now) {
+    return null;
+  }
+  if (failureBackoff && failureBackoff.key !== key) {
+    failureBackoff = null;
+  }
   if (inflight && inflight.key === key) {
     return inflight.promise;
   }
+
+  const recordFailure = (hardStop: boolean) => {
+    if (startedEpoch !== sessionEpoch) return;
+    if (hardStop) {
+      failureBackoff = {
+        key,
+        count: TRANSIENT_BACKOFF_STEPS_MS.length,
+        retryAfterMs: now + REALTIME_TOKEN_HARD_FAILURE_COOLDOWN_MS,
+      };
+      return;
+    }
+    const prevCount = failureBackoff?.key === key ? failureBackoff.count : 0;
+    const step = Math.min(prevCount, TRANSIENT_BACKOFF_STEPS_MS.length - 1);
+    failureBackoff = {
+      key,
+      count: prevCount + 1,
+      retryAfterMs: now + TRANSIENT_BACKOFF_STEPS_MS[step]!,
+    };
+  };
 
   const fetcher = input.fetcher ?? fetch;
   const startedEpoch = sessionEpoch;
@@ -91,9 +128,15 @@ export async function fetchRealtimeTokenConfig(input: {
         credentials: "same-origin",
       });
       if (startedEpoch !== sessionEpoch) return null;
-      if (!res.ok) return null;
+      if (!res.ok) {
+        recordFailure(res.status === 401 || res.status === 403 || res.status === 404);
+        return null;
+      }
       const json = (await res.json()) as RealtimeTokenConfig;
-      if (!isUsable(json) || startedEpoch !== sessionEpoch) return null;
+      if (!isUsable(json) || startedEpoch !== sessionEpoch) {
+        recordFailure(false);
+        return null;
+      }
       if (json.userId !== input.userId || json.institutionId !== input.institutionId) {
         return null;
       }
@@ -102,9 +145,11 @@ export async function fetchRealtimeTokenConfig(input: {
         ? expMs - REALTIME_TOKEN_REFRESH_SKEW_MS
         : now + REALTIME_TOKEN_FALLBACK_TTL_MS;
       if (startedEpoch !== sessionEpoch) return null;
+      failureBackoff = null;
       cached = { key, config: json, refreshAfterMs };
       return json;
     } catch {
+      recordFailure(false);
       return null;
     } finally {
       if (inflight?.promise === slot.promise) inflight = null;

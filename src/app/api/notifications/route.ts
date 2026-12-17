@@ -26,10 +26,13 @@ export async function GET(request: Request) {
     const filter = url.searchParams.get("filter") === "unread" ? "unread" : "all";
     const pageRaw = Number(url.searchParams.get("page") ?? "1");
     const limitRaw = Number(url.searchParams.get("limit") ?? "20");
+    const skipTotal =
+      url.searchParams.get("skipTotal") === "1" || url.searchParams.get("skipTotal") === "true";
     const result = await listOwnNotificationsPaginated({
       filter,
       page: Number.isFinite(pageRaw) ? pageRaw : 1,
       pageSize: Number.isFinite(limitRaw) ? limitRaw : 20,
+      skipTotal,
     });
     return NextResponse.json({ ok: true, ...result }, { status: 200, headers: NO_STORE_HEADERS });
   } catch (error) {

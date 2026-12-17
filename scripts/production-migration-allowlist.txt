@@ -136,6 +136,9 @@
 # [NIKHILESH] P0 Admissions call outcome 12-value frontend/DB compatibility hotfix (authorized 2026-12-16).
 20261216120000_admissions_call_outcomes_12_compat_hotfix.sql
 
+# [NIKHILESH] P0 Production performance optimization: RLS InitPlan wrapping on notifications and admissions_staff_memberships.
+20261217120000_p0_notifications_and_memberships_rls_initplan.sql
+
 # Owner-approved Academics database release 2026-12-16.
 # Apply-one only, in this order, after ledger reconcile. Do not reapply atomic timetable or class labels.
 20261215210000_academic_teaching_materials.sql

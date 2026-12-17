@@ -9,6 +9,51 @@ export const ACADEMICS_NOTIFICATIONS_UPDATED_EVENT = "issm:notifications-updated
 
 const BELL_COUNT_CACHE_TTL_MS = 30_000;
 const bellCountCache = new Map<string, { at: number; count: number; disabled: boolean }>();
+const bellInflight = new Map<string, Promise<{ count: number; disabled: boolean }>>();
+
+function fetchBellCountDeduped(href: string): Promise<{ count: number; disabled: boolean }> {
+  const existing = bellInflight.get(href);
+  if (existing) return existing;
+  const task = fetch("/api/academics/notifications/unread-count", {
+    method: "GET",
+    cache: "no-store",
+    credentials: "same-origin",
+  })
+    .then(async (res) => {
+      if (res.status === 401 || res.status === 403 || res.status === 404) {
+        const result = { count: 0, disabled: true };
+        bellCountCache.set(href, { at: Date.now(), ...result });
+        return result;
+      }
+      if (!res.ok) {
+        const prev = bellCountCache.get(href);
+        const result = { count: prev?.count ?? 0, disabled: false };
+        bellCountCache.set(href, { at: Date.now(), ...result });
+        return result;
+      }
+      const data = (await res.json()) as { unreadCount?: number; enabled?: boolean };
+      if (data.enabled === false) {
+        const result = { count: 0, disabled: true };
+        bellCountCache.set(href, { at: Date.now(), ...result });
+        return result;
+      }
+      const next = typeof data.unreadCount === "number" ? data.unreadCount : 0;
+      const result = { count: next, disabled: false };
+      bellCountCache.set(href, { at: Date.now(), ...result });
+      return result;
+    })
+    .catch(() => {
+      const prev = bellCountCache.get(href);
+      const result = { count: prev?.count ?? 0, disabled: false };
+      bellCountCache.set(href, { at: Date.now(), ...result });
+      return result;
+    })
+    .finally(() => {
+      bellInflight.delete(href);
+    });
+  bellInflight.set(href, task);
+  return task;
+}
 
 export function notifyAcademicsBellChanged() {
   bellCountCache.clear();
@@ -19,7 +64,7 @@ export function notifyAcademicsBellChanged() {
 
 /**
  * Client bell — count loads after paint with a 30s route-transition TTL,
- * and immediately refreshes whenever notifications are marked read.
+ * in-flight deduplication, failure cooldown, and immediate refresh on read.
  */
 export function NotificationBell({
   roleLabel,
@@ -45,35 +90,16 @@ export function NotificationBell({
         }
       }
       let cancelled = false;
-      const controller = new AbortController();
       const timer = window.setTimeout(() => {
-        void fetch("/api/academics/notifications/unread-count", {
-          method: "GET",
-          cache: "no-store",
-          credentials: "same-origin",
-          signal: controller.signal,
-        })
-          .then(async (res) => {
-            if (!res.ok) return;
-            const data = (await res.json()) as { unreadCount?: number; enabled?: boolean };
-            if (cancelled) return;
-            if (data.enabled === false) {
-              bellCountCache.set(href, { at: Date.now(), count: 0, disabled: true });
-              setCount(0);
-              return;
-            }
-            const next = typeof data.unreadCount === "number" ? data.unreadCount : 0;
-            bellCountCache.set(href, { at: Date.now(), count: next, disabled: false });
-            setCount(next);
-          })
-          .catch(() => {
-            /* transient — keep current count */
-          });
+        void fetchBellCountDeduped(href).then((result) => {
+          if (!cancelled) {
+            setCount(result.disabled ? 0 : result.count);
+          }
+        });
       }, 0);
       return () => {
         cancelled = true;
         window.clearTimeout(timer);
-        controller.abort();
       };
     },
     [href],

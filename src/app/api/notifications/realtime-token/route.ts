@@ -31,6 +31,7 @@ export async function GET() {
         supabase,
         session.user.id,
         session.user.institution_id,
+        session.dataClass,
       ))
     ) {
       return NextResponse.json(
