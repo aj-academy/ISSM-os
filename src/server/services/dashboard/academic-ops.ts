@@ -36,6 +36,11 @@ export async function loadAcademicOpsSnapshot(
     campusId?: string | null;
     /** When set, upcoming assessments use student-visible statuses only. */
     studentVisibleUpcoming?: boolean;
+    /**
+     * Student home hides the marks workflow. Skip those five exact counts.
+     * Faculty and admin keep the default.
+     */
+    includeMarksBreakdown?: boolean;
   },
 ): Promise<Omit<AcademicOpsSnapshot, "publishedResults"> & { publishedResults?: undefined }> {
   const nowIso = new Date().toISOString();
@@ -66,6 +71,7 @@ export async function loadAcademicOpsSnapshot(
       )
     : countExact(countAssessments().eq("status", "SCHEDULED").gte("starts_at", nowIso));
 
+  const includeMarks = options?.includeMarksBreakdown !== false;
   const [
     unreadNotifications,
     upcomingAssessments,
@@ -77,13 +83,23 @@ export async function loadAcademicOpsSnapshot(
   ] = await Promise.all([
     unreadPromise,
     upcomingPromise,
-    countExact(countAssessments().eq("status", "COMPLETED").is("marks_status", null)),
-    countExact(countAssessments().eq("status", "COMPLETED").eq("marks_status", "DRAFT")),
-    countExact(countAssessments().eq("status", "COMPLETED").eq("marks_status", "SUBMITTED")),
-    countExact(countAssessments().eq("status", "COMPLETED").eq("marks_status", "LOCKED")),
-    countExact(
-      countAssessments().eq("status", "COMPLETED").not("results_published_at", "is", null),
-    ),
+    includeMarks
+      ? countExact(countAssessments().eq("status", "COMPLETED").is("marks_status", null))
+      : Promise.resolve(0),
+    includeMarks
+      ? countExact(countAssessments().eq("status", "COMPLETED").eq("marks_status", "DRAFT"))
+      : Promise.resolve(0),
+    includeMarks
+      ? countExact(countAssessments().eq("status", "COMPLETED").eq("marks_status", "SUBMITTED"))
+      : Promise.resolve(0),
+    includeMarks
+      ? countExact(countAssessments().eq("status", "COMPLETED").eq("marks_status", "LOCKED"))
+      : Promise.resolve(0),
+    includeMarks
+      ? countExact(
+          countAssessments().eq("status", "COMPLETED").not("results_published_at", "is", null),
+        )
+      : Promise.resolve(0),
   ]);
 
   return {

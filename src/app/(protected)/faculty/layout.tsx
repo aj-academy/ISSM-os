@@ -15,6 +15,7 @@ export default async function FacultyLayout({ children }: { children: ReactNode 
       roleLabel="Faculty"
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
+      authorizedModules={session.authorizedModules}
       suppressPageTitle
     >
       {children}

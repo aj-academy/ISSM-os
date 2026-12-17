@@ -15,8 +15,7 @@ export default async function StudentDocumentsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["STUDENT"]);
-  const params = await searchParams;
+  const [session, params] = await Promise.all([guardRoleRoute(["STUDENT"]), searchParams]);
   const checklistQuery = parseComplianceChecklistQuery(params);
   const [data, deskAuth] = await Promise.all([
     loadStudentCompliancePage({

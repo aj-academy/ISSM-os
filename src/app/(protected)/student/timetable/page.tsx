@@ -12,6 +12,7 @@ import {
 } from "@/lib/timetable/day-of-week";
 import { parseWeekStart } from "@/lib/timetable-query";
 import { guardRoleRoute } from "@/server/authz/guard-route";
+import { getOwnStudentProfile } from "@/server/services/student-management/own-student-profile";
 import { resolveOwnStudentWeek } from "@/server/services/timetable/resolve";
 import { institutionCivilToday } from "@/server/services/timetable/timezone";
 
@@ -22,8 +23,7 @@ export default async function StudentTimetablePage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["STUDENT"]);
-  const params = await searchParams;
+  const [session, params] = await Promise.all([guardRoleRoute(["STUDENT"]), searchParams]);
   const configured = isPublicSupabaseConfigured();
   const civilToday = configured
     ? ((await institutionCivilToday(session.user.institution_id)) ??

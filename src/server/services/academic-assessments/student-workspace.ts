@@ -40,19 +40,15 @@ type StudentContext = { access: StudentAssessmentAccess; timeZone: string | null
 /** Read-only: the caller's own profile and ACTIVE enrolment in their institution. */
 async function loadStudentContext(session: SessionUser): Promise<StudentContext> {
   const supabase = await createAuthenticatedServerClient();
-  const { data: profile, error: profileError } = await supabase
+  const profilePromise = supabase
     .from("student_profiles")
     .select("id, institution_id, status")
     .eq("user_id", session.user.id)
     .maybeSingle();
+  const timeZonePromise = getInstitutionTimezone(session.user.institution_id).catch(() => null);
+  const { data: profile, error: profileError } = await profilePromise;
+  const timeZone = await timeZonePromise;
   if (profileError) throw new AppError("INTERNAL_ERROR");
-
-  let timeZone: string | null = null;
-  try {
-    timeZone = await getInstitutionTimezone(session.user.institution_id);
-  } catch {
-    timeZone = null;
-  }
 
   if (!profile || profile.status !== "ACTIVE") {
     return {

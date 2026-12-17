@@ -12,13 +12,11 @@ import { guardRoleRoute } from "@/server/authz/guard-route";
 
 import {
 
-  calculateStudentAcademicAttendance,
-
   listStudentAttendanceHistory,
 
   listStudentDailyPresence,
 
-  listStudentSubjectAttendance,
+  loadStudentPeriodAttendance,
 
 } from "@/server/services/attendance/calculation";
 
@@ -56,11 +54,9 @@ export default async function StudentAttendancePage() {
 
       const studentProfileId = profile.id;
 
-      const [academicResult, subjectResult, dailyResult, historyResult] = await Promise.allSettled([
+      const [periodResult, dailyResult, historyResult] = await Promise.allSettled([
 
-        calculateStudentAcademicAttendance({ studentProfileId }),
-
-        listStudentSubjectAttendance({ studentProfileId }),
+        loadStudentPeriodAttendance({ studentProfileId }),
 
         listStudentDailyPresence({ studentProfileId }),
 
@@ -68,9 +64,17 @@ export default async function StudentAttendancePage() {
 
       ]);
 
-      if (academicResult.status === "fulfilled") summary = academicResult.value;
+      const academicResult = periodResult;
 
-      if (subjectResult.status === "fulfilled") subjects = subjectResult.value;
+      const subjectResult = periodResult;
+
+      if (periodResult.status === "fulfilled") {
+
+        summary = periodResult.value.summary;
+
+        subjects = periodResult.value.subjects;
+
+      }
 
       if (dailyResult.status === "fulfilled") daily = dailyResult.value;
 

@@ -13,8 +13,8 @@ export default async function StudentAssessmentsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["STUDENT"]);
-  const { access, ...data } = await loadStudentAssessmentListPage(session, await searchParams);
+  const [session, params] = await Promise.all([guardRoleRoute(["STUDENT"]), searchParams]);
+  const { access, ...data } = await loadStudentAssessmentListPage(session, params);
 
   return (
     <AcademicsDeskPageChrome

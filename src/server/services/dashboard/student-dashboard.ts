@@ -29,6 +29,7 @@ export async function getStudentDashboard(): Promise<StudentDashboardDto> {
   const academicOpsPromise = loadAcademicOpsSnapshot(supabase, {
     userId: session.user.id,
     studentVisibleUpcoming: true,
+    includeMarksBreakdown: false,
   });
   const publishedResultsPromise = listStudentPublishedResults().catch(() => []);
   const { data: profile, error: profileError } = await profilePromise;

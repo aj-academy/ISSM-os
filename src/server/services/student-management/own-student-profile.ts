@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";

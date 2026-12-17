@@ -205,7 +205,7 @@ function MobileLeadMobNoRow({ mobile }: { mobile: string }) {
       </span>
       {canCopy ? (
         <button
-          type="button"
+      type="button"
           className={cn(
             "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] transition-colors",
             copied
@@ -1077,9 +1077,9 @@ function AdmissionsLeadsWorkspaceView({
           page: 1,
         }),
       );
-      return;
-    }
-    setSelectedLeadIds(new Set());
+        return;
+      }
+      setSelectedLeadIds(new Set());
     void loadDeskPage(
       {
         ...appliedFilters,
@@ -1661,18 +1661,18 @@ function AdmissionsLeadsWorkspaceView({
     }
     entries.push({ key: "MY", label: "My Leads", count: countOf("MY") });
     entries.push({
-      key: "NEEDS_FOLLOW_UP",
-      label: "Needs Follow-up",
+        key: "NEEDS_FOLLOW_UP",
+        label: "Needs Follow-up",
       count: countOf("NEEDS_FOLLOW_UP"),
     });
     entries.push({
-      key: "OVERDUE",
-      label: "Overdue",
+        key: "OVERDUE",
+        label: "Overdue",
       count: countOf("OVERDUE"),
     });
     entries.push({
-      key: "CONVERTED",
-      label: "Converted",
+        key: "CONVERTED",
+        label: "Converted",
       count: countOf("CONVERTED"),
     });
     if (canManageLeadOps) {
@@ -2059,8 +2059,8 @@ function AdmissionsLeadsWorkspaceView({
             ssrAuthFailure
               ? undefined
               : () => {
-                  // Hard refresh the RSC payload so Retry never reuses a failed render.
-                  router.refresh();
+            // Hard refresh the RSC payload so Retry never reuses a failed render.
+            router.refresh();
                 }
           }
           retryLabel="Retry"
@@ -2151,8 +2151,8 @@ function AdmissionsLeadsWorkspaceView({
           description={secondaryError}
           onRetry={() => router.refresh()}
           retryLabel="Retry"
-        />
-      ) : null}
+          />
+        ) : null}
 
       {canSelectLeads && selectedLeadIds.size > 0 ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-[2px] border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2.5 shadow-lg">
@@ -2432,8 +2432,8 @@ function AdmissionsLeadsWorkspaceView({
             title="No leads yet"
             description={
               canManageLeads
-                ? "New website and staff-created leads will appear here."
-                : "Leads assigned to you will appear here."
+                  ? "New website and staff-created leads will appear here."
+                  : "Leads assigned to you will appear here."
             }
             action={
               canManageLeads ? (
@@ -2491,8 +2491,8 @@ function AdmissionsLeadsWorkspaceView({
                 onClearSelection={clearLeadSelection}
                 onOpenDesk={openDesk}
                 onAssign={(input) =>
-                  setAssignTarget({
-                    mode: "single",
+                                setAssignTarget({
+                                  mode: "single",
                     leadId: input.leadId,
                     leadLabel: input.leadLabel,
                     currentOwnerId: input.currentOwnerId,
@@ -2624,10 +2624,10 @@ function AdmissionsLeadsWorkspaceView({
                       Apply
                     </Button>
                     {selectedLeadIds.size > 0 ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="ghost"
                         className="h-8 rounded-[2px]"
                         disabled={mobileSelectPending}
                         onClick={() => {
@@ -2636,9 +2636,9 @@ function AdmissionsLeadsWorkspaceView({
                         }}
                       >
                         Clear
-                      </Button>
-                    ) : null}
-                  </div>
+                              </Button>
+                            ) : null}
+                          </div>
                 </div>
               ) : null}
             </div>
@@ -2692,7 +2692,7 @@ function AdmissionsLeadsWorkspaceView({
                             <span className="block text-[12px] leading-snug">
                               <span className="font-medium text-[var(--issm-muted)]">Name : </span>
                               <span className="text-[15px] font-semibold text-[var(--issm-ink)]">
-                                {name}
+                            {name}
                               </span>
                             </span>
                           </button>
@@ -2720,7 +2720,7 @@ function AdmissionsLeadsWorkspaceView({
                       >
                         <span>
                           Source: {sourceView.primary}
-                          {sourceView.badge ? ` ${sourceView.badge}` : ""}
+                        {sourceView.badge ? ` ${sourceView.badge}` : ""}
                         </span>
                         {canManageLeadSources ? (
                           <ChangePrimarySourceEditor
@@ -2762,10 +2762,10 @@ function AdmissionsLeadsWorkspaceView({
                       </p>
                       <p className="m-0 flex flex-wrap items-center gap-1.5 text-[12px] text-[var(--issm-muted)]">
                         <span>
-                          Assigned:{" "}
-                          {lead.assigned_to_name ?? (
-                            <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
-                          )}
+                        Assigned:{" "}
+                        {lead.assigned_to_name ?? (
+                          <span className="font-semibold text-[var(--issm-amber)]">Unassigned</span>
+                        )}
                         </span>
                         {canAssignLeads && lead.status !== "CONVERTED" ? (
                           <button
@@ -2834,7 +2834,7 @@ function AdmissionsLeadsWorkspaceView({
             </div>
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--issm-line)] pt-3 min-[1025px]:hidden">
-              <p className="m-0 text-[11px] text-[var(--issm-muted)]">
+          <p className="m-0 text-[11px] text-[var(--issm-muted)]">
                 {deskListTotal === 0
                   ? "Showing 0 entries"
                   : `Showing ${(livePage - 1) * livePageSize + 1} to ${Math.min(livePage * livePageSize, deskListTotal)} of ${deskListTotal} entries`}
@@ -2869,7 +2869,7 @@ function AdmissionsLeadsWorkspaceView({
                 >
                   Next
                 </Button>
-              </div>
+        </div>
             </div>
           </>
         )}

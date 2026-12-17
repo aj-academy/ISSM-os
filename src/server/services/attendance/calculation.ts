@@ -17,6 +17,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { getAttendanceThresholdPercent } from "@/server/services/attendance/settings";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type {
+  AttendanceConductStatus,
   AttendancePercentageSummary,
   AttendanceStatus,
   StudentAttendanceHistoryRow,
@@ -190,6 +191,133 @@ export async function listStudentSubjectAttendance(input: {
       meetsThreshold: summary.meetsThreshold,
     };
   });
+}
+
+type PeriodAttendanceRow = {
+  status: string;
+  academic_attendance_sessions:
+    | {
+        mode?: string | null;
+        conduct_status?: string | null;
+        subject_id?: string | null;
+        subjects?: { name?: string | null } | { name?: string | null }[] | null;
+      }
+    | Array<{
+        mode?: string | null;
+        conduct_status?: string | null;
+        subject_id?: string | null;
+        subjects?: { name?: string | null } | { name?: string | null }[] | null;
+      }>
+    | null;
+};
+
+function derivePeriodAttendance(
+  rows: PeriodAttendanceRow[],
+  threshold: number,
+  requireConducted: boolean,
+): { summary: AttendancePercentageSummary; subjects: StudentSubjectAttendanceRow[] } {
+  const statuses: AttendanceStatus[] = [];
+  const bySubject = new Map<string, AttendanceStatus[]>();
+  const names = new Map<string, string>();
+
+  for (const row of rows) {
+    const session = Array.isArray(row.academic_attendance_sessions)
+      ? row.academic_attendance_sessions[0]
+      : row.academic_attendance_sessions;
+    if (!session || session.mode !== "PERIOD_WISE") continue;
+    if (
+      requireConducted &&
+      !isConductedForCalculation(session.conduct_status as AttendanceConductStatus)
+    ) {
+      continue;
+    }
+    statuses.push(row.status as AttendanceStatus);
+    const subjectId = session.subject_id ? String(session.subject_id) : "unknown";
+    const subject = Array.isArray(session.subjects) ? session.subjects[0] : session.subjects;
+    if (subject?.name) names.set(subjectId, String(subject.name));
+    const list = bySubject.get(subjectId) ?? [];
+    list.push(row.status as AttendanceStatus);
+    bySubject.set(subjectId, list);
+  }
+
+  return {
+    summary: toSummary(calculateAttendancePercentage(statuses, threshold)),
+    subjects: [...bySubject.entries()].map(([subjectId, subjectStatuses]) => {
+      const summary = calculateAttendancePercentage(subjectStatuses, threshold);
+      return {
+        subjectId,
+        subjectName: names.get(subjectId) ?? "Subject",
+        conductedPeriods: summary.countedSessions,
+        presentCount: summary.presentCount,
+        odCount: summary.odCount,
+        absentCount: summary.absentCount,
+        percentage: summary.percentage,
+        displayPercentage: summary.displayPercentage,
+        meetsThreshold: summary.meetsThreshold,
+      };
+    }),
+  };
+}
+
+/**
+ * One PERIOD_WISE scan for the student desk. Percentage and subject rows
+ * come from the same conducted entries. History and daily presence stay separate.
+ */
+export async function loadStudentPeriodAttendance(input: {
+  studentProfileId: string;
+  thresholdPercent?: number;
+}): Promise<{ summary: AttendancePercentageSummary; subjects: StudentSubjectAttendanceRow[] }> {
+  requireConfigured();
+  const supabase = await createAuthenticatedServerClient();
+  const thresholdPromise =
+    input.thresholdPercent != null
+      ? Promise.resolve(normalizeThresholdPercent(input.thresholdPercent))
+      : getAttendanceThresholdPercent().then(normalizeThresholdPercent);
+
+  const [{ data, error }, thresholdRaw] = await Promise.all([
+    supabase
+      .from("academic_attendance_entries")
+      .select(
+        `
+      status,
+      academic_attendance_sessions!attendance_session_id!inner(
+        mode,
+        conduct_status,
+        subject_id,
+        subjects(name)
+      )
+    `,
+      )
+      .eq("student_profile_id", input.studentProfileId)
+      .eq("academic_attendance_sessions.mode", "PERIOD_WISE")
+      .eq("academic_attendance_sessions.conduct_status", "CONDUCTED")
+      .limit(5000),
+    thresholdPromise,
+  ]);
+  const threshold = thresholdRaw ?? DEFAULT_ATTENDANCE_THRESHOLD_PERCENT;
+
+  if (!error) {
+    return derivePeriodAttendance((data ?? []) as PeriodAttendanceRow[], threshold, true);
+  }
+
+  // Pre-9D: conduct_status may be missing — fall back without it (treat as CONDUCTED).
+  const fallback = await supabase
+    .from("academic_attendance_entries")
+    .select(
+      `
+      status,
+      academic_attendance_sessions!attendance_session_id!inner(
+        mode,
+        subject_id,
+        subjects(name)
+      )
+    `,
+    )
+    .eq("student_profile_id", input.studentProfileId)
+    .eq("academic_attendance_sessions.mode", "PERIOD_WISE")
+    .limit(5000);
+  if (fallback.error) throw new AppError("INTERNAL_ERROR");
+  return derivePeriodAttendance((fallback.data ?? []) as PeriodAttendanceRow[], threshold, false);
 }
 
 export async function listStudentAttendanceHistory(input: {

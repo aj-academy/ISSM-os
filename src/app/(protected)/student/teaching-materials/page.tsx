@@ -12,8 +12,7 @@ export default async function StudentTeachingMaterialsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["STUDENT"]);
-  const params = await searchParams;
+  const [session, params] = await Promise.all([guardRoleRoute(["STUDENT"]), searchParams]);
   const query = parseTeachingMaterialsListQuery(params);
   const data = await loadStudentTeachingMaterialsPage(session, query);
 
