@@ -1928,8 +1928,8 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
 
 const APPLICATION_REPORT_SELECT = `
   id, application_number, status, submitted_at, created_at, admission_program_offering_id,
-  admission_applicants!inner ( first_name, middle_name, last_name ),
-  admission_program_offerings!inner (
+  admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
+  admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
     programmes!inner ( code, name ),
     admission_intakes ( code, name )
   )
@@ -2168,8 +2168,8 @@ const INTERVIEW_REPORT_SELECT = `
   admission_interview_rounds ( name, round_order, interview_type ),
   admission_applications!inner (
     application_number,
-    admission_applicants!inner ( first_name, middle_name, last_name ),
-    admission_program_offerings!inner ( programmes!inner ( code, name ) )
+    admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
+    admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner ( programmes!inner ( code, name ) )
   )
 `;
 
@@ -2283,8 +2283,8 @@ const SELECTION_REPORT_SELECT = `
   interview_recommendation_at_decision, override_interview, decided_by,
   admission_applications!inner (
     application_number,
-    admission_applicants!inner ( first_name, middle_name, last_name ),
-    admission_program_offerings!inner ( programmes!inner ( code, name ) )
+    admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
+    admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner ( programmes!inner ( code, name ) )
   ),
   users!admission_selection_decisions_decided_by_fkey ( full_name )
 `;
