@@ -12,7 +12,7 @@ describe("Batch 3 & 4: Notifications, Academics & Placements performance invaria
     const provider = read("src/components/notifications/admissions-notification-provider.tsx");
     const bell = read("src/components/notifications/notification-bell.tsx");
 
-    expect(provider).toContain("refreshInbox().then((isActive) =>");
+    expect(provider).toContain("refreshInboxRef.current({ force: true }).then((isActive) =>");
     expect(provider).toContain("if (cancelled || !isActive) return;");
     expect(provider).toContain('setRealtimeStatus("disabled")');
     expect(provider).toContain("fetchRealtimeTokenConfig");
