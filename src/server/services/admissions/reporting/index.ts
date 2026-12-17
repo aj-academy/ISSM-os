@@ -3736,7 +3736,7 @@ export async function exportAdmissionsReportCsv(
     if (value === null || value === undefined) return "";
     const text = String(value);
     // Keep exported CSV safe when opened in spreadsheet applications.
-    return /^[=+\\-@]/.test(text) ? `'${text}` : text;
+    return /^[=+@-]/.test(text) ? `'${text}` : text;
   };
   const rows = report.rows.map((row) =>
     report.columns.map((c) => safe(row[c.key])),
