@@ -17,9 +17,11 @@ import type { AdmissionsCommandCenterSecondary } from "@/server/services/admissi
 export function CommandCenterSecondaryCharts({
   secondary,
   filters,
+  showApplicationMetrics = false,
 }: {
   secondary: AdmissionsCommandCenterSecondary;
   filters: CommandCenterFilters;
+  showApplicationMetrics?: boolean;
 }) {
   const linkTo = (href: string) => withCommandCenterFilters(href, filters);
   const { performance } = secondary;
@@ -53,6 +55,7 @@ export function CommandCenterSecondaryCharts({
         >
           <TeamPerformance
             performance={performance}
+            showApplicationMetrics={showApplicationMetrics}
             memberHref={(userId) =>
               linkTo(
                 userId
