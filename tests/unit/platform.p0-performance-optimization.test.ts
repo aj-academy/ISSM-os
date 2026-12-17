@@ -128,7 +128,7 @@ describe("P0 platform performance optimization regressions", () => {
 
     it("wraps hot RLS helpers in scalar subqueries (InitPlan) for notifications and staff memberships", () => {
       const sql = read(
-        "supabase/migrations/20261217120000_p0_notifications_and_memberships_rls_initplan.sql",
+        "supabase/migrations/20261217130131_p0_notifications_and_memberships_rls_initplan.sql",
       );
       expect(sql).toContain("user_id = (select auth.uid())");
       expect(sql).toContain("institution_id = (select public.current_app_user_institution_id())");
