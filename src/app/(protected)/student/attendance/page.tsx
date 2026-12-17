@@ -36,9 +36,9 @@ export default async function StudentAttendancePage() {
 
   let loadError: string | undefined;
 
-  let summary: Awaited<ReturnType<typeof calculateStudentAcademicAttendance>> | null = null;
+  let summary: Awaited<ReturnType<typeof loadStudentPeriodAttendance>>["summary"] | null = null;
 
-  let subjects: Awaited<ReturnType<typeof listStudentSubjectAttendance>> = [];
+  let subjects: Awaited<ReturnType<typeof loadStudentPeriodAttendance>>["subjects"] = [];
 
   let daily: Awaited<ReturnType<typeof listStudentDailyPresence>> = [];
 
