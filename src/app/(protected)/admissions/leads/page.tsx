@@ -110,6 +110,7 @@ async function AdmissionsLeadsWorkspaceLoader({
     importPreset: first(params.importPreset),
     importFrom: first(params.importFrom),
     importTo: first(params.importTo),
+    importBatchId: first(params.importBatchId),
     ids: first(params.ids),
   });
   if (!ctx.canManageLeadOps) {
@@ -331,6 +332,7 @@ async function AdmissionsLeadsWorkspaceLoader({
     importPreset: query.importPreset,
     importFrom: query.importFrom,
     importTo: query.importTo,
+    importBatchId: query.importBatchId,
     ids: (query.focusLeadIds ?? []).join(","),
   };
 

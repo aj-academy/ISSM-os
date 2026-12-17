@@ -26,8 +26,13 @@ export function buildLeadSourceOrFilter(plan: LeadSourceListFilterPlan): string 
     parts.push(`primary_source_id.in.(${plan.sourceIds.join(",")})`);
   }
   if (plan.codes.length > 0) {
+    const formattedCodes = plan.codes
+      .map((code) =>
+        /^[A-Za-z0-9_-]+$/.test(code) ? code : `"${code.replace(/"/g, '\\"')}"`,
+      )
+      .join(",");
     // Legacy rows without a catalogue primary still filter on synced source code.
-    parts.push(`and(primary_source_id.is.null,source.in.(${plan.codes.join(",")}))`);
+    parts.push(`and(primary_source_id.is.null,source.in.(${formattedCodes}))`);
   }
   if (plan.includeUnassigned) {
     parts.push("primary_source_id.is.null");

@@ -21,9 +21,13 @@ export async function POST(request: Request) {
     const countsOnly = body.countsOnly === true || body.countsOnly === "true";
     const skipCounts = countsOnly || body.skipCounts === true || body.skipCounts === "true";
 
-    const { listLeads, countLeadQueues, listAssignableLeadStaff } = await import(
-      "@/server/services/admissions/leads"
-    );
+    const {
+      listLeads,
+      countLeadQueues,
+      listAssignableLeadStaff,
+      listLeadDeskImportBatchOptions,
+      listLeadDeskSourceFilterOptions,
+    } = await import("@/server/services/admissions/leads");
     const { listLeadSources } = await import(
       "@/server/services/admissions/lead-sources"
     );
@@ -110,6 +114,7 @@ export async function POST(request: Request) {
       staffOutcome,
       programmesOutcome,
       sourcesOutcome,
+      filterSourcesOutcome,
       tzOutcome,
       offeringsOutcome,
     ] = await Promise.allSettled([
@@ -129,6 +134,7 @@ export async function POST(request: Request) {
             .eq("status", "ACTIVE")
             .order("code"),
       skipCatalogues ? Promise.resolve([]) : listLeadSources({ activeOnly: true }),
+      skipCatalogues ? Promise.resolve([]) : listLeadDeskSourceFilterOptions({ ctx }),
       skipCatalogues
         ? Promise.resolve(null)
         : getInstitutionTimezone(institutionId).catch(() => null),
@@ -136,6 +142,11 @@ export async function POST(request: Request) {
         ? listOpenOfferingsForApplications()
         : Promise.resolve([]),
     ]);
+
+    const timeZone = tzOutcome.status === "fulfilled" ? tzOutcome.value : null;
+    const importBatches = skipCatalogues
+      ? []
+      : await listLeadDeskImportBatchOptions({ ctx, timeZone }).catch(() => []);
 
     const listOk = listOutcome.status === "fulfilled";
     const list = listOk
@@ -184,7 +195,10 @@ export async function POST(request: Request) {
     const activeSources =
       sourcesOutcome.status === "fulfilled" ? sourcesOutcome.value : [];
 
-    const timeZone = tzOutcome.status === "fulfilled" ? tzOutcome.value : null;
+    const filterSources =
+      filterSourcesOutcome.status === "fulfilled" && filterSourcesOutcome.value.length > 0
+        ? filterSourcesOutcome.value
+        : activeSources;
 
     const openOfferings =
       offeringsOutcome.status === "fulfilled"
@@ -219,6 +233,8 @@ export async function POST(request: Request) {
           staffOptions,
           programmes,
           activeSources,
+          filterSources,
+          importBatches,
           openOfferings,
           timeZone,
         },

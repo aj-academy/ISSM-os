@@ -10,6 +10,7 @@ import {
 } from "@/lib/attendance/policy";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { isStatementTimeoutError, shouldRetryTransientRead } from "@/lib/network/statement-timeout";
 import { logger } from "@/lib/logger/logger";
 import { assertCanManagePeople } from "@/server/authz/people";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
@@ -148,11 +149,11 @@ async function loadEnrolments(
 
       if (error) {
         const code = error.code ?? "";
-        if (
-          code === "57014" ||
-          code === "25P02" ||
-          /timeout|aborted/i.test(`${code} ${error.message ?? ""}`)
-        ) {
+        if (isStatementTimeoutError(error)) {
+          logger.error("Student workspace enrolment load timed out", { code });
+          throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
+        }
+        if (shouldRetryTransientRead(error)) {
           throw Object.assign(new Error(error.message || code || "enrolment_load_transient"), {
             code,
           });
@@ -163,17 +164,10 @@ async function loadEnrolments(
       return data ?? [];
     },
     {
-      attempts: 3,
+      attempts: 2,
       baseDelayMs: 250,
-      shouldRetry: (error: unknown) => {
-        if (error instanceof AppError) return false;
-        const code =
-          error && typeof error === "object" && "code" in error
-            ? String((error as { code?: unknown }).code ?? "")
-            : "";
-        const message = error instanceof Error ? error.message : String(error);
-        return code === "57014" || code === "25P02" || /timeout|aborted/i.test(`${code} ${message}`);
-      },
+      shouldRetry: (error: unknown) =>
+        !(error instanceof AppError) && shouldRetryTransientRead(error),
     },
   ).catch((error: unknown) => {
     if (error instanceof AppError) throw error;

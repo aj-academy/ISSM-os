@@ -45,6 +45,8 @@ export function useAdmissionsNotifications() {
 }
 
 const FALLBACK_COOLDOWN_MS = 30_000;
+const MIN_BACKGROUND_REFRESH_GAP_MS = 5_000;
+const FAILURE_BACKOFF_STEPS_MS = [10_000, 30_000, 60_000] as const;
 
 export function AdmissionsNotificationProvider({
   enabled,
@@ -73,8 +75,11 @@ export function AdmissionsNotificationProvider({
   const activeOwnerRef = useRef(`${institutionId}:${userId}`);
   const knownIdsRef = useRef<Set<string>>(new Set());
   const inboxReadyRef = useRef(false);
+  const hasItemsRef = useRef(false);
   const lastFetchAtRef = useRef(0);
-  const fetchingRef = useRef(false);
+  const failureCountRef = useRef(0);
+  const nextRetryAfterRef = useRef(0);
+  const inflightRefreshRef = useRef<Promise<boolean> | null>(null);
 
   const resetLocalState = useCallback(() => {
     setItems([]);
@@ -84,84 +89,123 @@ export function AdmissionsNotificationProvider({
     setArrivals([]);
     knownIdsRef.current = new Set();
     inboxReadyRef.current = false;
+    hasItemsRef.current = false;
+    failureCountRef.current = 0;
+    nextRetryAfterRef.current = 0;
   }, []);
 
   const dismissArrival = useCallback((id: string) => {
     setArrivals((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  const refreshInbox = useCallback(async (): Promise<boolean> => {
-    if (!enabled || !userId || !institutionId) return false;
-    if (fetchingRef.current) return true;
-    fetchingRef.current = true;
-    const ownerSnapshot = `${institutionId}:${userId}`;
-    setLoading((prev) => (items.length === 0 ? true : prev));
-    setError(null);
-    try {
-      const response = await fetch("/api/notifications?limit=15&page=1", {
-        method: "GET",
-        cache: "no-store",
-        credentials: "same-origin",
-      });
-      if (activeOwnerRef.current !== ownerSnapshot) return false;
-      if (response.status === 401 || response.status === 403) {
-        resetLocalState();
-        setRealtimeStatus("disabled");
+  const refreshInbox = useCallback(
+    async (options?: { force?: boolean }): Promise<boolean> => {
+      if (!enabled || !userId || !institutionId) return false;
+      const force = Boolean(options?.force);
+      const now = Date.now();
+      if (!force && nextRetryAfterRef.current > now) {
         return false;
       }
-      if (!response.ok) {
-        setError("Could not load notifications.");
-        return false;
+      if (!force && lastFetchAtRef.current > 0 && now - lastFetchAtRef.current < MIN_BACKGROUND_REFRESH_GAP_MS) {
+        return true;
       }
-      const data = (await response.json()) as {
-        ok?: boolean;
-        enabled?: boolean;
-        items?: NotificationItemV1[];
-        unreadCount?: number;
-      };
-      if (activeOwnerRef.current !== ownerSnapshot) return false;
-      if (data.enabled === false) {
-        resetLocalState();
-        setRealtimeStatus("disabled");
-        return false;
+      if (inflightRefreshRef.current) {
+        return inflightRefreshRef.current;
       }
-      const nextItems = Array.isArray(data.items) ? data.items : [];
-      setItems(nextItems);
-      setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : 0);
-      lastFetchAtRef.current = Date.now();
-      if (!inboxReadyRef.current) {
-        knownIdsRef.current = new Set(nextItems.map((item) => item.id));
-        inboxReadyRef.current = true;
-      } else {
-        const known = knownIdsRef.current;
-        const fresh = nextItems.filter((item) => !known.has(item.id) && !item.readAt);
-        knownIdsRef.current = new Set(nextItems.map((item) => item.id));
-        if (fresh.length > 0) {
-          setArrivals((prev) => {
-            const seen = new Set(prev.map((item) => item.id));
-            const added = fresh.filter((item) => !seen.has(item.id));
-            return [...added, ...prev].slice(0, 4);
+      const ownerSnapshot = `${institutionId}:${userId}`;
+      if (!hasItemsRef.current) {
+        setLoading(true);
+      }
+      setError(null);
+
+      const task = (async (): Promise<boolean> => {
+        try {
+          const response = await fetch("/api/notifications?limit=15&page=1&skipTotal=1", {
+            method: "GET",
+            cache: "no-store",
+            credentials: "same-origin",
           });
-          for (let index = 0; index < fresh.length; index += 1) {
-            playNotificationArrivalBeeps();
+          if (activeOwnerRef.current !== ownerSnapshot) return false;
+          if (response.status === 401 || response.status === 403) {
+            resetLocalState();
+            setRealtimeStatus("disabled");
+            return false;
           }
+          if (!response.ok) {
+            const step = Math.min(failureCountRef.current, FAILURE_BACKOFF_STEPS_MS.length - 1);
+            failureCountRef.current += 1;
+            nextRetryAfterRef.current = Date.now() + FAILURE_BACKOFF_STEPS_MS[step]!;
+            setError("Could not load notifications.");
+            return false;
+          }
+          const data = (await response.json()) as {
+            ok?: boolean;
+            enabled?: boolean;
+            items?: NotificationItemV1[];
+            unreadCount?: number;
+          };
+          if (activeOwnerRef.current !== ownerSnapshot) return false;
+          if (data.enabled === false) {
+            resetLocalState();
+            setRealtimeStatus("disabled");
+            return false;
+          }
+          const nextItems = Array.isArray(data.items) ? data.items : [];
+          failureCountRef.current = 0;
+          nextRetryAfterRef.current = 0;
+          hasItemsRef.current = nextItems.length > 0;
+          setItems(nextItems);
+          setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : 0);
+          lastFetchAtRef.current = Date.now();
+          if (!inboxReadyRef.current) {
+            knownIdsRef.current = new Set(nextItems.map((item) => item.id));
+            inboxReadyRef.current = true;
+          } else {
+            const known = knownIdsRef.current;
+            const fresh = nextItems.filter((item) => !known.has(item.id) && !item.readAt);
+            knownIdsRef.current = new Set(nextItems.map((item) => item.id));
+            if (fresh.length > 0) {
+              setArrivals((prev) => {
+                const seen = new Set(prev.map((item) => item.id));
+                const added = fresh.filter((item) => !seen.has(item.id));
+                return [...added, ...prev].slice(0, 4);
+              });
+              for (let index = 0; index < fresh.length; index += 1) {
+                playNotificationArrivalBeeps();
+              }
+            }
+          }
+          return true;
+        } catch {
+          if (activeOwnerRef.current === ownerSnapshot) {
+            const step = Math.min(failureCountRef.current, FAILURE_BACKOFF_STEPS_MS.length - 1);
+            failureCountRef.current += 1;
+            nextRetryAfterRef.current = Date.now() + FAILURE_BACKOFF_STEPS_MS[step]!;
+            setError("Network error while loading notifications.");
+          }
+          return false;
+        } finally {
+          inflightRefreshRef.current = null;
+          setLoading(false);
         }
-      }
-      return true;
-    } catch {
-      if (activeOwnerRef.current === ownerSnapshot) {
-        setError("Network error while loading notifications.");
-      }
-      return false;
-    } finally {
-      fetchingRef.current = false;
-      setLoading(false);
-    }
-  }, [enabled, institutionId, userId, items.length, resetLocalState]);
+      })();
+
+      inflightRefreshRef.current = task;
+      return task;
+    },
+    [enabled, institutionId, userId, resetLocalState],
+  );
 
   const refresh = useCallback(async () => {
-    await refreshInbox();
+    await refreshInbox({ force: true });
   }, [refreshInbox]);
+
+  const refreshInboxRef = useRef(refreshInbox);
+  const resetLocalStateRef = useRef(resetLocalState);
+  useEffect(() => {
+    refreshInboxRef.current = refreshInbox;
+    resetLocalStateRef.current = resetLocalState;
+  }, [refreshInbox, resetLocalState]);
 
   const markRead = useCallback(
     async (id: string) => {
@@ -244,7 +288,7 @@ export function AdmissionsNotificationProvider({
       if (!json) return null;
       if (json.userId !== userId || json.institutionId !== institutionId) {
         clearRealtimeTokenClientCache();
-        resetLocalState();
+        resetLocalStateRef.current();
         return null;
       }
       return json;
@@ -254,7 +298,7 @@ export function AdmissionsNotificationProvider({
     // Check inbox eligibility first so non-pilot users never trigger 404 realtime-token calls.
     const initTimer = window.setTimeout(() => {
       if (cancelled) return;
-      void refreshInbox().then((isActive) => {
+      void refreshInboxRef.current({ force: true }).then((isActive) => {
         if (cancelled || !isActive) return;
 
         void fetchTokenConfig().then((cfg) => {
@@ -277,10 +321,10 @@ export function AdmissionsNotificationProvider({
           channel = client.channel(cfg.topic, { config: { private: true } });
           channel
             .on("broadcast", { event: "notification.created" }, () => {
-              if (!cancelled) void refresh();
+              if (!cancelled) void refreshInboxRef.current();
             })
             .on("broadcast", { event: "notification.read" }, () => {
-              if (!cancelled) void refresh();
+              if (!cancelled) void refreshInboxRef.current();
             })
             .subscribe((status) => {
               if (cancelled) return;
@@ -301,13 +345,13 @@ export function AdmissionsNotificationProvider({
     const onVisibility = () => {
       if (cancelled || document.visibilityState !== "visible") return;
       if (Date.now() - lastFetchAtRef.current >= FALLBACK_COOLDOWN_MS) {
-        void refresh();
+        void refreshInboxRef.current();
       }
     };
 
     const onLogoutCleanup = () => {
       clearRealtimeTokenClientCache();
-      resetLocalState();
+      resetLocalStateRef.current();
       setRealtimeStatus("disabled");
       cleanupConnection();
     };
@@ -322,7 +366,7 @@ export function AdmissionsNotificationProvider({
       window.removeEventListener(NOTIFICATIONS_LOGOUT_EVENT, onLogoutCleanup);
       cleanupConnection();
     };
-  }, [enabled, institutionId, userId, refresh, refreshInbox, resetLocalState]);
+  }, [enabled, institutionId, userId]);
 
   const effectiveRealtimeStatus: NotificationRealtimeStatus =
     !enabled || !userId || !institutionId ? "disabled" : realtimeStatus;

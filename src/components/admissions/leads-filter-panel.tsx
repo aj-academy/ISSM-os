@@ -4,6 +4,7 @@ import { Input } from "@/components/ui/input";
 import {
   AdmissionsFilterMultiSelect,
   AdmissionsFilterPanel,
+  AdmissionsFilterSearchableSelect,
   AdmissionsFilterSection,
   AdmissionsFilterSelect,
   AdmissionsField,
@@ -15,6 +16,7 @@ import {
   LEAD_SOURCE_UNASSIGNED_FILTER,
   splitFilterCsv,
 } from "@/lib/admissions/lead-filter-multi";
+import type { LeadDeskImportBatchOption } from "@/lib/admissions/lead-filter-options";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import {
   LEAD_CREATION_METHOD_CODES,
@@ -51,6 +53,7 @@ export type LeadDeskFilterDraft = {
   importPreset: string;
   importFrom: string;
   importTo: string;
+  importBatchId: string;
 };
 
 type StaffOption = { id: string; full_name: string };
@@ -72,6 +75,8 @@ export function AdmissionsLeadsFilterPanel({
   onApply,
   onReset,
   activeSources,
+  filterSources,
+  importBatches = [],
   staffOptions,
   programmes,
   showStaffAssignmentFilter = true,
@@ -82,23 +87,28 @@ export function AdmissionsLeadsFilterPanel({
   onApply: (draft: LeadDeskFilterDraft) => void;
   onReset: () => void;
   activeSources: AdmissionLeadSourceOption[];
+  filterSources?: AdmissionLeadSourceOption[];
+  importBatches?: LeadDeskImportBatchOption[];
   staffOptions: StaffOption[];
   programmes: ProgrammeOption[];
   showStaffAssignmentFilter?: boolean;
 }) {
   const [draft, setDraft] = useFilterDraft(applied, open);
 
+  const resolvedFilterSources =
+    filterSources && filterSources.length > 0 ? filterSources : activeSources;
+
   const sourceOptions = [
     { value: LEAD_SOURCE_UNASSIGNED_FILTER, label: "Unassigned source" },
-    ...(activeSources.length > 0
-      ? activeSources.map((source) => ({ value: source.code, label: source.name }))
+    ...(resolvedFilterSources.length > 0
+      ? resolvedFilterSources.map((source) => ({ value: source.code, label: source.name }))
       : ADMISSION_LEAD_SOURCES.map((code) => ({
           value: code,
           label: ADMISSION_LEAD_SOURCE_LABELS[code],
         }))),
   ];
 
-  const closingOptions = activeSources.map((source) => ({
+  const closingOptions = resolvedFilterSources.map((source) => ({
     value: source.code,
     label: source.name,
   }));
@@ -161,6 +171,25 @@ export function AdmissionsLeadsFilterPanel({
             }
             options={sourceOptions}
             searchPlaceholder="Search sources…"
+            help="Leave empty for All Sources."
+          />
+          <AdmissionsFilterSearchableSelect
+            id="lead-filter-import-batch"
+            label="Bulk Import Name"
+            value={draft.importBatchId || "ALL"}
+            onChange={(nextBatchId) =>
+              setDraft({
+                ...draft,
+                importBatchId: nextBatchId === "ALL" ? "" : nextBatchId,
+              })
+            }
+            options={importBatches.map((batch) => ({
+              value: batch.value,
+              label: batch.label,
+            }))}
+            placeholder="All Imports"
+            emptyValue="ALL"
+            searchPlaceholder="Search bulk imports…"
           />
           {vendorOptions.length > 0 ? (
             <AdmissionsFilterMultiSelect

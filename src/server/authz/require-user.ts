@@ -182,17 +182,20 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
   const isExpiredJwtError = (err: { code?: string | null; message?: string | null } | null | undefined) =>
     Boolean(err && (err.code === "PGRST303" || /jwt expired/i.test(err.message ?? "")));
 
-  const isTransientDbFailure = (error: unknown) => {
-    const code =
-      error && typeof error === "object" && "code" in error
-        ? String((error as { code?: unknown }).code ?? "")
-        : "";
-    const message = error instanceof Error ? error.message : String(error);
-    return (
-      code === "57014" ||
-      code === "25P02" ||
-      /timeout|fetch failed|ECONNRESET|503|502|429|aborted/i.test(`${code} ${message}`)
-    );
+  // Statement timeouts (57014) must NEVER be retried — retrying a cancelled query
+  // multiplies DB load and causes 30–100s cascading stalls.
+  const isRetryableTransientError = (error: unknown) => {
+    if (error instanceof AppError) return false;
+    if (isStatementTimeoutError(error)) return false;
+    return shouldRetryTransientRead(error);
+  };
+
+  const hasStatementTimeoutCause = (error: unknown): boolean => {
+    if (isStatementTimeoutError(error)) return true;
+    if (error && typeof error === "object" && "cause" in error) {
+      return isStatementTimeoutError((error as { cause?: unknown }).cause);
+    }
+    return false;
   };
 
   const loadIdentityRecords = async (userId: string) => {
@@ -229,7 +232,11 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
           }
           const code = result.error.code ?? "";
           const message = result.error.message ?? "";
-          if (isTransientDbFailure(Object.assign(new Error(message || code), { code }))) {
+          if (isStatementTimeoutError(result.error)) {
+            logger.error(`Failed to load ${label} (statement timeout)`, { userId, code });
+            throw new AppError("INTERNAL_ERROR", undefined, { cause: result.error });
+          }
+          if (shouldRetryTransientRead(result.error)) {
             throw Object.assign(new Error(message || code || `${label}_transient`), { code });
           }
           if (
@@ -242,9 +249,9 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
           throw new AppError("INTERNAL_ERROR", undefined, { cause: result.error });
         },
         {
-          attempts: 4,
-          baseDelayMs: 400,
-          shouldRetry: isTransientDbFailure,
+          attempts: 2,
+          baseDelayMs: 200,
+          shouldRetry: isRetryableTransientError,
         },
       ).catch((error: unknown) => {
         if (error instanceof AppError) throw error;
@@ -315,14 +322,18 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
 
   type IdentityParts = Awaited<ReturnType<typeof loadIdentityRecords>>;
   const { withBoundedRetry: withAuthRetry } = await import("@/lib/network/bounded-retry");
+  let lastAuthProbeResult:
+    | { data: { user: import("@supabase/supabase-js").User | null }; error: unknown }
+    | null = null;
   const getUserPromise = withAuthRetry(
     async () => {
       const result = await supabase.auth
         .getUser()
         .catch((error: unknown) => ({ data: { user: null }, error }));
+      lastAuthProbeResult = result;
       if (result.error) {
         const status = classifySessionProbeError(result.error);
-        if (isTransientSessionFailure(status)) {
+        if (isTransientSessionFailure(status) && !isStatementTimeoutError(result.error)) {
           throw Object.assign(
             new Error(
               typeof result.error === "object" && result.error && "message" in result.error
@@ -336,14 +347,21 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
       return result;
     },
     {
-      attempts: 3,
-      baseDelayMs: 400,
-      shouldRetry: isTransientDbFailure,
+      attempts: 2,
+      baseDelayMs: 250,
+      shouldRetry: (error: unknown) =>
+        Boolean(
+          error &&
+            typeof error === "object" &&
+            "code" in error &&
+            (error as { code?: unknown }).code === "AUTH_TRANSIENT",
+        ),
     },
-  ).catch(async (error: unknown) => {
-    // Exhausted transient retries — return the last shaped probe result for callers below.
-    if (error && typeof error === "object" && "code" in error && error.code === "AUTH_TRANSIENT") {
-      return supabase.auth.getUser().catch((err: unknown) => ({ data: { user: null }, error: err }));
+  ).catch((error: unknown) => {
+    // Exhausted transient retries — return the already-captured last probe result
+    // without issuing another redundant supabase.auth.getUser() call.
+    if (lastAuthProbeResult) {
+      return lastAuthProbeResult;
     }
     return { data: { user: null }, error };
   });
@@ -400,9 +418,11 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
       if (speculativeOutcome.ok) {
         return speculativeOutcome.value;
       }
-      // Speculative overlap often races a heavy page query and lands 25P02/57014.
-      // Do not fail the request from that speculative miss — reload identity sequentially.
-      if (isTransientDbFailure(speculativeOutcome.error)) {
+      // Never retry a speculative statement timeout (57014) sequentially — fail fast.
+      if (hasStatementTimeoutCause(speculativeOutcome.error)) {
+        throw speculativeOutcome.error;
+      }
+      if (isRetryableTransientError(speculativeOutcome.error)) {
         logger.warn("Speculative identity load missed transiently; retrying sequentially", {
           code:
             speculativeOutcome.error &&
