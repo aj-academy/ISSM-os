@@ -3,9 +3,14 @@ import "server-only";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { requireActiveUser } from "@/server/authz/require-user";
+import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
 import { isAcademicAdminSession } from "@/server/authz/academic-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  loadSuperAdminCampusView,
+  resolveActorCampusIdForSession,
+} from "@/server/services/campuses/access";
+import { isGlobalSuperAdminRole } from "@/types/roles";
 import {
   assignStudentAcademicHouse as assignViaSetup,
   listStudentsInAcademicHouse as listHouseRoster,
@@ -81,7 +86,18 @@ export async function listAssignableCampusStudents(
   return listCampusStudentsForHouseAssign(search);
 }
 
-/** Lightweight counts for faculty dashboard cards (no student payloads). */
+async function resolvePastoralCampusId(session: SessionUser): Promise<string | null> {
+  if (isGlobalSuperAdminRole(session.roles)) {
+    return (await loadSuperAdminCampusView())?.selected?.id ?? null;
+  }
+  try {
+    return await resolveActorCampusIdForSession(session);
+  } catch {
+    return null;
+  }
+}
+
+/** Lightweight counts for faculty dashboard cards (no student payloads, campus-scoped). */
 export async function getOwnPastoralCounts(): Promise<{
   classTeacherSections: number;
   classStudents: number;
@@ -93,75 +109,106 @@ export async function getOwnPastoralCounts(): Promise<{
   if (!session.roles.includes("FACULTY") && !isAcademicAdminSession(session)) {
     throw new AppError("FORBIDDEN");
   }
+  const campusId = await resolvePastoralCampusId(session);
   const supabase = await createAuthenticatedServerClient();
-  const [{ data: ctRows }, { data: mentorRows }] = await Promise.all([
-    supabase
-      .from("section_class_teacher_assignments")
-      .select("section_id")
-      .eq("faculty_user_id", session.user.id)
-      .eq("institution_id", session.user.institution_id)
-      .eq("status", "ACTIVE")
-      .limit(50),
-    supabase
-      .from("academic_house_mentor_assignments")
-      .select("house_id")
-      .eq("faculty_user_id", session.user.id)
-      .eq("institution_id", session.user.institution_id)
-      .eq("status", "ACTIVE")
-      .limit(50),
+  let ctQuery = supabase
+    .from("section_class_teacher_assignments")
+    .select(campusId ? "section_id, sections!inner(campus_id)" : "section_id")
+    .eq("faculty_user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .limit(50);
+  if (campusId) {
+    ctQuery = ctQuery.eq("sections.campus_id", campusId);
+  }
+  let mentorQuery = supabase
+    .from("academic_house_mentor_assignments")
+    .select(campusId ? "house_id, academic_houses!inner(campus_id)" : "house_id")
+    .eq("faculty_user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .limit(50);
+  if (campusId) {
+    mentorQuery = mentorQuery.eq("academic_houses.campus_id", campusId);
+  }
+
+  const [{ data: ctRows }, { data: mentorRows }] = await Promise.all([ctQuery, mentorQuery]);
+
+  const sectionIds = [
+    ...new Set(((ctRows ?? []) as unknown as Array<{ section_id: string }>).map((row) => String(row.section_id))),
+  ];
+  const houseIds = [
+    ...new Set(((mentorRows ?? []) as unknown as Array<{ house_id: string }>).map((row) => String(row.house_id))),
+  ];
+
+  const [classStudentsRes, menteesRes] = await Promise.all([
+    sectionIds.length > 0
+      ? (() => {
+          let req = supabase
+            .from("student_academic_enrolments")
+            .select(
+              campusId
+                ? "student_profile_id, student_profiles!inner(status, current_campus_id)"
+                : "student_profile_id, student_profiles!inner(status)",
+              { count: "exact", head: true },
+            )
+            .eq("institution_id", session.user.institution_id)
+            .eq("status", "ACTIVE")
+            .eq("student_profiles.status", "ACTIVE")
+            .in("section_id", sectionIds);
+          if (campusId) {
+            req = req.eq("student_profiles.current_campus_id", campusId);
+          }
+          return req;
+        })()
+      : Promise.resolve({ count: 0, error: null }),
+    houseIds.length > 0
+      ? (() => {
+          let req = supabase
+            .from("student_house_assignments")
+            .select(
+              campusId
+                ? "student_profile_id, student_profiles!inner(status, current_campus_id)"
+                : "student_profile_id, student_profiles!inner(status)",
+              { count: "exact", head: true },
+            )
+            .eq("institution_id", session.user.institution_id)
+            .eq("status", "ACTIVE")
+            .eq("student_profiles.status", "ACTIVE")
+            .in("house_id", houseIds);
+          if (campusId) {
+            req = req.eq("student_profiles.current_campus_id", campusId);
+          }
+          return req;
+        })()
+      : Promise.resolve({ count: 0, error: null }),
   ]);
 
-  const sectionIds = [...new Set((ctRows ?? []).map((row) => String(row.section_id)))];
-  const houseIds = [...new Set((mentorRows ?? []).map((row) => String(row.house_id)))];
-
-  let classStudents = 0;
-  let mentees = 0;
-  if (sectionIds.length > 0) {
-    const { count, error } = await supabase
-      .from("student_academic_enrolments")
-      .select("student_profile_id, student_profiles!inner(status)", { count: "exact", head: true })
-      .eq("institution_id", session.user.institution_id)
-      .eq("status", "ACTIVE")
-      .eq("student_profiles.status", "ACTIVE")
-      .in("section_id", sectionIds);
-    if (error) {
-      logger.error("Class teacher student count failed", { code: error.code });
-    } else {
-      classStudents = count ?? 0;
-    }
+  if (classStudentsRes.error) {
+    logger.error("Class teacher student count failed", { code: classStudentsRes.error.code });
   }
-  if (houseIds.length > 0) {
-    const { count, error } = await supabase
-      .from("student_house_assignments")
-      .select("student_profile_id, student_profiles!inner(status)", { count: "exact", head: true })
-      .eq("institution_id", session.user.institution_id)
-      .eq("status", "ACTIVE")
-      .eq("student_profiles.status", "ACTIVE")
-      .in("house_id", houseIds);
-    if (error) {
-      logger.error("Mentee count failed", { code: error.code });
-    } else {
-      mentees = count ?? 0;
-    }
+  if (menteesRes.error) {
+    logger.error("Mentee count failed", { code: menteesRes.error.code });
   }
 
   return {
     classTeacherSections: sectionIds.length,
-    classStudents,
+    classStudents: classStudentsRes.error ? 0 : (classStudentsRes.count ?? 0),
     mentorHouses: houseIds.length,
-    mentees,
+    mentees: menteesRes.error ? 0 : (menteesRes.count ?? 0),
   };
 }
 
-/** Faculty: ACTIVE class-teacher sections with enrolled students. */
+/** Faculty: ACTIVE class-teacher sections with enrolled students (campus-scoped). */
 export async function listOwnClassTeacherRosters(): Promise<FacultyClassTeacherSectionRoster[]> {
   requireConfigured();
   const session = await requireActiveUser();
   if (!session.roles.includes("FACULTY") && !isAcademicAdminSession(session)) {
     throw new AppError("FORBIDDEN");
   }
+  const campusId = await resolvePastoralCampusId(session);
   const supabase = await createAuthenticatedServerClient();
-  const { data: ctRows, error } = await supabase
+  let ctQuery = supabase
     .from("section_class_teacher_assignments")
     .select(
       "id, section_id, effective_from, sections!inner(id, name, campus_id, batch_id, semester_id, batches(name, programme_id, programmes(name)), semesters(name), campuses(name))",
@@ -170,6 +217,10 @@ export async function listOwnClassTeacherRosters(): Promise<FacultyClassTeacherS
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
     .limit(50);
+  if (campusId) {
+    ctQuery = ctQuery.eq("sections.campus_id", campusId);
+  }
+  const { data: ctRows, error } = await ctQuery;
   if (error) {
     logger.error("Own class-teacher list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Class teacher sections could not be loaded.");
@@ -178,15 +229,19 @@ export async function listOwnClassTeacherRosters(): Promise<FacultyClassTeacherS
   const sectionIds = [...new Set((ctRows ?? []).map((row) => String(row.section_id)))];
   const studentsBySection = new Map<string, AcademicHouseStudentRow[]>();
   if (sectionIds.length > 0) {
-    const { data: enrolments, error: enrolError } = await supabase
+    let enrolQuery = supabase
       .from("student_academic_enrolments")
       .select(
-        "section_id, student_profile_id, student_profiles!inner(id, register_number, full_name, status, official_email)",
+        "section_id, student_profile_id, student_profiles!inner(id, register_number, full_name, status, official_email, current_campus_id)",
       )
       .eq("institution_id", session.user.institution_id)
       .eq("status", "ACTIVE")
       .in("section_id", sectionIds)
       .limit(2000);
+    if (campusId) {
+      enrolQuery = enrolQuery.eq("student_profiles.current_campus_id", campusId);
+    }
+    const { data: enrolments, error: enrolError } = await enrolQuery;
     if (enrolError) {
       logger.error("Class teacher section roster failed", { code: enrolError.code });
       throw new AppError("INTERNAL_ERROR", "Class students could not be loaded.");
@@ -238,15 +293,16 @@ export async function listOwnClassTeacherRosters(): Promise<FacultyClassTeacherS
   });
 }
 
-/** Faculty: students in houses where the caller is ACTIVE mentor. */
+/** Faculty: students in houses where the caller is ACTIVE mentor (campus-scoped). */
 export async function listOwnMenteeRosters(): Promise<FacultyMenteeRoster[]> {
   requireConfigured();
   const session = await requireActiveUser();
   if (!session.roles.includes("FACULTY") && !isAcademicAdminSession(session)) {
     throw new AppError("FORBIDDEN");
   }
+  const campusId = await resolvePastoralCampusId(session);
   const supabase = await createAuthenticatedServerClient();
-  const { data: mentorRows, error } = await supabase
+  let mentorQuery = supabase
     .from("academic_house_mentor_assignments")
     .select(
       "id, house_id, effective_from, academic_houses!inner(id, code, name, campus_id, status, campuses(name))",
@@ -255,6 +311,10 @@ export async function listOwnMenteeRosters(): Promise<FacultyMenteeRoster[]> {
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
     .limit(50);
+  if (campusId) {
+    mentorQuery = mentorQuery.eq("academic_houses.campus_id", campusId);
+  }
+  const { data: mentorRows, error } = await mentorQuery;
   if (error) {
     logger.error("Own mentor houses failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Mentor houses could not be loaded.");
@@ -263,15 +323,19 @@ export async function listOwnMenteeRosters(): Promise<FacultyMenteeRoster[]> {
   const houseIds = [...new Set((mentorRows ?? []).map((row) => String(row.house_id)))];
   const studentsByHouse = new Map<string, AcademicHouseStudentRow[]>();
   if (houseIds.length > 0) {
-    const { data: assignments, error: assignError } = await supabase
+    let assignQuery = supabase
       .from("student_house_assignments")
       .select(
-        "id, house_id, student_profile_id, effective_from, student_profiles!inner(id, register_number, full_name, status, official_email)",
+        "id, house_id, student_profile_id, effective_from, student_profiles!inner(id, register_number, full_name, status, official_email, current_campus_id)",
       )
       .eq("institution_id", session.user.institution_id)
       .eq("status", "ACTIVE")
       .in("house_id", houseIds)
       .limit(2000);
+    if (campusId) {
+      assignQuery = assignQuery.eq("student_profiles.current_campus_id", campusId);
+    }
+    const { data: assignments, error: assignError } = await assignQuery;
     if (assignError) {
       logger.error("Mentee roster failed", { code: assignError.code });
       throw new AppError("INTERNAL_ERROR", "Mentees could not be loaded.");

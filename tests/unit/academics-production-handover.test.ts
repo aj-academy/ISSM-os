@@ -166,4 +166,32 @@ describe("Academics Production Handover — Phase 2 (Student), Phase 3 (Faculty)
     expect(shouldSkipCampusRouterRefresh("/academics/faculty/attendance")).toBe(false);
     expect(shouldSkipCampusRouterRefresh("/academics/faculty/teaching-materials")).toBe(false);
   });
+
+  it("hides only Coordinator role in Staff Invitation dropdown while keeping Faculty and backend roles intact", () => {
+    const wizard = read("src/components/academic/academics-staff-invite-wizard.tsx");
+    const rolesFile = read("src/lib/academic/staff-invite-roles.ts");
+    expect(wizard).toContain('code !== "FACULTY_COORDINATOR"');
+    expect(rolesFile).toContain('"FACULTY_COORDINATOR"');
+    expect(rolesFile).toContain('"FACULTY"');
+  });
+
+  it("scopes Coordinator Dashboard counts and Faculty Pastoral counts/rosters to the selected campus", () => {
+    const coordDash = read("src/server/services/dashboard/coordinator-dashboard.ts");
+    expect(coordDash).toContain("loadCampusScopedCoordinatorCounts");
+    expect(coordDash).toContain('.eq("sections.campus_id", campusId)');
+
+    const pastoral = read("src/server/services/academic-mapping/house-and-class-rosters.ts");
+    expect(pastoral).toContain("resolvePastoralCampusId");
+    expect(pastoral).toContain('.eq("sections.campus_id", campusId)');
+    expect(pastoral).toContain('.eq("academic_houses.campus_id", campusId)');
+    expect(pastoral).toContain('.eq("student_profiles.current_campus_id", campusId)');
+  });
+
+  it("parallelizes Attendance report filter options and Timetable first-page assignments", () => {
+    const attWs = read("src/server/services/attendance/report-workspace.ts");
+    expect(attWs).toContain("filterOptionsPromise");
+    expect(attWs).toContain("tabResultPromise");
+    const ttOpt = read("src/server/services/timetable/options.ts");
+    expect(ttOpt).toContain("firstPageReq");
+  });
 });

@@ -315,7 +315,9 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
                     className={selectClassName()}
                   >
                     <option value="">Select role</option>
-                    {ACADEMICS_STAFF_INVITE_ROLES.map((code) => (
+                    {ACADEMICS_STAFF_INVITE_ROLES.filter(
+                      (code) => code !== "FACULTY_COORDINATOR",
+                    ).map((code) => (
                       <option key={code} value={code}>
                         {ACADEMICS_STAFF_ROLE_LABELS[code]}
                       </option>
