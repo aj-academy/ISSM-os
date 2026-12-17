@@ -90,6 +90,18 @@ export function isAdmissionsAdminRoles(
   );
 }
 
+/** Institution-wide application analytics are reserved for effective admin roles. */
+export function canViewAdmissionsDashboardApplicationMetrics(
+  admissionsRole: string | null | undefined,
+): boolean {
+  return (
+    admissionsRole === "GLOBAL_SUPER_ADMIN" ||
+    admissionsRole === "SUPER_ADMIN" ||
+    admissionsRole === "MODULE_ADMIN" ||
+    admissionsRole === "ADMISSIONS_ADMIN"
+  );
+}
+
 export function canManageAdmissionsApplications(
   roles: RoleCode[],
   hasAdmissionsModule: boolean,
