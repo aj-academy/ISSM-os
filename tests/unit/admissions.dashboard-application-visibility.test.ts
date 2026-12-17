@@ -34,7 +34,8 @@ describe("Admissions dashboard application totals", () => {
     const dashboard = read("src/components/admissions/command-center.tsx");
     expect(dashboard).not.toMatch(/^[\s]*["']use client["']/);
     expect(dashboard).toMatch(/showApplicationMetrics \? \(\s*<ExecutiveKPICard\s+label="Submitted Applications"/);
-    expect(dashboard).toContain('primaryKpis.filter((item) => showApplicationMetrics || item.label !== "Applications")');
+    expect(dashboard).toContain('const visiblePrimaryKpis = showApplicationMetrics');
+    expect(dashboard).toContain('primaryKpis.filter((item) => item.label !== "Applications")');
     expect(dashboard).toMatch(/\.\.\.\(showApplicationMetrics\s*\? \[\{\s*label: "Applications"/);
     expect(dashboard).toMatch(/showApplicationMetrics \? \(\s*deferSecondaryCharts && secondaryFunnelSlot/);
     expect(dashboard).toContain("{showApplicationMetrics ? <span>{row.applications} apps</span> : null}");
