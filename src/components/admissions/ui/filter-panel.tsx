@@ -83,7 +83,7 @@ export function AdmissionsFilterPanel({
     <div className="fixed inset-0 z-[80]" role="presentation">
       <button
         type="button"
-        className="absolute inset-0 bg-[var(--issm-ink)]/40"
+        className="absolute inset-0 bg-[var(--issm-ink)]/25"
         aria-label="Close filters"
         onClick={onClose}
       />
@@ -96,7 +96,7 @@ export function AdmissionsFilterPanel({
         className={cn(
           "issm-adm-filter-panel absolute inset-x-0 bottom-0 flex max-h-[min(92dvh,40rem)] w-full flex-col rounded-t-[16px] border border-[var(--issm-line)] bg-[var(--issm-surface)] shadow-[var(--issm-shadow)]",
           desktopVariant === "drawer"
-            ? "sm:inset-y-0 sm:right-0 sm:left-auto sm:max-h-none sm:w-[min(100%,22rem)] sm:rounded-none sm:border-y-0 sm:border-r-0"
+            ? "sm:inset-y-0 sm:right-0 sm:left-auto sm:max-h-none sm:w-[min(100%,30rem)] lg:w-[32rem] sm:rounded-none sm:border-y-0 sm:border-r-0"
             : "sm:inset-auto sm:right-4 sm:top-20 sm:bottom-auto sm:max-h-[min(80vh,36rem)] sm:w-[min(100%,24rem)] sm:rounded-[var(--issm-radius)]",
           className,
         )}
