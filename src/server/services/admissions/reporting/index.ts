@@ -1947,7 +1947,10 @@ export async function getApplicationPipelineReport(
 
   let query = supabase
     .from("admission_applications")
-    .select(APPLICATION_REPORT_SELECT, { count: "exact" })
+    // Avoid an expensive exact count across the nested applicant/offering
+    // embeds. The detail table remains capped and the planned count preserves
+    // the existing truncation behaviour without timing out under load.
+    .select(APPLICATION_REPORT_SELECT, { count: "planned" })
     .eq("institution_id", institutionId)
     .order("created_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
@@ -1979,7 +1982,7 @@ export async function getApplicationPipelineReport(
   }
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "APPLICATION", "rows");
 
   const appIds = (data ?? []).map((row) => row.id as string);
   const docStatus = new Map<string, string>();
@@ -2180,7 +2183,7 @@ export async function getInterviewReport(rawFilters: unknown = {}): Promise<Admi
 
   let query = supabase
     .from("admission_interviews")
-    .select(INTERVIEW_REPORT_SELECT, { count: "exact" })
+    .select(INTERVIEW_REPORT_SELECT, { count: "planned" })
     .eq("institution_id", institutionId)
     .order("scheduled_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
@@ -2192,7 +2195,7 @@ export async function getInterviewReport(rawFilters: unknown = {}): Promise<Admi
   );
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "INTERVIEW", "rows");
 
   const interviewIds = (data ?? []).map((row) => row.id as string);
   const panelByInterview = new Map<string, string>();
@@ -2296,7 +2299,7 @@ export async function getSelectionReport(rawFilters: unknown = {}): Promise<Admi
 
   let query = supabase
     .from("admission_selection_decisions")
-    .select(SELECTION_REPORT_SELECT, { count: "exact" })
+    .select(SELECTION_REPORT_SELECT, { count: "planned" })
     .eq("institution_id", institutionId)
     .gte("created_at", dateRange.fromIso)
     .lte("created_at", dateRange.toIso)
@@ -2309,7 +2312,7 @@ export async function getSelectionReport(rawFilters: unknown = {}): Promise<Admi
   );
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "SELECTION", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
     const application = one(
@@ -2392,7 +2395,7 @@ export async function getOfferReport(rawFilters: unknown = {}): Promise<Admissio
     .from("admission_offers")
     .select(
       "id, offer_number, status, issued_at, accepted_at, declined_at, valid_until, snapshot_applicant_name, snapshot_application_number, snapshot_programme_name, application_id",
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .not("issued_at", "is", null)
@@ -2403,7 +2406,7 @@ export async function getOfferReport(rawFilters: unknown = {}): Promise<Admissio
   if (applicationIds) query = query.in("application_id", applicationIds);
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "OFFER", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => ({
     offerNumber: row.offer_number as string,
@@ -2478,7 +2481,7 @@ export async function getConfirmedAdmissionsReport(
     .from("admission_confirmations")
     .select(
       "id, admission_number, status, confirmed_at, snapshot_applicant_name, snapshot_application_number, snapshot_programme_name, snapshot_intake_name, snapshot_awarding_university_name, application_id, awarding_university_id",
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .in("status", ["CONFIRMED", "CANCELLED"])
@@ -2492,7 +2495,7 @@ export async function getConfirmedAdmissionsReport(
   }
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "CONFIRMED", "rows");
 
   const confirmationIds = (data ?? []).map((row) => row.id as string);
   const handoverByConfirmation = new Map<string, { status: string; enrollment: string }>();
@@ -2575,7 +2578,7 @@ export async function getFollowupReport(rawFilters: unknown = {}): Promise<Admis
       `id, follow_up_type, status, due_at, completed_at, outcome, created_by, created_at,
        admission_leads!inner ( lead_number, first_name, middle_name, last_name ),
        users!admission_lead_followups_created_by_fkey ( full_name )`,
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .gte("created_at", dateRange.fromIso)
@@ -2585,7 +2588,7 @@ export async function getFollowupReport(rawFilters: unknown = {}): Promise<Admis
   if (scopedCounsellorId) query = query.eq("created_by", scopedCounsellorId);
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "FOLLOWUP", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
     const lead = one(
@@ -2662,7 +2665,7 @@ export async function getCallActivityReport(
       `id, outcome, duration_seconds, remarks, called_at, staff_user_id,
        admission_leads!inner ( lead_number, first_name, middle_name, last_name ),
        users!admission_lead_calls_staff_user_id_fkey ( full_name )`,
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .gte("called_at", dateRange.fromIso)
@@ -2672,7 +2675,7 @@ export async function getCallActivityReport(
   if (scopedCounsellorId) query = query.eq("staff_user_id", scopedCounsellorId);
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "CALL", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
     const lead = one(
@@ -2733,7 +2736,7 @@ export async function getTaskReport(rawFilters: unknown = {}): Promise<Admission
     .select(
       `id, title, status, due_at, completed_at, created_at, assigned_to_user_id,
        users!admission_crm_tasks_assigned_to_user_id_fkey ( full_name )`,
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .gte("created_at", dateRange.fromIso)
@@ -2743,7 +2746,7 @@ export async function getTaskReport(rawFilters: unknown = {}): Promise<Admission
   if (scopedCounsellorId) query = query.eq("assigned_to_user_id", scopedCounsellorId);
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "TASK", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
     const assignee = one(row.users as { full_name: string } | { full_name: string }[] | null);
@@ -2810,14 +2813,14 @@ export async function getImportPerformanceReport(
     .from("admission_lead_import_batches")
     .select(
       "id, source_filename, fixed_source, status, total_rows, valid_rows, duplicate_rows, invalid_rows, accepted_rows, uploaded_at, uploaded_by, users!admission_lead_import_batches_uploaded_by_fkey ( full_name )",
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .gte("uploaded_at", dateRange.fromIso)
     .lte("uploaded_at", dateRange.toIso)
     .order("uploaded_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "IMPORT", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
     const uploader = one(row.users as { full_name: string } | { full_name: string }[] | null);
