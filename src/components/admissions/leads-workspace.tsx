@@ -53,6 +53,10 @@ import {
 } from "@/lib/admissions/lead-desk-table";
 import type { IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import {
+  buildIssmServerPageMeta,
+  resolveIssmServerPaginationControls,
+} from "@/lib/datatable/server-page";
+import {
   AdmissionsLeadWorkspaceDrawer,
   type LeadWorkspaceDeskData,
 } from "@/components/admissions/lead-workspace-drawer";
@@ -767,6 +771,21 @@ function AdmissionsLeadsWorkspaceView({
     page: livePage,
     pageSize: livePageSize,
   });
+  const deskListTotalExact =
+    liveListTotalExact ||
+    (!hasExtraLeadFilters &&
+      !effectiveQueueUnavailable &&
+      Boolean(effectiveQueueCounts) &&
+      appliedFilters.queue !== "HISTORY");
+  const mobilePageMeta = buildIssmServerPageMeta(deskListTotal, livePage, livePageSize);
+  const mobilePageNav = resolveIssmServerPaginationControls({
+    safePage: mobilePageMeta.page,
+    totalPages: mobilePageMeta.totalPages,
+    rowCount: liveLeads.length,
+    pageSize: livePageSize,
+    totalExact: deskListTotalExact,
+    loading: isBusy,
+  });
 
   function hrefFor(
     next: Partial<typeof filters> & {
@@ -911,8 +930,13 @@ function AdmissionsLeadsWorkspaceView({
       nextFilters: typeof filters,
       nextPage: number,
       nextPageSize: number,
+      knownTotal?: { total: number; totalExact: boolean } | null,
     ) => {
       if (nextPage < 1) return;
+      if (knownTotal?.totalExact) {
+        const maxPages = Math.max(1, Math.ceil(knownTotal.total / Math.max(1, nextPageSize)));
+        if (nextPage > maxPages) return;
+      }
       const key = `${deskFiltersCacheKey(nextFilters)}|${nextPage}|${nextPageSize}`;
       if (pageCacheRef.current.has(key)) return;
       try {
@@ -925,10 +949,11 @@ function AdmissionsLeadsWorkspaceView({
           }),
         );
         if (!result.ok) return;
+        const preserveExact = !result.totalExact && Boolean(knownTotal?.totalExact);
         pageCacheRef.current.set(key, {
           rows: result.rows,
-          total: result.total,
-          totalExact: Boolean(result.totalExact),
+          total: preserveExact ? knownTotal!.total : result.total,
+          totalExact: result.totalExact || preserveExact,
           nextCursor: result.nextCursor ?? leadDeskCursorFromRows(result.rows),
         });
       } catch {
@@ -949,8 +974,14 @@ function AdmissionsLeadsWorkspaceView({
       reuseTotal?: boolean;
     },
   ) {
-    const safePage = Math.max(1, Math.floor(nextPage) || 1);
     const safeSize = nextPageSize;
+    const reuseTotal = Boolean(options?.reuseTotal && liveListTotalExact);
+    const maxPagesForReuse = reuseTotal
+      ? Math.max(1, Math.ceil(liveListTotal / Math.max(1, safeSize)))
+      : null;
+    const requestedPage = Math.max(1, Math.floor(nextPage) || 1);
+    const safePage =
+      maxPagesForReuse != null ? Math.min(requestedPage, maxPagesForReuse) : requestedPage;
     if (options?.clearCache) {
       pageCacheRef.current.clear();
     }
@@ -962,15 +993,40 @@ function AdmissionsLeadsWorkspaceView({
     const key = `${deskFiltersCacheKey(nextFilters)}|${safePage}|${safeSize}`;
     const cached = pageCacheRef.current.get(key);
     if (cached) {
+      const effectiveTotal = cached.totalExact
+        ? cached.total
+        : reuseTotal
+          ? liveListTotal
+          : cached.total;
+      const effectiveTotalExact = cached.totalExact || reuseTotal;
+      if (effectiveTotalExact && !cached.totalExact) {
+        pageCacheRef.current.set(key, {
+          ...cached,
+          total: effectiveTotal,
+          totalExact: true,
+        });
+      }
       setLiveLeads(cached.rows);
-      setLiveListTotal(cached.total);
-      setLiveListTotalExact(cached.totalExact);
-      void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
-      void prefetchDeskPage(nextFilters, safePage - 1, safeSize);
+      setLiveListTotal(effectiveTotal);
+      setLiveListTotalExact(effectiveTotalExact);
+      const hasNextPage = effectiveTotalExact
+        ? safePage * safeSize < effectiveTotal
+        : cached.rows.length >= safeSize;
+      if (hasNextPage) {
+        void prefetchDeskPage(nextFilters, safePage + 1, safeSize, {
+          total: effectiveTotal,
+          totalExact: effectiveTotalExact,
+        });
+      }
+      if (safePage > 1) {
+        void prefetchDeskPage(nextFilters, safePage - 1, safeSize, {
+          total: effectiveTotal,
+          totalExact: effectiveTotalExact,
+        });
+      }
       return;
     }
 
-    const reuseTotal = Boolean(options?.reuseTotal && liveListTotalExact);
     const gen = ++pageFetchGenRef.current;
     pageAbortRef.current?.abort();
     const abort = new AbortController();
@@ -1002,26 +1058,47 @@ function AdmissionsLeadsWorkspaceView({
       }
       setClientListError(null);
       setLiveLeads(result.rows);
-      if (result.totalExact) {
-        setLiveListTotal(result.total);
-        setLiveListTotalExact(true);
-      } else if (!reuseTotal) {
-        setLiveListTotal(result.total);
-        setLiveListTotalExact(false);
+      const resolvedPage = Math.max(1, Math.floor(result.page) || safePage);
+      if (resolvedPage !== safePage) {
+        setLivePage(resolvedPage);
+        syncDeskPageUrl(nextFilters, resolvedPage, safeSize);
       }
-      pageCacheRef.current.set(key, {
+      const effectiveTotal = result.totalExact
+        ? result.total
+        : reuseTotal
+          ? liveListTotal
+          : result.total;
+      const effectiveTotalExact = Boolean(result.totalExact) || reuseTotal;
+      setLiveListTotal(effectiveTotal);
+      setLiveListTotalExact(effectiveTotalExact);
+      const resolvedKey = `${deskFiltersCacheKey(nextFilters)}|${resolvedPage}|${safeSize}`;
+      pageCacheRef.current.set(resolvedKey, {
         rows: result.rows,
-        total: result.totalExact || !reuseTotal ? result.total : liveListTotal,
-        totalExact: result.totalExact || reuseTotal,
+        total: effectiveTotal,
+        totalExact: effectiveTotalExact,
         nextCursor: result.nextCursor ?? leadDeskCursorFromRows(result.rows),
       });
-      void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
-      void prefetchDeskPage(nextFilters, safePage - 1, safeSize);
+      const hasNextPage = effectiveTotalExact
+        ? resolvedPage * safeSize < effectiveTotal
+        : result.rows.length >= safeSize;
+      if (hasNextPage) {
+        void prefetchDeskPage(nextFilters, resolvedPage + 1, safeSize, {
+          total: effectiveTotal,
+          totalExact: effectiveTotalExact,
+        });
+      }
+      if (resolvedPage > 1) {
+        void prefetchDeskPage(nextFilters, resolvedPage - 1, safeSize, {
+          total: effectiveTotal,
+          totalExact: effectiveTotalExact,
+        });
+      }
       const pageKnowsTotal = Boolean(result.totalExact) || result.rows.length < safeSize;
       if (!reuseTotal && !pageKnowsTotal) {
         const countGen = gen;
+        const nextFilterKey = deskFiltersCacheKey(nextFilters);
         void fetchLeadDeskBootstrapClient({
-          ...buildDeskListInput(nextFilters, safePage, safeSize, {
+          ...buildDeskListInput(nextFilters, resolvedPage, safeSize, {
             skipAttribution: true,
             skipCount: true,
           }),
@@ -1033,10 +1110,10 @@ function AdmissionsLeadsWorkspaceView({
           if (!(meta.totalExact || meta.total > 0)) return;
           setLiveListTotal(meta.total);
           setLiveListTotalExact(Boolean(meta.totalExact));
-          const cachedPage = pageCacheRef.current.get(key);
-          if (cachedPage) {
-            pageCacheRef.current.set(key, {
-              ...cachedPage,
+          for (const [cacheKey, cachedEntry] of pageCacheRef.current) {
+            if (!cacheKey.startsWith(`${nextFilterKey}|`)) continue;
+            pageCacheRef.current.set(cacheKey, {
+              ...cachedEntry,
               total: meta.total,
               totalExact: Boolean(meta.totalExact),
             });
@@ -1058,9 +1135,16 @@ function AdmissionsLeadsWorkspaceView({
   }
 
   async function goToDeskPage(nextPage: number, nextPageSize: number) {
+    const safeSize = nextPageSize;
+    const requestedPage = Math.max(1, Math.floor(nextPage) || 1);
+    const targetPage = deskListTotalExact
+      ? Math.min(requestedPage, Math.max(1, Math.ceil(deskListTotal / Math.max(1, safeSize))))
+      : requestedPage;
+    if (targetPage === livePage && safeSize === livePageSize) return;
     // Page size + Next/Prev: keep footer total, skip expensive exact COUNT.
-    await loadDeskPage(appliedFilters, nextPage, nextPageSize, {
+    await loadDeskPage(appliedFilters, targetPage, safeSize, {
       reuseTotal: liveListTotalExact,
+      showPending: true,
     });
   }
 
@@ -1191,7 +1275,10 @@ function AdmissionsLeadsWorkspaceView({
     if (!shellBootstrapDoneRef.current) return;
     if (liveLeads.length < livePageSize) return;
     if (liveListTotalExact && livePage * livePageSize >= liveListTotal) return;
-    void prefetchDeskPage(appliedFilters, livePage + 1, livePageSize);
+    void prefetchDeskPage(appliedFilters, livePage + 1, livePageSize, {
+      total: liveListTotal,
+      totalExact: liveListTotalExact,
+    });
     // filterCacheKey is stable for equal filter values (avoids object-identity loops).
     // eslint-disable-next-line react-hooks/exhaustive-deps -- appliedFilters read from latest render
   }, [filterCacheKey, livePage, livePageSize, liveLeads.length, liveListTotal, liveListTotalExact, prefetchDeskPage]);
@@ -2449,6 +2536,7 @@ function AdmissionsLeadsWorkspaceView({
               <LeadDeskDataTable
                 leads={liveLeads}
                 total={deskListTotal}
+                totalExact={deskListTotalExact}
                 page={livePage}
                 pageSize={livePageSize}
                 search={appliedFilters.search}
@@ -2834,37 +2922,34 @@ function AdmissionsLeadsWorkspaceView({
             </div>
 
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--issm-line)] pt-3 min-[1025px]:hidden">
-          <p className="m-0 text-[11px] text-[var(--issm-muted)]">
-                {deskListTotal === 0
+              <p className="m-0 text-[11px] text-[var(--issm-muted)]">
+                {mobilePageMeta.total === 0
                   ? "Showing 0 entries"
-                  : `Showing ${(livePage - 1) * livePageSize + 1} to ${Math.min(livePage * livePageSize, deskListTotal)} of ${deskListTotal} entries`}
+                  : `Showing ${mobilePageMeta.from} to ${mobilePageMeta.to} of ${mobilePageMeta.total} entries`}
               </p>
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={livePage <= 1 || isBusy}
+                  disabled={!mobilePageNav.canGoPrev}
                   onClick={() => {
-                    void goToDeskPage(livePage - 1, livePageSize);
+                    void goToDeskPage(Math.max(1, mobilePageMeta.page - 1), livePageSize);
                   }}
                 >
                   Previous
                 </Button>
                 <span className="text-[11px] text-[var(--issm-muted)]">
-                  Page {livePage} of {Math.max(1, Math.ceil(deskListTotal / livePageSize))}
+                  Page {mobilePageMeta.page}
+                  {mobilePageNav.serverHasMore ? "+" : ` of ${mobilePageMeta.totalPages}`}
                 </span>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
-                  disabled={
-                    isBusy ||
-                    (livePage >= Math.max(1, Math.ceil(deskListTotal / livePageSize)) &&
-                      liveLeads.length < livePageSize)
-                  }
+                  disabled={!mobilePageNav.canGoNext}
                   onClick={() => {
-                    void goToDeskPage(livePage + 1, livePageSize);
+                    void goToDeskPage(mobilePageNav.nextPageTarget, livePageSize);
                   }}
                 >
                   Next

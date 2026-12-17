@@ -168,6 +168,7 @@ function LeadMobileCopyField({ mobile }: { mobile: string }) {
 export type LeadDeskDataTableProps = {
   leads: AdmissionLeadListItem[];
   total: number;
+  totalExact?: boolean;
   page: number;
   pageSize: number;
   search: string;
@@ -219,6 +220,7 @@ export type LeadDeskDataTableProps = {
 export function LeadDeskDataTable({
   leads,
   total,
+  totalExact = true,
   page,
   pageSize,
   search,
@@ -434,6 +436,7 @@ export function LeadDeskDataTable({
         defaultPageSize={LEAD_DESK_DEFAULT_PAGE_SIZE}
         pageSizeOptions={LEAD_DESK_PAGE_SIZES}
         serverTotal={total}
+        serverTotalExact={totalExact}
         serverPage={page}
         serverPageSize={pageSize}
         serverSearch={search}

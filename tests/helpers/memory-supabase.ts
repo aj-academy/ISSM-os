@@ -195,10 +195,21 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
           return ascending ? c : -c;
         });
       }
+      const totalBeforeWindow = result.length;
       if (this.limitN !== null) result = result.slice(0, this.limitN);
       if (this.rangeFrom !== null && this.rangeTo !== null) {
         result = result.slice(this.rangeFrom, this.rangeTo + 1);
       }
+      if (this.head) return { data: null, error: null, count: totalBeforeWindow };
+      if (this.singleMode) {
+        if (result.length === 0) {
+          return this.singleMode === "maybe"
+            ? { data: null, error: null }
+            : { data: null, error: { code: "PGRST116", message: "no rows" } };
+        }
+        return { data: result[0], error: null };
+      }
+      return { data: result, error: null, count: this.wantCount ? totalBeforeWindow : null };
     }
     if (this.head) return { data: null, error: null, count: result.length };
     if (this.singleMode) {

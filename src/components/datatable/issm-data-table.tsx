@@ -23,7 +23,10 @@ import {
   type IssmDataTablePageSize,
   type IssmDataTableSortState,
 } from "@/lib/datatable/initialize-datatable";
-import { buildIssmServerPageMeta } from "@/lib/datatable/server-page";
+import {
+  buildIssmServerPageMeta,
+  resolveIssmServerPaginationControls,
+} from "@/lib/datatable/server-page";
 import {
   readTablePageSizePreference,
   writeTablePageSizePreference,
@@ -76,6 +79,11 @@ type IssmDataTableProps<T> = {
   columnSort?: boolean;
   /** Required when mode="server". */
   serverTotal?: number;
+  /**
+   * When mode="server", whether `serverTotal` is an exact filtered count.
+   * Defaults to true so the final page strictly disables Next (even when total % pageSize === 0).
+   */
+  serverTotalExact?: boolean;
   serverPage?: number;
   serverPageSize?: number;
   serverSearch?: string;
@@ -122,6 +130,7 @@ export function IssmDataTable<T>({
   pageLocalSort = false,
   columnSort = true,
   serverTotal = 0,
+  serverTotalExact = true,
   serverPage = 1,
   serverPageSize,
   serverSearch = "",
@@ -245,16 +254,21 @@ export function IssmDataTable<T>({
 
   // paginateIssmDataTableRows clamps out-of-range page values; use that as the source of truth.
   const safePage = windowed.page;
-  // Server lists may use estimated totals (page-window heuristic). Keep Next
-  // enabled whenever the current window is full so large desks remain reachable.
-  // Use live `rows` (not cached) so Next does not stay enabled on a stale window.
-  const serverHasMore =
-    isServer && rows.length >= visiblePageSize && safePage >= windowed.totalPages;
-  const canGoNext = isServer
-    ? safePage < windowed.totalPages || serverHasMore
-    : safePage < windowed.totalPages;
-  const nextPageTarget = serverHasMore
-    ? safePage + 1
+  const serverNav = isServer
+    ? resolveIssmServerPaginationControls({
+        safePage,
+        totalPages: windowed.totalPages,
+        rowCount: rows.length,
+        pageSize: visiblePageSize,
+        totalExact: serverTotalExact,
+        loading,
+      })
+    : null;
+  const serverHasMore = serverNav?.serverHasMore ?? false;
+  const canGoPrev = isServer ? (serverNav?.canGoPrev ?? false) : safePage > 1;
+  const canGoNext = isServer ? (serverNav?.canGoNext ?? false) : safePage < windowed.totalPages;
+  const nextPageTarget = isServer
+    ? (serverNav?.nextPageTarget ?? Math.min(windowed.totalPages, safePage + 1))
     : Math.min(windowed.totalPages, safePage + 1);
 
   // Reset table (and Users content) scroll when the visible page window changes.
@@ -349,8 +363,13 @@ export function IssmDataTable<T>({
 
   function goToPage(nextPage: number) {
     if (isServer) {
+      if (loading) return;
+      const clampedPage = serverTotalExact
+        ? Math.min(windowed.totalPages, Math.max(1, nextPage))
+        : Math.max(1, nextPage);
+      if (clampedPage === safePage) return;
       emitServerQuery({
-        page: nextPage,
+        page: clampedPage,
         pageSize: visiblePageSize,
         search,
         sort: serverEmitSort,
@@ -575,7 +594,7 @@ export function IssmDataTable<T>({
             size="icon"
             variant="outline"
             className="h-8 w-8 rounded-[2px] bg-white"
-            disabled={safePage <= 1}
+            disabled={!canGoPrev}
             aria-label="Previous page"
             data-testid="issm-datatable-prev"
             onClick={() => goToPage(Math.max(1, safePage - 1))}

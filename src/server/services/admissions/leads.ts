@@ -1003,10 +1003,6 @@ export async function listLeads(
       ? LEAD_DESK_SORT_COLUMN[sortKey]
       : "created_at";
   const orderAscending = query.sort?.direction === "asc";
-  const useKeyset =
-    Boolean(query.afterCreatedAt && query.afterId) &&
-    orderColumn === "created_at" &&
-    !orderAscending;
 
   const [timeZone, access] = await Promise.all([
     needsInstitutionTz ? getInstitutionTimezone(institutionId) : Promise.resolve(null),
@@ -1022,6 +1018,14 @@ export async function listLeads(
   // expensive at 5k–20k; PreferHead+indexes keeps this cheap for footer "of N" / page count.
   // skipCount: page-size / Next flips reuse a known exact total (faster dropdown changes).
   const wantExactCount = Boolean(access) && (!query.skipCount || countOnly);
+  // Never combine keyset cursor filter with exact COUNT: PostgREST counts only rows
+  // after the cursor, which would report a shrinking/incorrect totalExact.
+  const useKeyset =
+    Boolean(query.afterCreatedAt && query.afterId) &&
+    orderColumn === "created_at" &&
+    !orderAscending &&
+    !wantExactCount &&
+    !countOnly;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   let request: any = supabase
     .from("admission_leads")
@@ -1329,7 +1333,8 @@ export async function listLeads(
     ...res,
     ms: Date.now() - pageStartedAt,
   }));
-  const { data, error, count, ms: pageMs } = pageResult;
+  let { data, count, ms: pageMs } = pageResult;
+  const { error } = pageResult;
   if (error) {
     throwLeadListReadError(error, "page", pageMs);
   }
@@ -1344,6 +1349,42 @@ export async function listLeads(
       pageSize: query.pageSize,
       totalExact: typeof count === "number" && Number.isFinite(count) && count >= 0,
     };
+  }
+
+  let resolvedPage = query.page;
+  let resolvedFrom = from;
+  let exactTotal =
+    wantExactCount && typeof count === "number" && Number.isFinite(count) && count >= 0
+      ? count
+      : null;
+
+  // Clamp out-of-range page requests (e.g. ?page=12 when 423 records have 9 pages)
+  // back to the final valid page so the user never lands on an empty page past the end.
+  if (exactTotal != null && !useKeyset) {
+    const maxPages = Math.max(1, Math.ceil(exactTotal / query.pageSize));
+    if (resolvedPage > maxPages) {
+      resolvedPage = maxPages;
+      resolvedFrom = (resolvedPage - 1) * query.pageSize;
+      if (exactTotal > 0) {
+        const clampStartedAt = Date.now();
+        const clampedResult = await Promise.resolve(
+          request.range(resolvedFrom, resolvedFrom + query.pageSize - 1),
+        );
+        pageMs += Date.now() - clampStartedAt;
+        if (clampedResult.error) {
+          throwLeadListReadError(clampedResult.error, "page", pageMs);
+        }
+        data = clampedResult.data;
+        if (
+          typeof clampedResult.count === "number" &&
+          Number.isFinite(clampedResult.count) &&
+          clampedResult.count >= 0
+        ) {
+          count = clampedResult.count;
+          exactTotal = clampedResult.count;
+        }
+      }
+    }
   }
 
   const hydrateStartedAt = Date.now();
@@ -1362,17 +1403,15 @@ export async function listLeads(
 
   const mightHaveMore = rows.length >= query.pageSize;
   // Keyset windows report has-more relative to the requested page number (UI still page-based).
-  const totalBase = useKeyset ? Math.max(0, (query.page - 1) * query.pageSize) : from;
-  let exactTotal =
-    wantExactCount && typeof count === "number" && Number.isFinite(count) && count >= 0
-      ? count
-      : null;
+  const totalBase = useKeyset ? Math.max(0, (resolvedPage - 1) * query.pageSize) : resolvedFrom;
 
-  // Resilient count resolution: If on page 1 and returned rows are fewer than pageSize,
-  // the total is known deterministically (0 <= rows < pageSize) without depending on a
-  // full table count scan or failing if count times out under concurrent load.
-  if (exactTotal == null && from === 0 && !useKeyset && rows.length < query.pageSize) {
-    exactTotal = rows.length;
+  // Resilient count resolution: when not using keyset and fewer than pageSize rows
+  // are returned (on page 1 or any non-empty final page), total is deterministically
+  // resolvedFrom + rows.length.
+  if (exactTotal == null && !useKeyset && rows.length < query.pageSize) {
+    if (resolvedFrom === 0 || rows.length > 0) {
+      exactTotal = resolvedFrom + rows.length;
+    }
   }
 
   const total =
@@ -1390,7 +1429,7 @@ export async function listLeads(
       hydrateMs,
       countMs,
       queue: query.queue,
-      page: query.page,
+      page: resolvedPage,
     });
   } else if (pageMs + hydrateMs >= 2_000 || countMs >= 2_000) {
     logger.warn("Admissions lead list slow", {
@@ -1406,7 +1445,7 @@ export async function listLeads(
   return {
     rows,
     total,
-    page: query.page,
+    page: resolvedPage,
     pageSize: query.pageSize,
     totalExact: exactTotal != null,
   };
