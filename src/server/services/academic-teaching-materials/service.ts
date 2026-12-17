@@ -8,7 +8,6 @@ import {
 } from "@/lib/academic/teaching-materials-db-errors";
 import { AppError } from "@/lib/errors/app-error";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
-import { isServiceRoleConfigured } from "@/lib/env/server";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
@@ -16,7 +15,7 @@ import {
   validateAcademicTeachingMaterialUploadInput,
 } from "@/lib/validation/academic-teaching-materials";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { resolveTeachingMaterialFacultyNames } from "@/server/services/academic-teaching-materials/faculty-names";
 import { getFacultyAssignmentsFromSession } from "@/server/authz/academic-access";
 import { listOwnFacultyAssignmentsLabeled } from "@/server/services/academic-mapping/assignments";
 import {
@@ -157,12 +156,8 @@ async function loadNameMaps(
   const facultyIds = [...new Set(rows.map((r) => r.faculty_profile_id))];
 
   const institutionId = rows[0]?.institution_id ?? null;
-  const facultyClient =
-    facultyIds.length > 0 && institutionId && isServiceRoleConfigured()
-      ? createServiceRoleClient({ requestTimeoutMs: 6_000 })
-      : supabase;
 
-  const [subjectsRes, programmesRes, batchesRes, semestersRes, sectionsRes, facultyRes] =
+  const [subjectsRes, programmesRes, batchesRes, semestersRes, sectionsRes, facultyRes, scopedFacultyMap] =
     await Promise.all([
       subjectIds.length
         ? supabase.from("subjects").select("id, name").in("id", subjectIds).limit(subjectIds.length)
@@ -188,22 +183,16 @@ async function loadNameMaps(
         ? supabase.from("sections").select("id, name").in("id", sectionIds).limit(sectionIds.length)
         : Promise.resolve({ data: [] as Array<{ id: string; name: string | null }>, error: null }),
       facultyIds.length
-        ? (institutionId
-            ? facultyClient
-                .from("faculty_profiles")
-                .select("id, full_name")
-                .eq("institution_id", institutionId)
-                .in("id", facultyIds)
-                .limit(facultyIds.length)
-            : facultyClient
-                .from("faculty_profiles")
-                .select("id, full_name")
-                .in("id", facultyIds)
-                .limit(facultyIds.length))
+        ? supabase
+            .from("faculty_profiles")
+            .select("id, full_name")
+            .in("id", facultyIds)
+            .limit(facultyIds.length)
         : Promise.resolve({
             data: [] as Array<{ id: string; full_name: string | null }>,
             error: null,
           }),
+      resolveTeachingMaterialFacultyNames(institutionId, facultyIds),
     ]);
 
   if (
@@ -217,15 +206,19 @@ async function loadNameMaps(
     throw new AppError("INTERNAL_ERROR", "Teaching materials labels could not be loaded.");
   }
 
+  const facultyNameById = new Map<string, string | null>(scopedFacultyMap);
+  for (const r of facultyRes.data ?? []) {
+    const name = String(r.full_name ?? "").trim() || null;
+    if (name) facultyNameById.set(r.id, name);
+  }
+
   return {
     subjectNameById: new Map((subjectsRes.data ?? []).map((r) => [r.id, String(r.name ?? "")])),
     programmeNameById: new Map((programmesRes.data ?? []).map((r) => [r.id, String(r.name ?? "")])),
     batchNameById: new Map((batchesRes.data ?? []).map((r) => [r.id, String(r.name ?? "")])),
     semesterNameById: new Map((semestersRes.data ?? []).map((r) => [r.id, String(r.name ?? "")])),
     sectionNameById: new Map((sectionsRes.data ?? []).map((r) => [r.id, String(r.name ?? "")])),
-    facultyNameById: new Map(
-      (facultyRes.data ?? []).map((r) => [r.id, String(r.full_name ?? "").trim() || null]),
-    ),
+    facultyNameById,
   };
 }
 

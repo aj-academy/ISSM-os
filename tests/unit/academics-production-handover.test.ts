@@ -132,7 +132,9 @@ describe("Academics Production Handover — Phase 2 (Student), Phase 3 (Faculty)
 
   it("resolves Student Teaching Materials faculty names in a single batch and marks notifications read on open", () => {
     const tmSvc = read("src/server/services/academic-teaching-materials/service.ts");
-    expect(tmSvc).toContain("createServiceRoleClient");
+    const tmNames = read("src/server/services/academic-teaching-materials/faculty-names.ts");
+    expect(tmSvc).toContain("resolveTeachingMaterialFacultyNames");
+    expect(tmNames).toContain("createServiceRoleClient");
     const inboxUi = read("src/components/notifications/notification-inbox.tsx");
     expect(inboxUi).toContain("void handleMarkRead(item.id)");
   });

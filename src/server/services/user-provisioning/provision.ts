@@ -849,8 +849,6 @@ export async function ensureAuthAppUser(input: {
   reuseInvitedWithoutResend?: boolean;
   /** Revalidate caller-specific identity boundaries before reusing an existing account. */
   validateExistingIdentity?: (userId: string) => Promise<void>;
-  /** Bulk student import: create unconfirmed Auth user without sending an invitation email. */
-  skipInviteEmail?: boolean;
 }): Promise<ProvisionedAuthIdentity> {
   if (!isServiceRoleConfigured()) {
     throw new AppError(
@@ -944,22 +942,6 @@ export async function ensureAuthAppUser(input: {
       inviteRedirectTo: input.inviteRedirectTo,
       phase: "resend_never_activated",
     });
-  }
-
-  if (input.skipInviteEmail) {
-    const supabase = createServiceRoleClient({ requestTimeoutMs: STUDENT_AUTH_DISPATCH_TIMEOUT_MS });
-    const { data: created, error: createError } = await supabase.auth.admin.createUser({
-      email,
-      email_confirm: false,
-      user_metadata: { full_name: input.fullName },
-    });
-    if (createError || !created?.user) {
-      logger.error("Uninvited student auth create failed", { code: createError?.code ?? "create" });
-      throw new AppError("INTERNAL_ERROR", "Student account could not be initialized.");
-    }
-    const userId = created.user.id;
-    await waitForAppUser(userId, { failureCode: "AUTH_USER_SYNC_PENDING" });
-    return { id: userId, email, reused: false, provisioned: true, delivery: "REUSED" };
   }
 
   let initialClaim: StudentInviteLeaseClaimed | null = null;
@@ -1373,8 +1355,6 @@ export async function provisionAuthUser(input: {
   validateExistingIdentity?: (userId: string) => Promise<void>;
   /** Optional verified TEST data scope IDs owned/held by a TEST actor for TEST staff alignment. */
   actorScopeIds?: readonly string[];
-  /** Bulk student import: create unconfirmed Auth user without sending an invitation email. */
-  skipInviteEmail?: boolean;
 }): Promise<ProvisionedAuthIdentity> {
   const identity = await ensureAuthAppUser({
     email: input.email,
@@ -1383,9 +1363,8 @@ export async function provisionAuthUser(input: {
     existingUserId: input.existingUserId,
     inviteRedirectModule: input.inviteRedirectModule,
     verifyExistingActivation: input.role === "STUDENT",
-    reuseInvitedWithoutResend: input.reuseInvitedWithoutResend || input.skipInviteEmail,
+    reuseInvitedWithoutResend: input.reuseInvitedWithoutResend,
     validateExistingIdentity: input.validateExistingIdentity,
-    skipInviteEmail: input.skipInviteEmail,
   });
   // Student creation must also verify the app row made by the Auth trigger.
   // Some installations still default new Auth users to the first institution.

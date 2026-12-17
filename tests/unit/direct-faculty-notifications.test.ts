@@ -17,7 +17,7 @@ const MIGRATION_PATH = path.join(
   ROOT,
   "supabase",
   "migrations",
-  "20261217120000_direct_faculty_notifications.sql",
+  "20261217130000_direct_faculty_notifications.sql",
 );
 const ALLOWLIST_PATH = path.join(ROOT, "scripts", "production-migration-allowlist.txt");
 
@@ -211,8 +211,8 @@ describe("Direct Faculty Notifications — additive migration & security gates",
     );
   });
 
-  it("keeps 20261217120000_direct_faculty_notifications.sql out of Production allowlist pending owner approval", () => {
-    expect(allowlist).not.toContain("20261217120000_direct_faculty_notifications.sql");
+  it("keeps 20261217130000_direct_faculty_notifications.sql out of Production allowlist pending owner approval", () => {
+    expect(allowlist).not.toContain("20261217130000_direct_faculty_notifications.sql");
   });
 });
 

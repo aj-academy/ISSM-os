@@ -31,6 +31,7 @@ import {
   syncAppUserStatus,
   userStatusForStudent,
 } from "@/server/services/user-provisioning/provision";
+import { createUninvitedStudentAuthUser } from "@/server/services/imports/uninvited-student-auth";
 import { loadStudentPlacementsActivationSet } from "@/server/services/student-management/placements-access";
 import type { StudentProfile } from "@/types/people";
 
@@ -838,16 +839,25 @@ export async function createStudent(
     });
 
     assertCreationLeaseFresh();
+    let precreatedUserId = recoverableUserId;
+    if (options?.skipInviteEmail && !precreatedUserId) {
+      const created = await createUninvitedStudentAuthUser({
+        email: parsed.data.officialEmail,
+        fullName: parsed.data.fullName,
+        institutionId,
+      });
+      precreatedUserId = created.id;
+    }
+
     const authUser = await provisionAuthUser({
       email: parsed.data.officialEmail,
       fullName: parsed.data.fullName,
       institutionId,
       role: "STUDENT",
       actorUserId: session.user.id,
-      existingUserId: recoverableUserId,
-      // Partial student recovery reuses the existing Auth/student identity without sending another email.
-      reuseInvitedWithoutResend: Boolean(recoverableUserId) || Boolean(options?.skipInviteEmail),
-      skipInviteEmail: Boolean(options?.skipInviteEmail),
+      existingUserId: precreatedUserId,
+      // Partial student recovery or bulk import reuses the existing Auth/student identity without sending another email.
+      reuseInvitedWithoutResend: Boolean(precreatedUserId) || Boolean(options?.skipInviteEmail),
       validateExistingIdentity: async (userId) => {
         assertCreationLeaseFresh();
         const checked = await resolveExistingEmailIdentityForStudent(service, {
