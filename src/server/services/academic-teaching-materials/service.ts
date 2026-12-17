@@ -8,6 +8,7 @@ import {
 } from "@/lib/academic/teaching-materials-db-errors";
 import { AppError } from "@/lib/errors/app-error";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { isServiceRoleConfigured } from "@/lib/env/server";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
 import {
@@ -15,6 +16,7 @@ import {
   validateAcademicTeachingMaterialUploadInput,
 } from "@/lib/validation/academic-teaching-materials";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { getFacultyAssignmentsFromSession } from "@/server/authz/academic-access";
 import { listOwnFacultyAssignmentsLabeled } from "@/server/services/academic-mapping/assignments";
 import {
@@ -154,6 +156,12 @@ async function loadNameMaps(
   const sectionIds = [...new Set(targets.map((t) => t.section_id))];
   const facultyIds = [...new Set(rows.map((r) => r.faculty_profile_id))];
 
+  const institutionId = rows[0]?.institution_id ?? null;
+  const facultyClient =
+    facultyIds.length > 0 && institutionId && isServiceRoleConfigured()
+      ? createServiceRoleClient({ requestTimeoutMs: 6_000 })
+      : supabase;
+
   const [subjectsRes, programmesRes, batchesRes, semestersRes, sectionsRes, facultyRes] =
     await Promise.all([
       subjectIds.length
@@ -180,11 +188,18 @@ async function loadNameMaps(
         ? supabase.from("sections").select("id, name").in("id", sectionIds).limit(sectionIds.length)
         : Promise.resolve({ data: [] as Array<{ id: string; name: string | null }>, error: null }),
       facultyIds.length
-        ? supabase
-            .from("faculty_profiles")
-            .select("id, full_name")
-            .in("id", facultyIds)
-            .limit(facultyIds.length)
+        ? (institutionId
+            ? facultyClient
+                .from("faculty_profiles")
+                .select("id, full_name")
+                .eq("institution_id", institutionId)
+                .in("id", facultyIds)
+                .limit(facultyIds.length)
+            : facultyClient
+                .from("faculty_profiles")
+                .select("id, full_name")
+                .in("id", facultyIds)
+                .limit(facultyIds.length))
         : Promise.resolve({
             data: [] as Array<{ id: string; full_name: string | null }>,
             error: null,

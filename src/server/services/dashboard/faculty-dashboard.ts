@@ -222,3 +222,112 @@ export function emptyFacultyDashboard(): FacultyDashboardDto {
     institutionTimezone: null,
   };
 }
+
+export type FacultyAssignedStudentRow = {
+  id: string;
+  registerNumber: string;
+  fullName: string;
+  groupLabel: string;
+};
+
+/**
+ * Returns students actively enrolled in the logged-in Faculty member's assigned classes,
+ * strictly scoped to the Faculty member's active assignments and selected campus.
+ */
+export async function listOwnFacultyAssignedStudents(): Promise<FacultyAssignedStudentRow[]> {
+  if (!isPublicSupabaseConfigured()) {
+    return [];
+  }
+  const session = await requireRole(["FACULTY"]);
+  const supabase = await createAuthenticatedServerClient();
+  let campusId: string | null = null;
+  try {
+    campusId = await resolveActorCampusIdForSession(session);
+  } catch {
+    campusId = null;
+  }
+
+  const { data: profile } = await supabase
+    .from("faculty_profiles")
+    .select("id")
+    .eq("user_id", session.user.id)
+    .maybeSingle();
+  if (!profile) {
+    return [];
+  }
+
+  let assignmentsQuery = supabase
+    .from("faculty_assignments")
+    .select(
+      campusId
+        ? "programme_id, batch_id, semester_id, section_id, sections!inner(id, campus_id)"
+        : "programme_id, batch_id, semester_id, section_id",
+    )
+    .eq("faculty_profile_id", profile.id)
+    .eq("status", "ACTIVE")
+    .limit(100);
+  if (campusId) {
+    assignmentsQuery = assignmentsQuery.eq("sections.campus_id", campusId);
+  }
+  const { data: assignments, error: assignmentError } = await assignmentsQuery;
+  if (assignmentError) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const assignmentRows = (assignments ?? []) as unknown as Array<{
+    programme_id: string;
+    batch_id: string;
+    semester_id: string;
+    section_id: string;
+  }>;
+  if (assignmentRows.length === 0) {
+    return [];
+  }
+
+  const scopeOrFilter = assignmentScopeOrFilter(assignmentRows);
+  const { data: enrolments, error: enrolError } = await supabase
+    .from("student_academic_enrolments")
+    .select(
+      "student_profile_id, programmes(name), batches(name), semesters(name), sections(name), student_profiles!inner(id, register_number, full_name, status)",
+    )
+    .eq("status", "ACTIVE")
+    .or(scopeOrFilter)
+    .limit(1000);
+  if (enrolError) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const byStudentId = new Map<string, FacultyAssignedStudentRow>();
+  for (const row of (enrolments ?? []) as unknown as Array<{
+    student_profile_id: string;
+    programmes: unknown;
+    batches: unknown;
+    semesters: unknown;
+    sections: unknown;
+    student_profiles:
+      | { id: string; register_number: string; full_name: string; status: string }
+      | Array<{ id: string; register_number: string; full_name: string; status: string }>;
+  }>) {
+    const sp = Array.isArray(row.student_profiles) ? row.student_profiles[0] : row.student_profiles;
+    if (!sp || sp.status !== "ACTIVE") continue;
+    const id = String(sp.id);
+    if (byStudentId.has(id)) continue;
+    const groupLabel = [
+      nameOf(row.programmes),
+      nameOf(row.batches),
+      nameOf(row.semesters),
+      nameOf(row.sections),
+    ]
+      .filter((part) => part && part !== "—")
+      .join(" · ");
+    byStudentId.set(id, {
+      id,
+      registerNumber: String(sp.register_number ?? ""),
+      fullName: String(sp.full_name ?? ""),
+      groupLabel: groupLabel || "—",
+    });
+  }
+
+  return [...byStudentId.values()].sort(
+    (a, b) => a.registerNumber.localeCompare(b.registerNumber) || a.fullName.localeCompare(b.fullName),
+  );
+}

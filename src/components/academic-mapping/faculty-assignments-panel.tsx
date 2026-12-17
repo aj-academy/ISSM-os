@@ -361,7 +361,7 @@ export function FacultyAssignmentsPanel({
       fetchGenRef.current += 1;
       abortRef.current?.abort();
       const baseAuth = propAuthKeyRef.current;
-      const nextAuthKey = campusId ? withSoftDeskAuthCampus(baseAuth, campusId) : baseAuth;
+      const nextAuthKey = withSoftDeskAuthCampus(baseAuth, campusId ?? "ALL");
       pageCacheRef.current.bindAuthKey(nextAuthKey);
       activeAuthRef.current = nextAuthKey;
       setEffectiveAuthKey(nextAuthKey);
@@ -428,9 +428,8 @@ export function FacultyAssignmentsPanel({
         pageCacheRef.current.clear();
         void loadAssignments(
           { page: 1 },
-          { bypassCache: true, includeOptions: true },
+          { bypassCache: true, includeOptions: false },
         );
-        routerRef.current.refresh();
       }
     }
     window.addEventListener("issm:mapping-assignment-saved", onSaved);
@@ -506,7 +505,6 @@ export function FacultyAssignmentsPanel({
         setEditing(null);
         pageCacheRef.current.clear();
         await loadAssignments({}, { bypassCache: true });
-        router.refresh();
       } else {
         toast.error(academicFeedbackMessage(res.message, "Unable to update assignment."));
       }
@@ -528,7 +526,6 @@ export function FacultyAssignmentsPanel({
         toast.success("Faculty assignment deactivated. Historical records are preserved.");
         pageCacheRef.current.clear();
         await loadAssignments({}, { bypassCache: true });
-        router.refresh();
       } else {
         toast.error(academicFeedbackMessage(res.message, "Unable to deactivate assignment."));
       }
@@ -552,7 +549,6 @@ export function FacultyAssignmentsPanel({
         toast.success("Faculty assignment reactivated successfully.");
         pageCacheRef.current.clear();
         await loadAssignments({}, { bypassCache: true });
-        router.refresh();
       } else {
         toast.error(academicFeedbackMessage(res.message, "Unable to reactivate assignment."));
       }

@@ -9,7 +9,9 @@ import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { importConfirmMode } from "@/lib/imports/confirm-mode";
 import { createFaculty } from "@/server/services/faculty-management/faculty";
+import { createInitialEnrolment } from "@/server/services/academic-mapping/enrolments";
 import { createStudent } from "@/server/services/student-management/students";
+import type { PendingAcademicMapping } from "@/types/people";
 
 const PROCESS_BATCH_SIZE = 20;
 const CONFIRM_LOCK_TTL_MS = 90_000;
@@ -89,10 +91,33 @@ export async function confirmImportJob(jobId: string) {
       .limit(PROCESS_BATCH_SIZE);
 
     for (const row of rows ?? []) {
-      const identity = (row.normalized_payload as { identity?: Record<string, unknown> }).identity ?? {};
+      const payload = row.normalized_payload as {
+        identity?: Record<string, unknown>;
+        pendingAcademicMapping?: PendingAcademicMapping | null;
+      };
+      const identity = payload.identity ?? {};
+      const mapping = payload.pendingAcademicMapping ?? null;
       try {
         if (job.type === "STUDENT") {
-          await createStudent(identity);
+          // Bulk import creates the student profile/identity WITHOUT auto-sending invite emails.
+          const created = await createStudent(identity, undefined, { skipInviteEmail: true });
+          if (
+            mapping?.programmeId &&
+            mapping?.academicYearId &&
+            mapping?.batchId &&
+            mapping?.semesterId &&
+            mapping?.sectionId
+          ) {
+            await createInitialEnrolment({
+              studentProfileId: created.id,
+              programmeId: mapping.programmeId,
+              academicYearId: mapping.academicYearId,
+              batchId: mapping.batchId,
+              semesterId: mapping.semesterId,
+              sectionId: mapping.sectionId,
+              specializationId: mapping.specializationId ?? null,
+            });
+          }
         } else {
           await createFaculty(identity);
         }

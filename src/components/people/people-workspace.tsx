@@ -434,6 +434,29 @@ export function PeopleWorkspace({
     registerNumber: string;
   } | null>(null);
   const [bulkPending, startBulk] = useTransition();
+  const [inviteConfirmIds, setInviteConfirmIds] = useState<string[] | null>(null);
+  const [inviteSubmitting, setInviteSubmitting] = useState(false);
+  const [inviteSummary, setInviteSummary] = useState<{
+    requested: number;
+    sent: number;
+    alreadyActivated: number;
+    cooldown: number;
+    ineligible: number;
+    failed: number;
+    results: Array<{
+      studentProfileId: string;
+      registerNumber: string;
+      fullName: string;
+      officialEmail: string;
+      status: string;
+      message: string;
+    }>;
+  } | null>(null);
+  const [activatingPlacementsId, setActivatingPlacementsId] = useState<string | null>(null);
+  const [workspaceNotice, setWorkspaceNotice] = useState<{
+    tone: "success" | "error";
+    text: string;
+  } | null>(null);
   const { ask, report } = useGuardedMutation();
   const base = kind === "students" ? "/academics/admin/students" : "/academics/admin/faculty";
   const title = kind === "students" ? "Student Desk" : "Academic Staff & Faculty Desk";
@@ -1160,7 +1183,7 @@ export function PeopleWorkspace({
       prefetchAbortRef.current?.abort();
       pageBoundaryByPageRef.current = new Map();
       const baseAuth = propAuthKeyRef.current;
-      const nextAuthKey = campusId ? withSoftDeskAuthCampus(baseAuth, campusId) : baseAuth;
+      const nextAuthKey = withSoftDeskAuthCampus(baseAuth, campusId ?? "ALL");
       pageCacheRef.current.bindAuthKey(nextAuthKey);
       activeAuthRef.current = nextAuthKey;
       setEffectiveAuthKey(nextAuthKey);
@@ -1300,10 +1323,44 @@ export function PeopleWorkspace({
         }
       />
 
+      {workspaceNotice ? (
+        <div
+          role={workspaceNotice.tone === "error" ? "alert" : "status"}
+          className={
+            workspaceNotice.tone === "error"
+              ? "rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-[13px] text-destructive"
+              : "rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-[13px] text-emerald-900"
+          }
+        >
+          {workspaceNotice.text}
+        </div>
+      ) : null}
+
       {selected.length > 0 ? (
         <div className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--issm-brand)]/30 bg-[var(--issm-surface)] px-3 py-2 text-[13px] shadow-lg">
-          <p className="font-semibold text-[var(--issm-ink)]">{selected.length} selected</p>
+          <p className="font-semibold text-[var(--issm-ink)]">
+            {selected.length} selected
+            {kind === "students" && selected.length > 50 ? (
+              <span className="ml-2 text-[12px] font-normal text-destructive">
+                (max 50 per invitation send)
+              </span>
+            ) : null}
+          </p>
           <div className="flex flex-wrap gap-2">
+            {kind === "students" ? (
+              <Button
+                type="button"
+                size="compact"
+                disabled={bulkPending || inviteSubmitting || selected.length > 50}
+                onClick={() => {
+                  setWorkspaceNotice(null);
+                  setInviteConfirmIds([...selected]);
+                }}
+                data-action="BULK_SEND_INVITATIONS"
+              >
+                Send Invitations ({Math.min(selected.length, 50)})
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="compact"
@@ -1440,6 +1497,58 @@ export function PeopleWorkspace({
                   }
                 : undefined
             }
+            onSendInvite={
+              kind === "students"
+                ? (row) => {
+                    setWorkspaceNotice(null);
+                    setInviteConfirmIds([String(row.id)]);
+                  }
+                : undefined
+            }
+            onActivatePlacements={
+              kind === "students"
+                ? async (row) => {
+                    const id = String(row.id);
+                    setActivatingPlacementsId(id);
+                    setWorkspaceNotice(null);
+                    try {
+                      const res = await fetch("/api/academics/students/placements-access", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ studentProfileId: id }),
+                      });
+                      const json = (await res.json().catch(() => null)) as
+                        | { message?: string; error?: string }
+                        | null;
+                      if (!res.ok) {
+                        setWorkspaceNotice({
+                          tone: "error",
+                          text: json?.error || "Placements access could not be activated.",
+                        });
+                        return;
+                      }
+                      setRows((prev) =>
+                        prev.map((item) =>
+                          String(item.id) === id ? { ...item, placements_activated: true } : item,
+                        ),
+                      );
+                      pageCacheRef.current.clear();
+                      setWorkspaceNotice({
+                        tone: "success",
+                        text: json?.message || "Placements access activated.",
+                      });
+                    } catch {
+                      setWorkspaceNotice({
+                        tone: "error",
+                        text: "Network error while activating Placements access.",
+                      });
+                    } finally {
+                      setActivatingPlacementsId(null);
+                    }
+                  }
+                : undefined
+            }
+            activatingPlacementsId={activatingPlacementsId}
             onDelete={(row) => setConfirmDelete(row)}
             renderInactiveAction={(row) => (
               <StatusButton kind={kind} id={String(row.id)} current={String(row.status)} />
@@ -1524,6 +1633,150 @@ export function PeopleWorkspace({
             Preferred workflow: Admin creates / enrols the student → student logs in → completes
             contact details and uploads documents. Admin Add Student remains available for exceptions.
           </p>
+        </AcademicDialog>
+      ) : null}
+
+      {kind === "students" && inviteConfirmIds ? (
+        <AcademicDialog
+          title="Confirm Student Invitations"
+          description={`Send login activation invitations to ${inviteConfirmIds.length} selected ${inviteConfirmIds.length === 1 ? "student" : "students"}? Invitations are dispatched sequentially respecting cooldown and existing account checks.`}
+          size="sm"
+          onClose={() => {
+            if (!inviteSubmitting) setInviteConfirmIds(null);
+          }}
+          footer={
+            <>
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                disabled={inviteSubmitting}
+                onClick={() => setInviteConfirmIds(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                loading={inviteSubmitting}
+                onClick={async () => {
+                  const ids = inviteConfirmIds;
+                  setInviteSubmitting(true);
+                  setWorkspaceNotice(null);
+                  try {
+                    const res = await fetch("/api/academics/students/invitations", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ studentProfileIds: ids }),
+                    });
+                    const json = (await res.json().catch(() => null)) as
+                      | (NonNullable<typeof inviteSummary> & { error?: string })
+                      | null;
+                    setInviteConfirmIds(null);
+                    if (!res.ok || !json) {
+                      setWorkspaceNotice({
+                        tone: "error",
+                        text: json?.error || "Invitations could not be dispatched.",
+                      });
+                      return;
+                    }
+                    setInviteSummary(json);
+                    setSelectedIds([]);
+                    pageCacheRef.current.clear();
+                    void loadStudentsJson({ page });
+                  } catch {
+                    setInviteConfirmIds(null);
+                    setWorkspaceNotice({
+                      tone: "error",
+                      text: "Network error while sending student invitations.",
+                    });
+                  } finally {
+                    setInviteSubmitting(false);
+                  }
+                }}
+              >
+                Confirm &amp; Send ({inviteConfirmIds.length})
+              </Button>
+            </>
+          }
+        >
+          <p className="text-[13px] text-[var(--issm-ink)]">
+            Recipient count: <strong>{inviteConfirmIds.length}</strong> (maximum 50 per send).
+          </p>
+          <p className="mt-1 text-[12px] text-[var(--issm-muted)]">
+            Already-activated students and emails inside the 5-minute cooldown window are skipped
+            automatically without creating duplicate accounts.
+          </p>
+        </AcademicDialog>
+      ) : null}
+
+      {kind === "students" && inviteSummary ? (
+        <AcademicDialog
+          title="Student Invitation Results"
+          description={`Processed ${inviteSummary.requested} selected ${inviteSummary.requested === 1 ? "student" : "students"}.`}
+          size="md"
+          onClose={() => setInviteSummary(null)}
+          footer={
+            <>
+              {inviteSummary.failed > 0 ? (
+                <Button
+                  type="button"
+                  size="compact"
+                  variant="outline"
+                  onClick={() => {
+                    const failedIds = inviteSummary.results
+                      .filter((r) => r.status === "FAILED")
+                      .map((r) => r.studentProfileId);
+                    setInviteSummary(null);
+                    if (failedIds.length > 0) setInviteConfirmIds(failedIds);
+                  }}
+                >
+                  Retry Failed ({inviteSummary.failed})
+                </Button>
+              ) : null}
+              <Button type="button" size="compact" onClick={() => setInviteSummary(null)}>
+                Close
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3 text-[13px]">
+            <div className="flex flex-wrap gap-2 text-[12px]">
+              <span className="rounded bg-emerald-50 px-2 py-0.5 font-medium text-emerald-800">
+                Sent: {inviteSummary.sent}
+              </span>
+              <span className="rounded bg-blue-50 px-2 py-0.5 font-medium text-blue-800">
+                Already Activated: {inviteSummary.alreadyActivated}
+              </span>
+              <span className="rounded bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
+                Cooldown: {inviteSummary.cooldown}
+              </span>
+              {inviteSummary.failed > 0 ? (
+                <span className="rounded bg-rose-50 px-2 py-0.5 font-medium text-rose-800">
+                  Failed: {inviteSummary.failed}
+                </span>
+              ) : null}
+              {inviteSummary.ineligible > 0 ? (
+                <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+                  Ineligible: {inviteSummary.ineligible}
+                </span>
+              ) : null}
+            </div>
+            <ul className="max-h-[240px] space-y-1.5 overflow-y-auto rounded border border-[var(--issm-line)] p-2 text-[12px]">
+              {inviteSummary.results.map((r) => (
+                <li key={r.studentProfileId} className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="font-medium text-[var(--issm-ink)]">{r.fullName}</span>
+                    {r.registerNumber ? (
+                      <span className="ml-1 text-[var(--issm-muted)]">({r.registerNumber})</span>
+                    ) : null}
+                    <p className="m-0 text-[11px] text-[var(--issm-muted)]">{r.message}</p>
+                  </div>
+                  <span className="shrink-0 font-semibold text-[var(--issm-ink)]">{r.status}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </AcademicDialog>
       ) : null}
 

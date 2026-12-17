@@ -60,13 +60,6 @@ export const coordinatorNavLinks: NavLink[] = [
     group: "Operations",
   },
   {
-    href: academicsPath("/academics/coordinator/announcements"),
-    label: "Announcements",
-    key: "announcements",
-    icon: "Megaphone",
-    group: "Operations",
-  },
-  {
     href: academicsPath("/academics/coordinator/reports"),
     label: "Reports",
     key: "reports",
@@ -147,13 +140,6 @@ export const facultyNavLinks: NavLink[] = [
     group: "My Work",
   },
   {
-    href: academicsPath("/academics/faculty/announcements"),
-    label: "Announcements",
-    key: "announcements",
-    icon: "Megaphone",
-    group: "My Work",
-  },
-  {
     href: academicsPath("/academics/faculty/profile"),
     label: "Profile",
     key: "profile",
@@ -217,13 +203,6 @@ export const studentNavLinks: NavLink[] = [
     label: "Teaching Materials",
     key: "teaching-materials",
     icon: "BookOpen",
-    group: "My Academics",
-  },
-  {
-    href: academicsPath("/academics/student/announcements"),
-    label: "Announcements",
-    key: "announcements",
-    icon: "Megaphone",
     group: "My Academics",
   },
   {

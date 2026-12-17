@@ -217,7 +217,7 @@ export async function submitAttendanceAction(input: {
       await submitAttendanceSessionComplete(parsed.data.sessionId);
       return { sessionId: parsed.data.sessionId };
     },
-    "faculty",
+    "broad",
   );
 }
 

@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { AcademicsDeskKpiChips } from "@/components/academics/desk/academics-desk-kpi-chips";
 import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import {
   AcademicIconAction,
@@ -17,8 +16,8 @@ import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import { openPeriodWiseAttendanceAction } from "@/server/actions/attendance";
 import type { FacultyPeriodClassOption } from "@/types/attendance";
 
-export type FacultyAttendanceStatusFilter =
-  | "ALL"
+export type FacultyAttendanceCardFilter = "ALL" | "CONDUCTED" | "SUBMITTED" | "DRAFT" | "UPCOMING";
+type FacultyAttendanceStatusKey =
   | "UPCOMING"
   | "ELIGIBLE"
   | "DRAFT"
@@ -32,7 +31,7 @@ type OccurrenceRow = FacultyPeriodClassOption & {
   sectionLabel: string;
   conductedLabel: string;
   submittedLabel: string;
-  statusKey: FacultyAttendanceStatusFilter;
+  statusKey: FacultyAttendanceStatusKey;
 };
 
 function periodCanMarkNotConducted(row: FacultyPeriodClassOption) {
@@ -46,7 +45,7 @@ function isNotConductedViewOnly(row: FacultyPeriodClassOption) {
   return Boolean(row.conductStatus && row.conductStatus !== "CONDUCTED");
 }
 
-function resolveStatusKey(row: FacultyPeriodClassOption): FacultyAttendanceStatusFilter {
+function resolveStatusKey(row: FacultyPeriodClassOption): FacultyAttendanceStatusKey {
   if (row.collegeLeave) return "LEAVE";
   if (row.conductStatus && row.conductStatus !== "CONDUCTED") return "NOT_CONDUCTED";
   if (row.sessionStatus === "SUBMITTED" || row.sessionStatus === "LOCKED") return "SUBMITTED";
@@ -62,9 +61,9 @@ function sectionContextLabel(row: FacultyPeriodClassOption) {
 }
 
 export function FacultyAttendanceLanding({
-  today,
-  fromDate,
-  toDate,
+  today: _today,
+  fromDate: _fromDate,
+  toDate: _toDate,
   occurrences,
   dateError,
   summary,
@@ -87,7 +86,7 @@ export function FacultyAttendanceLanding({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(dateError ?? null);
-  const [statusFilter, setStatusFilter] = useState<FacultyAttendanceStatusFilter>("ALL");
+  const [statusFilter, setStatusFilter] = useState<FacultyAttendanceCardFilter>("ALL");
   const [notConductedTarget, setNotConductedTarget] = useState<FacultyPeriodClassOption | null>(
     null,
   );
@@ -134,22 +133,24 @@ export function FacultyAttendanceLanding({
     const rows =
       statusFilter === "ALL"
         ? mappedRows
-        : mappedRows.filter((row) => row.statusKey === statusFilter);
+        : statusFilter === "CONDUCTED"
+          ? mappedRows.filter((row) => row.conductedLabel === "Yes")
+          : mappedRows.filter((row) => row.statusKey === statusFilter);
     return rows.map((row, index) => ({ ...row, sno: index + 1 }));
   }, [mappedRows, statusFilter]);
 
   const liveKpis = useMemo(() => {
-    let upcoming = 0;
-    let eligible = 0;
-    let draft = 0;
+    let conducted = 0;
     let submitted = 0;
+    let draft = 0;
+    let upcoming = 0;
     for (const row of mappedRows) {
-      if (row.statusKey === "UPCOMING") upcoming += 1;
-      if (row.statusKey === "ELIGIBLE") eligible += 1;
-      if (row.statusKey === "DRAFT") draft += 1;
+      if (row.conductedLabel === "Yes") conducted += 1;
       if (row.statusKey === "SUBMITTED") submitted += 1;
+      if (row.statusKey === "DRAFT") draft += 1;
+      if (row.statusKey === "UPCOMING") upcoming += 1;
     }
-    return { upcoming, eligible, draft, submitted };
+    return { conducted, submitted, draft, upcoming };
   }, [mappedRows]);
 
   const columns = useMemo<IssmDataTableColumn<OccurrenceRow>[]>(
@@ -174,13 +175,6 @@ export function FacultyAttendanceLanding({
     ],
     [institutionTimeZone],
   );
-
-  function pushRange(nextFrom: string, nextTo: string) {
-    const params = new URLSearchParams();
-    params.set("from", nextFrom);
-    params.set("to", nextTo);
-    router.push(`/academics/faculty/attendance?${params.toString()}`);
-  }
 
   function openPeriod(row: FacultyPeriodClassOption) {
     if (row.collegeLeave) {
@@ -223,91 +217,46 @@ export function FacultyAttendanceLanding({
         description="Scheduled teaching periods — one row per class occurrence."
       >
         <div className="space-y-3">
-          <AcademicsDeskKpiChips
-            ariaLabel="Faculty attendance summary"
-            items={[
-              {
-                key: "teaching",
-                label: "Teaching assignments",
-                value: summary?.teachingAssignmentCount ?? summary?.assignedClasses ?? null,
-                active: true,
-              },
-              {
-                key: "conducted",
-                label: "Conducted",
-                value: summary?.sessionsConducted ?? null,
-              },
-              {
-                key: "submitted",
-                label: "Submitted",
-                value: summary?.sessionsSubmitted ?? liveKpis.submitted,
-              },
-              { key: "draft", label: "Draft", value: summary?.sessionsDraft ?? liveKpis.draft },
-              { key: "eligible", label: "Eligible now", value: liveKpis.eligible },
-              { key: "upcoming", label: "Upcoming", value: liveKpis.upcoming },
-            ]}
-          />
-
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1">
-              <label
-                htmlFor="attendance-from"
-                className="block text-[12px] font-semibold text-[var(--issm-muted)]"
-              >
-                From
-              </label>
-              <input
-                id="attendance-from"
-                type="date"
-                max={toDate}
-                value={fromDate}
-                onChange={(e) => pushRange(e.target.value, toDate)}
-                className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-3 text-[13px]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label
-                htmlFor="attendance-to"
-                className="block text-[12px] font-semibold text-[var(--issm-muted)]"
-              >
-                To
-              </label>
-              <input
-                id="attendance-to"
-                type="date"
-                min={fromDate}
-                value={toDate}
-                onChange={(e) => pushRange(fromDate, e.target.value)}
-                className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-3 text-[13px]"
-              />
-            </div>
-            <div className="space-y-1">
-              <label
-                htmlFor="attendance-status"
-                className="block text-[12px] font-semibold text-[var(--issm-muted)]"
-              >
-                Status
-              </label>
-              <select
-                id="attendance-status"
-                value={statusFilter}
-                onChange={(e) =>
-                  setStatusFilter(e.target.value as FacultyAttendanceStatusFilter)
-                }
-                className="h-[34px] rounded-md border border-[var(--issm-line)] bg-white px-3 text-[13px]"
-              >
-                <option value="ALL">All</option>
-                <option value="UPCOMING">Upcoming</option>
-                <option value="ELIGIBLE">Eligible</option>
-                <option value="DRAFT">Draft</option>
-                <option value="SUBMITTED">Submitted</option>
-                <option value="NOT_CONDUCTED">Not conducted</option>
-                <option value="LEAVE">College leave</option>
-              </select>
-            </div>
-            <p className="pb-2 text-[12px] text-[var(--issm-muted)]">
-              Institution-local today: {formatDisplayDate(today, { timeZone: institutionTimeZone })}
-            </p>
+          <div
+            role="group"
+            aria-label="Faculty attendance summary"
+            className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5"
+          >
+            {(
+              [
+                {
+                  key: "ALL" as const,
+                  label: "Teaching Assignments",
+                  value: summary?.teachingAssignmentCount ?? summary?.assignedClasses ?? mappedRows.length,
+                },
+                { key: "CONDUCTED" as const, label: "Conducted", value: liveKpis.conducted },
+                { key: "SUBMITTED" as const, label: "Submitted", value: liveKpis.submitted },
+                { key: "DRAFT" as const, label: "Draft", value: liveKpis.draft },
+                { key: "UPCOMING" as const, label: "Upcoming", value: liveKpis.upcoming },
+              ] as const
+            ).map((card) => {
+              const active = statusFilter === card.key;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(card.key)}
+                  className={
+                    active
+                      ? "rounded-lg border-2 border-[var(--issm-brand)] bg-rose-50/40 px-3.5 py-2.5 text-left transition-colors"
+                      : "rounded-lg border border-[var(--issm-line)] bg-white px-3.5 py-2.5 text-left transition-colors hover:bg-slate-50"
+                  }
+                >
+                  <span className="block text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                    {card.label}
+                  </span>
+                  <span className="mt-0.5 block text-[20px] font-bold text-[var(--issm-ink)]">
+                    {card.value}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
           {error ? <p className="text-[13px] text-destructive">{error}</p> : null}

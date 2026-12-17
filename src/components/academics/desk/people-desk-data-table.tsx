@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { ArrowUpRight, Mail } from "lucide-react";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { AdmissionsStatusBadge } from "@/components/admissions/ui";
+import { Button } from "@/components/ui/button";
 import {
   AcademicIconAction,
   AcademicIconActions,
@@ -53,6 +55,9 @@ export type PeopleDeskDataTableProps = {
   onView: (id: string) => void;
   onAcademic?: (id: string) => void;
   onDocuments?: (row: Row) => void;
+  onSendInvite?: (row: Row) => void;
+  onActivatePlacements?: (row: Row) => void;
+  activatingPlacementsId?: string | null;
   onDelete: (row: Row) => void;
   renderInactiveAction?: (row: Row) => ReactNode;
   toolbarEnd?: ReactNode;
@@ -82,6 +87,9 @@ export function PeopleDeskDataTable({
   onView,
   onAcademic,
   onDocuments,
+  onSendInvite,
+  onActivatePlacements,
+  activatingPlacementsId,
   onDelete,
   renderInactiveAction,
   toolbarEnd,
@@ -132,6 +140,25 @@ export function PeopleDeskDataTable({
           getValue: (row) => String(row.status ?? ""),
           className: "whitespace-nowrap",
         },
+        ...(kind === "students"
+          ? [
+              {
+                key: "invitation_status",
+                label: "Invitation",
+                sortable: false,
+                getValue: (row: Row) => String(row.invitation_status ?? "NOT_INVITED"),
+                className: "whitespace-nowrap",
+              },
+              {
+                key: "placements",
+                label: "Placements",
+                sortable: false,
+                getValue: (row: Row) =>
+                  row.placements_activated ? "Placements Activated" : "Not Activated",
+                className: "whitespace-nowrap",
+              },
+            ]
+          : []),
         {
           key: "actions",
           label: "Actions",
@@ -261,8 +288,72 @@ export function PeopleDeskDataTable({
                   tone={statusTone(rowStatus)}
                 />
               </td>
+              {kind === "students" ? (
+                <>
+                  <td className="whitespace-nowrap">
+                    {(() => {
+                      const inv = String(row.invitation_status ?? "NOT_INVITED");
+                      const label =
+                        inv === "ACTIVATED"
+                          ? "Activated"
+                          : inv === "INVITED"
+                            ? "Invited"
+                            : inv === "COOLDOWN"
+                              ? "Recently Sent"
+                              : inv === "FAILED"
+                                ? "Failed"
+                                : "Not Invited";
+                      const tone =
+                        inv === "ACTIVATED"
+                          ? "success"
+                          : inv === "INVITED" || inv === "COOLDOWN"
+                            ? "info"
+                            : inv === "FAILED"
+                              ? "danger"
+                              : "neutral";
+                      return <AdmissionsStatusBadge label={label} tone={tone} />;
+                    })()}
+                  </td>
+                  <td className="whitespace-nowrap">
+                    {row.placements_activated ? (
+                      <AdmissionsStatusBadge label="Placements Activated" tone="success" />
+                    ) : rowStatus === "ACTIVE" && onActivatePlacements ? (
+                      <Button
+                        type="button"
+                        size="compact"
+                        variant="outline"
+                        disabled={activatingPlacementsId === id}
+                        onClick={() => onActivatePlacements(row)}
+                        data-action="MOVE_TO_PLACEMENTS"
+                        data-record-id={id}
+                      >
+                        <ArrowUpRight className="mr-1 h-3.5 w-3.5" aria-hidden />
+                        {activatingPlacementsId === id ? "Activating…" : "Move to Placements"}
+                      </Button>
+                    ) : (
+                      <span className="text-[12px] text-[var(--issm-muted)]">—</span>
+                    )}
+                  </td>
+                </>
+              ) : null}
               <td className="academic-col-actions">
                 <AcademicIconActions>
+                  {kind === "students" &&
+                  rowStatus === "ACTIVE" &&
+                  String(row.invitation_status ?? "") !== "ACTIVATED" &&
+                  onSendInvite ? (
+                    <button
+                      type="button"
+                      title={`Send invite to ${name}`}
+                      aria-label={`Send invite to ${name}`}
+                      data-action="SEND_INVITE"
+                      data-record-id={id}
+                      onClick={() => onSendInvite(row)}
+                      className="inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--issm-line)] bg-white text-[var(--issm-ink)] hover:bg-slate-50"
+                    >
+                      <Mail className="h-3.5 w-3.5" aria-hidden />
+                    </button>
+                  ) : null}
                   {isTeachingProfile ? (
                     <AcademicIconAction
                       label={`Edit ${name}`}

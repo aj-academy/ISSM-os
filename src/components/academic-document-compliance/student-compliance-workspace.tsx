@@ -2,15 +2,12 @@
 import { formatDisplayDate } from "@/lib/datetime/display-format";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  AcademicIconAction,
-  AcademicIconActions,
-} from "@/components/academic/academic-icon-action";
-import { DocumentsWorkspace } from "@/components/academic-documents/documents-workspace";
 import { UploadSubmissionModal } from "@/components/academic-document-compliance/upload-submission-modal";
 import { TableHeaderFilter } from "@/components/data-table";
+import { Download, Eye, MoreVertical, Pencil, Upload } from "lucide-react";
+import { AcademicDialog } from "@/components/academic/academic-dialog";
+import { Button } from "@/components/ui/button";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import {
@@ -45,6 +42,8 @@ export function StudentComplianceWorkspace({
   const [liveQuery, setLiveQuery] = useState(query);
   const [jsonPending, setJsonPending] = useState(false);
   const [uploadItem, setUploadItem] = useState<AcademicComplianceChecklistItem | null>(null);
+  const [viewItem, setViewItem] = useState<AcademicComplianceChecklistItem | null>(null);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pageCacheRef = useRef(
     new SoftDeskPageCache<AcademicComplianceChecklistItem>({ ttlMs: 120_000, maxEntries: 32 }),
@@ -180,11 +179,6 @@ export function StudentComplianceWorkspace({
     }
   }
 
-  const tabs = [
-    { id: "checklist" as const, label: "Requests" },
-    { id: "repository" as const, label: "Uploaded files" },
-  ];
-
   const columns = useMemo<IssmDataTableColumn<AcademicComplianceChecklistItem>[]>(
     () => [
       {
@@ -243,36 +237,10 @@ export function StudentComplianceWorkspace({
   return (
     <div className="space-y-4">
       <p className="m-0 text-[13px] text-[var(--issm-muted)]">
-        Submit documents Academic Admin has requested, and review files you have already uploaded.
+        Review and submit documents requested by Academic Admin.
       </p>
 
-      <nav
-        aria-label="Student documents sections"
-        className="flex flex-wrap gap-1 border-b border-[var(--issm-line)] pb-1"
-      >
-        {tabs.map((tab) => {
-          const active = data.tab === tab.id;
-          return (
-            <Link
-              key={tab.id}
-              href={hrefFor({ tab: tab.id, page: 1 })}
-              aria-current={active ? "page" : undefined}
-              className={
-                active
-                  ? "rounded-md bg-secondary px-3 py-1.5 text-sm font-medium text-foreground"
-                  : "rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-secondary/50"
-              }
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-      </nav>
-
-      {data.tab === "repository" ? (
-        <DocumentsWorkspace {...data.repository} />
-      ) : (
-        <div className="space-y-4">
+      <div className="space-y-4">
           {data.message && !data.loadError ? (
             <div
               role="status"
@@ -362,40 +330,149 @@ export function StudentComplianceWorkspace({
                   <td>{ACADEMIC_COMPLIANCE_CHECKLIST_STATUS_LABELS[item.checklistStatus]}</td>
                   <td>{item.dueAt ? formatDisplayDate(item.dueAt) : "—"}</td>
                   <td className="academic-col-actions text-right">
-                    <AcademicIconActions>
-                      {item.canUpload ? (
-                        <AcademicIconAction
-                          label={`Upload ${item.title}`}
-                          icon="upload"
-                          disabled={pending || data.persistence !== "READY"}
-                          onClick={() => setUploadItem(item)}
-                        />
+                    <div className="relative inline-block text-left">
+                      <button
+                        type="button"
+                        aria-label={`Actions for ${item.title}`}
+                        aria-haspopup="menu"
+                        aria-expanded={openMenuId === item.requirementId}
+                        onClick={() =>
+                          setOpenMenuId((cur) =>
+                            cur === item.requirementId ? null : item.requirementId,
+                          )
+                        }
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-[var(--issm-line)] bg-white text-[var(--issm-ink)] hover:bg-slate-50"
+                      >
+                        <MoreVertical className="h-4 w-4" aria-hidden />
+                      </button>
+                      {openMenuId === item.requirementId ? (
+                        <div
+                          role="menu"
+                          className="absolute right-0 z-40 mt-1 w-48 rounded-md border border-[var(--issm-line)] bg-white py-1 shadow-lg"
+                        >
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setOpenMenuId(null);
+                              setViewItem(item);
+                            }}
+                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-[var(--issm-ink)] hover:bg-slate-50"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
+                            View Details
+                          </button>
+                          {item.canUpload ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={pending || data.persistence !== "READY"}
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                setUploadItem(item);
+                              }}
+                              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-[var(--issm-ink)] hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              {item.submissionId ? (
+                                <Pencil className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
+                              ) : (
+                                <Upload className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
+                              )}
+                              {item.submissionId ? "Edit / Resubmit" : "Upload Document"}
+                            </button>
+                          ) : null}
+                          {item.submissionId ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={pending}
+                              onClick={() => {
+                                setOpenMenuId(null);
+                                startTransition(async () => {
+                                  const result =
+                                    await getAcademicDocumentSubmissionDownloadUrlAction(
+                                      item.submissionId!,
+                                    );
+                                  if (result.ok && result.url) {
+                                    window.open(result.url, "_blank", "noopener,noreferrer");
+                                  }
+                                });
+                              }}
+                              className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[13px] text-[var(--issm-ink)] hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              <Download className="h-3.5 w-3.5 text-[var(--issm-muted)]" aria-hidden />
+                              Download File
+                            </button>
+                          ) : null}
+                        </div>
                       ) : null}
-                      {item.submissionId ? (
-                        <AcademicIconAction
-                          label={`Download ${item.title}`}
-                          icon="download"
-                          disabled={pending}
-                          onClick={() => {
-                            startTransition(async () => {
-                              const result = await getAcademicDocumentSubmissionDownloadUrlAction(
-                                item.submissionId!,
-                              );
-                              if (result.ok && result.url) {
-                                window.open(result.url, "_blank", "noopener,noreferrer");
-                              }
-                            });
-                          }}
-                        />
-                      ) : null}
-                    </AcademicIconActions>
+                    </div>
                   </td>
                 </>
               )}
             />
           )}
-        </div>
-      )}
+      </div>
+
+      {viewItem ? (
+        <AcademicDialog
+          title={viewItem.title}
+          description={`${ACADEMIC_COMPLIANCE_CATEGORY_LABELS[viewItem.category]} · ${ACADEMIC_COMPLIANCE_REQUIREMENT_LEVEL_LABELS[viewItem.requirementLevel]}`}
+          size="md"
+          onClose={() => setViewItem(null)}
+          footer={
+            <>
+              {viewItem.canUpload ? (
+                <Button
+                  type="button"
+                  size="compact"
+                  onClick={() => {
+                    const target = viewItem;
+                    setViewItem(null);
+                    setUploadItem(target);
+                  }}
+                >
+                  {viewItem.submissionId ? "Edit / Resubmit" : "Upload Document"}
+                </Button>
+              ) : null}
+              <Button type="button" size="compact" variant="outline" onClick={() => setViewItem(null)}>
+                Close
+              </Button>
+            </>
+          }
+        >
+          <dl className="grid gap-2 text-[13px] sm:grid-cols-2">
+            <div>
+              <dt className="text-[11px] font-semibold uppercase text-[var(--issm-muted)]">Status</dt>
+              <dd className="m-0 font-medium text-[var(--issm-ink)]">
+                {ACADEMIC_COMPLIANCE_CHECKLIST_STATUS_LABELS[viewItem.checklistStatus]}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[11px] font-semibold uppercase text-[var(--issm-muted)]">Due Date</dt>
+              <dd className="m-0 text-[var(--issm-ink)]">
+                {viewItem.dueAt ? formatDisplayDate(viewItem.dueAt) : "No deadline"}
+              </dd>
+            </div>
+            {viewItem.description ? (
+              <div className="sm:col-span-2">
+                <dt className="text-[11px] font-semibold uppercase text-[var(--issm-muted)]">
+                  Instructions
+                </dt>
+                <dd className="m-0 text-[var(--issm-ink)]">{viewItem.description}</dd>
+              </div>
+            ) : null}
+            {viewItem.reviewReason ? (
+              <div className="sm:col-span-2">
+                <dt className="text-[11px] font-semibold uppercase text-[var(--issm-muted)]">
+                  Reviewer Note
+                </dt>
+                <dd className="m-0 text-amber-900">{viewItem.reviewReason}</dd>
+              </div>
+            ) : null}
+          </dl>
+        </AcademicDialog>
+      ) : null}
 
       {uploadItem ? (
         <UploadSubmissionModal item={uploadItem} onClose={() => setUploadItem(null)} />
