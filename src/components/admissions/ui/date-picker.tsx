@@ -3,7 +3,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { DayPicker } from "react-day-picker";
 import { CalendarDays } from "lucide-react";
-import { formatDisplayDate } from "@/lib/datetime/display-format";
 import { cn } from "@/lib/utils";
 import "react-day-picker/style.css";
 
@@ -21,8 +20,11 @@ function dateToCivil(date: Date): string {
 }
 
 function formatCivilDisplay(civil: string): string {
-  if (!civilToDate(civil)) return "Select date";
-  return formatDisplayDate(civil);
+  const date = civilToDate(civil);
+  if (!date) return "Select date";
+  const day = String(date.getDate()).padStart(2, "0");
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  return `${day}/${month}/${date.getFullYear()}`;
 }
 
 /** Professional calendar date picker — civil YYYY-MM-DD value. */
@@ -97,7 +99,7 @@ export function AdmissionsDatePicker({
         aria-expanded={open}
         aria-controls={open ? listboxId : undefined}
         className={cn(
-          "flex h-10 w-full items-center gap-2 bg-transparent px-2.5 text-left text-sm font-medium text-[var(--issm-ink)] outline-none",
+          "flex h-10 w-full items-center gap-2 bg-transparent px-2.5 text-left text-sm font-normal text-[var(--issm-ink)] outline-none",
           "disabled:cursor-not-allowed disabled:opacity-60",
         )}
         onClick={() => setOpen((prev) => !prev)}
@@ -105,8 +107,8 @@ export function AdmissionsDatePicker({
         <CalendarDays className="h-4 w-4 shrink-0 text-[var(--issm-muted)]" aria-hidden />
         <span
           className={cn(
-            "min-w-0 flex-1 truncate font-medium",
-            !value && "font-normal text-[var(--issm-muted)]",
+            "min-w-0 flex-1 truncate font-normal",
+            !value && "text-[var(--issm-muted)]",
           )}
         >
           {value ? formatCivilDisplay(value) : placeholder}
@@ -152,13 +154,13 @@ export function AdmissionsDatePicker({
               button_next:
                 "inline-flex h-8 w-8 items-center justify-center rounded-[2px] text-[var(--issm-muted)] hover:bg-[var(--issm-surface-muted)]",
               weekdays: "mt-1 flex",
-              weekday: "w-9 text-center text-[10px] font-semibold uppercase text-[var(--issm-muted)]",
+              weekday: "w-9 text-center text-[10px] font-medium uppercase text-[var(--issm-muted)]",
               week: "mt-1 flex",
               day: "p-0",
               day_button:
-                "inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[13px] text-[var(--issm-ink)] hover:bg-[var(--issm-surface-muted)]",
+                "inline-flex h-9 w-9 items-center justify-center rounded-[2px] text-[13px] font-normal text-[var(--issm-ink)] hover:bg-[var(--issm-surface-muted)]",
               selected: "[&>button]:bg-[#c93656] [&>button]:text-white [&>button]:hover:bg-[#b02f4b]",
-              today: "[&>button]:font-bold [&>button]:text-[#c93656]",
+              today: "[&>button]:font-medium [&>button]:text-[#c93656]",
               outside: "[&>button]:text-[var(--issm-muted)]/50",
               disabled: "[&>button]:opacity-40",
               chevron: "fill-[var(--issm-muted)]",

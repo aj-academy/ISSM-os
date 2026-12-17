@@ -290,13 +290,29 @@ const STOCK_LEAD_QUEUES = new Set([
   "HISTORY",
 ]);
 
+/**
+ * Portfolio KPIs (Total / My leads) and stock queue badges are all-time counts.
+ * Do not stamp the dashboard period onto those drills — older assigned leads
+ * would show in the KPI and vanish from Lead Desk. Source/status slices still
+ * inherit the dashboard period.
+ */
+function isAllTimeLeadPortfolioDrill(url: URL): boolean {
+  const queue = url.searchParams.get("queue") ?? "";
+  if (queue === "MY" || STOCK_LEAD_QUEUES.has(queue)) return true;
+  if (queue !== "" && queue !== "ALL") return false;
+  // Bare Total / All portfolio — no other desk filters on the link.
+  for (const key of url.searchParams.keys()) {
+    if (key !== "queue") return false;
+  }
+  return true;
+}
+
 /** Copy the dashboard date onto the list that should show the same rows. */
 function stampDashboardDateWindow(url: URL, filters: CommandCenterFilters) {
   if (filters.datePreset === "ALL") return;
   if (url.pathname.startsWith("/admissions/leads")) {
     if (url.searchParams.has("createdPreset")) return;
-    const queue = url.searchParams.get("queue") ?? "";
-    if (STOCK_LEAD_QUEUES.has(queue)) {
+    if (isAllTimeLeadPortfolioDrill(url)) {
       url.searchParams.set("createdPreset", "ALL");
       return;
     }

@@ -304,11 +304,15 @@ describe("command center filters", () => {
     expect(href).toContain("createdPreset=ALL");
   });
 
-  it("sends the dashboard date window with the default last 7 days", () => {
+  it("keeps portfolio and stock lead drills all-time; period stays on other lists", () => {
     const filters = parseCommandCenterFilters({});
     expect(filters.datePreset).toBe("LAST_7_DAYS");
+    // Total / My leads KPIs are all-time — do not shrink to LAST_7_DAYS.
     expect(withCommandCenterFilters("/admissions/leads", filters)).toContain(
-      "createdPreset=LAST_7_DAYS",
+      "createdPreset=ALL",
+    );
+    expect(withCommandCenterFilters("/admissions/leads?queue=MY", filters)).toContain(
+      "createdPreset=ALL",
     );
     expect(withCommandCenterFilters("/admissions/applications", filters)).toContain(
       "datePreset=LAST_7_DAYS",
@@ -319,6 +323,10 @@ describe("command center filters", () => {
     expect(withCommandCenterFilters("/admissions/leads?queue=OVERDUE", filters)).toContain(
       "createdPreset=ALL",
     );
+    // Source / status filtered desk still inherits the dashboard period.
+    expect(
+      withCommandCenterFilters("/admissions/leads?source=WEBSITE&status=NEW", filters),
+    ).toContain("createdPreset=LAST_7_DAYS");
   });
 });
 

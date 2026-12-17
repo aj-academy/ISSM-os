@@ -177,7 +177,8 @@ describe("admissions premium Lead Desk", () => {
     expect(dateBar).toContain('testId = "lead-desk-date-range"');
     expect(dateBar).toContain("data-testid={testId}");
     const listPage = read("src/app/(protected)/admissions/leads/page.tsx");
-    expect(listPage).toContain('?? "LAST_30_DAYS"');
+    // Managers keep Last 30 Days; assignees default to ALL so older assigned leads show.
+    expect(listPage).toContain('canManageLeadOps ? "LAST_30_DAYS" : "ALL"');
     expect(listPage).toContain("skipAttribution: true");
     expect(listPage).toContain("skipCount: true");
     expect(listPage).toContain("bootstrapClient");

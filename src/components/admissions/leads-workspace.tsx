@@ -93,7 +93,7 @@ import { logLeadChannelInitiationAction } from "@/server/actions/admissions-lead
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
-import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
+import { followUpDisplayLabel } from "@/lib/admissions/follow-up-display";
 import {
   LEAD_CREATION_METHOD_LABELS,
   type LeadCreationMethodCode,
@@ -137,46 +137,10 @@ export type LeadQueueCounts = {
 };
 
 /** Last badge totals, so a remount does not flash dashes while counts refresh. */
-let rememberedQueueCounts: LeadQueueCounts | null = null;
+let rememberedQueueCounts: { key: string; counts: LeadQueueCounts } | null = null;
 
 function formatDateTime(value: string | null, timeZone?: string | null) {
   return formatAdmissionDateTime(value, timeZone);
-}
-
-function civilDateInZone(date: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const year = parts.find((part) => part.type === "year")?.value ?? "0000";
-  const month = parts.find((part) => part.type === "month")?.value ?? "01";
-  const day = parts.find((part) => part.type === "day")?.value ?? "01";
-  return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
-}
-
-function addCivilDays(civil: string, days: number) {
-  const [year, month, day] = civil.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
-
-function followUpLabel(
-  value: string | null,
-  timeZone?: string | null,
-): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
-  if (!value) return { label: "", tone: "neutral" };
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return { label: "", tone: "neutral" };
-  const trimmed = timeZone?.trim() ?? "";
-  const zone = trimmed && isValidIanaTimeZone(trimmed) ? trimmed : "UTC";
-  const formatted = formatDateTime(value, zone);
-  const due = civilDateInZone(date, zone);
-  const today = civilDateInZone(new Date(), zone);
-  if (due < today) return { label: `Overdue · ${formatted}`, tone: "danger" };
-  if (due === today) return { label: `Today · ${formatted}`, tone: "warning" };
-  if (due === addCivilDays(today, 1)) return { label: `Tomorrow · ${formatted}`, tone: "info" };
-  return { label: formatted, tone: "neutral" };
 }
 
 function MobileLeadMobNoRow({ mobile }: { mobile: string }) {
@@ -1136,16 +1100,16 @@ function AdmissionsLeadsWorkspaceView({
     publishQueueRef.current = queueSync?.publish;
   }, [queueSync]);
 
-  useLayoutEffect(() => {
-    if (!rememberedQueueCounts) return;
-    publishQueueRef.current?.({ counts: rememberedQueueCounts, unavailable: false });
-  }, []);
-
   // Badge KPIs follow desk filters (date/status/source/…) but ignore the active queue chip.
   const queueBadgeFilterKey = useMemo(
     () => deskFiltersCacheKey({ ...appliedFilters, queue: "ALL" }),
     [appliedFilters],
   );
+
+  useLayoutEffect(() => {
+    if (!rememberedQueueCounts || rememberedQueueCounts.key !== queueBadgeFilterKey) return;
+    publishQueueRef.current?.({ counts: rememberedQueueCounts.counts, unavailable: false });
+  }, [queueBadgeFilterKey]);
 
   useEffect(() => {
     if (!configured || loadError || isListPending) return;
@@ -1160,7 +1124,7 @@ function AdmissionsLeadsWorkspaceView({
         countsOnly: true,
       });
       if (cancelled || !meta.ok || !meta.queueCounts || meta.queueCountsUnavailable) return;
-      rememberedQueueCounts = meta.queueCounts;
+      rememberedQueueCounts = { key: queueBadgeFilterKey, counts: meta.queueCounts };
       publishQueueRef.current?.({ counts: meta.queueCounts, unavailable: false });
     })();
     return () => {
@@ -2001,7 +1965,7 @@ function AdmissionsLeadsWorkspaceView({
               followUpDue: "ALL",
               journey: "ALL",
               campaign: "",
-              createdPreset: "LAST_30_DAYS",
+              createdPreset: canManageLeadOps ? "LAST_30_DAYS" : "ALL",
               createdFrom: "",
               createdTo: "",
               activityPreset: "ALL",
@@ -2653,7 +2617,7 @@ function AdmissionsLeadsWorkspaceView({
               ) : null}
               {liveLeads.map((lead) => {
                 const name = admissionLeadDisplayName(lead);
-                const fu = followUpLabel(lead.next_follow_up_at, timeZone);
+                const fu = followUpDisplayLabel(lead.next_follow_up_at, timeZone);
                 const journey = leadListJourney(lead);
                 const sourceOverride = sourceOverrides[lead.id];
                 const sourceView = formatLeadListSource(
@@ -2792,9 +2756,10 @@ function AdmissionsLeadsWorkspaceView({
                       </p>
                       <p
                         className={cn(
-                          "m-0 text-[12px]",
-                          fu.tone === "danger" && "font-semibold text-[var(--issm-danger)]",
-                          fu.tone === "warning" && "font-semibold text-[var(--issm-amber)]",
+                          "m-0 text-[12px] font-normal",
+                          fu.tone === "danger" && "text-[var(--issm-danger)]",
+                          fu.tone === "warning" && "text-[var(--issm-amber)]",
+                          fu.tone === "info" && "text-[var(--issm-ink)]",
                           fu.tone === "neutral" && "text-[var(--issm-muted)]",
                         )}
                       >

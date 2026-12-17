@@ -35,7 +35,7 @@ import {
   parseLeadDeskSortParam,
 } from "@/lib/admissions/lead-desk-table";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
-import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
+import { followUpDisplayLabel } from "@/lib/admissions/follow-up-display";
 import type { IssmDataTableColumn, IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import {
   admissionLeadDisplayName,
@@ -47,42 +47,6 @@ function formatDateTime(value: string | null, timeZone?: string | null) {
   if (!value?.trim()) return "";
   const formatted = formatAdmissionDateTime(value, timeZone);
   return formatted === "—" ? "" : formatted;
-}
-
-function civilDateInZone(date: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const year = parts.find((part) => part.type === "year")?.value ?? "0000";
-  const month = parts.find((part) => part.type === "month")?.value ?? "01";
-  const day = parts.find((part) => part.type === "day")?.value ?? "01";
-  return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
-}
-
-function addCivilDays(civil: string, days: number) {
-  const [year, month, day] = civil.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
-
-function followUpLabel(
-  value: string | null,
-  timeZone?: string | null,
-): { label: string; tone: "danger" | "warning" | "info" | "neutral" } {
-  if (!value) return { label: "", tone: "neutral" };
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return { label: "", tone: "neutral" };
-  const trimmed = timeZone?.trim() ?? "";
-  const zone = trimmed && isValidIanaTimeZone(trimmed) ? trimmed : "UTC";
-  const formatted = formatDateTime(value, zone);
-  const due = civilDateInZone(date, zone);
-  const today = civilDateInZone(new Date(), zone);
-  if (due < today) return { label: `Overdue · ${formatted}`, tone: "danger" };
-  if (due === today) return { label: `Today · ${formatted}`, tone: "warning" };
-  if (due === addCivilDays(today, 1)) return { label: `Tomorrow · ${formatted}`, tone: "info" };
-  return { label: formatted, tone: "neutral" };
 }
 
 function LeadIdentityField({
@@ -549,7 +513,7 @@ export function LeadDeskDataTable({
           ) : null
         }
         renderRow={(lead) => {
-          const fu = followUpLabel(lead.next_follow_up_at, timeZone);
+          const fu = followUpDisplayLabel(lead.next_follow_up_at, timeZone);
           const name = admissionLeadDisplayName(lead);
           const journey = leadListJourney(lead);
           const sourceOverride = sourceOverrides[lead.id];
@@ -672,10 +636,10 @@ export function LeadDeskDataTable({
                 <span
                   className={
                     fu.tone === "danger"
-                      ? "text-[11px] font-semibold text-[var(--issm-danger)]"
+                      ? "text-[11px] font-normal text-[var(--issm-danger)]"
                       : fu.tone === "warning"
-                        ? "text-[11px] font-semibold text-[var(--issm-amber)]"
-                        : "text-[11px] text-[var(--issm-ink)]"
+                        ? "text-[11px] font-normal text-[var(--issm-amber)]"
+                        : "text-[11px] font-normal text-[var(--issm-ink)]"
                   }
                 >
                   {fu.label}
