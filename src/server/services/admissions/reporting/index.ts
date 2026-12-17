@@ -2166,7 +2166,7 @@ export async function getApplicationPipelineReport(
 const INTERVIEW_REPORT_SELECT = `
   id, status, scheduled_at, completed_at, final_score, final_recommendation, application_id,
   admission_interview_rounds ( name, round_order, interview_type ),
-  admission_applications!inner (
+  admission_applications!admission_interviews_application_id_fkey!inner (
     application_number,
     admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
     admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner ( programmes!admission_program_offerings_programme_id_fkey!inner ( code, name ) )
@@ -2281,7 +2281,7 @@ export async function getInterviewReport(rawFilters: unknown = {}): Promise<Admi
 const SELECTION_REPORT_SELECT = `
   id, decision, decision_reason, decided_at, created_at, application_id,
   interview_recommendation_at_decision, override_interview, decided_by,
-  admission_applications!inner (
+  admission_applications!admission_selection_decisions_application_id_fkey!inner (
     application_number,
     admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
     admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner ( programmes!admission_program_offerings_programme_id_fkey!inner ( code, name ) )
