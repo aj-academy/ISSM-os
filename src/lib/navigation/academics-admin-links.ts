@@ -66,13 +66,6 @@ export const academicsAdminNavLinks: NavLink[] = [
     group: "Academic Operations",
   },
   {
-    href: academicsPath("/academics/admin/announcements"),
-    label: "Announcements",
-    key: "announcements",
-    icon: "Megaphone",
-    group: "Academic Operations",
-  },
-  {
     href: academicsPath("/academics/admin/reports"),
     label: "Reports",
     key: "reports",
@@ -98,20 +91,6 @@ export const academicsAdminNavLinks: NavLink[] = [
     label: "Notifications",
     key: "notifications",
     icon: "Bell",
-    group: "System",
-  },
-  {
-    href: academicsPath("/academics/admin/delivery"),
-    label: "Delivery",
-    key: "delivery",
-    icon: "Send",
-    group: "System",
-  },
-  {
-    href: academicsPath("/academics/admin/email"),
-    label: "Email Status",
-    key: "email",
-    icon: "Mail",
     group: "System",
   },
 ];

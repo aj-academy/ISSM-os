@@ -175,16 +175,6 @@ export function adminOpsSubnav(): AcademicsDeskSubnavItem[] {
       label: "Notifications",
       exact: true,
     },
-    {
-      kind: "link",
-      href: academicsPath("/academics/admin/delivery"),
-      label: "Delivery",
-    },
-    {
-      kind: "link",
-      href: academicsPath("/academics/admin/email"),
-      label: "Email",
-    },
   ];
 }
 

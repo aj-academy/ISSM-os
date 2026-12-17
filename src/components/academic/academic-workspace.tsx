@@ -935,7 +935,7 @@ export function AcademicWorkspace({
       tabPrefetchAbortRef.current?.abort();
       loadedOptionTabsRef.current.clear();
       const baseAuth = propAuthKeyRef.current;
-      const nextAuthKey = campusId ? withSoftDeskAuthCampus(baseAuth, campusId) : baseAuth;
+      const nextAuthKey = withSoftDeskAuthCampus(baseAuth, campusId ?? "ALL");
       pageCacheRef.current.bindAuthKey(nextAuthKey);
       activeAuthRef.current = nextAuthKey;
       setEffectiveAuthKey(nextAuthKey);
@@ -943,6 +943,7 @@ export function AcademicWorkspace({
         void loadMasterJson({ tab: masterTab, page: 1, authOverride: nextAuthKey, campusSwitch: true });
       } else {
         setJsonPending(true);
+        router.refresh();
       }
     };
   });
@@ -1348,7 +1349,13 @@ export function AcademicWorkspace({
           onClose={() => setLinkYear(null)}
           onSuccess={() => {
             setLinkYear(null);
-            router.refresh();
+            loadedOptionTabsRef.current.clear();
+            pageCacheRef.current.clear();
+            if (masterTab) {
+              void loadMasterJson({ tab: masterTab, page: 1 });
+            } else {
+              router.refresh();
+            }
           }}
         />
       ) : null}

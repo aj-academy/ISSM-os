@@ -131,7 +131,7 @@ describe("programme–academic year cohort linking", () => {
     expect(masters).toContain("A programme is required");
     expect(workspace).toContain("linkProgrammeAcademicYearAction");
     expect(workspace).toContain("LINK_PROGRAMME");
-    expect(studentEdit).toContain("Faculty and Mentoring Information");
+    expect(studentEdit).toContain("Class Teacher &amp; Mentor Allotment");
     expect(studentEdit).toContain("saveStudentFacultyMentoringAction");
     expect(studentEdit).toContain("loadStudentFacultyMentoringPreviewAction");
   });

@@ -42,6 +42,7 @@ import type {
   StaffTimetableOption,
 } from "@/lib/timetable/staff-history";
 import {
+  createTimetableAction,
   saveIntegratedTimetableSlotAction,
   saveTimetableDraftBatchAction,
 } from "@/server/actions/timetable";
@@ -613,23 +614,16 @@ export function TimetableManagerWorkspace({
     }
     setAssignError(null);
     setAssignMessage(null);
-    const result = await saveTimetableDraftBatchAction({
-      sectionId: appliedSectionId,
-      changes: [
-        {
-          clientKey: row.clientKey,
-          facultyAssignmentId: row.facultyAssignmentId,
-          dayOfWeek: row.weekday,
-          effectiveFrom: row.date,
-          startTime: row.startTime,
-          endTime: row.endTime,
-        },
-      ],
-    });
+    const fd = new FormData();
+    fd.set("facultyAssignmentId", row.facultyAssignmentId);
+    fd.set("scheduleType", "ONE_OFF");
+    fd.set("specificDate", row.date);
+    fd.set("startTime", row.startTime.slice(0, 5));
+    fd.set("endTime", row.endTime.slice(0, 5));
+    if (row.room) fd.set("room", row.room);
+    const result = await createTimetableAction(fd);
     if (!result.ok) {
-      const detailMsg = result.issues?.length
-        ? `${result.message} ${result.issues.map((issue) => issue.message).join(" ")}`.trim()
-        : result.message;
+      const detailMsg = result.message;
       setAssignError(detailMsg);
       report(
         { ok: false, message: detailMsg },

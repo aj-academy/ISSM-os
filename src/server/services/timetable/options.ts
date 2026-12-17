@@ -36,12 +36,30 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
   } catch {
     actorCampusId = null;
   }
-  const [masters, setupCampus] = await Promise.all([
+  const assignmentSelect = actorCampusId
+    ? "id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, subjects(name, code), sections!inner(campus_id)"
+    : "id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, subjects(name, code)";
+  let firstPageReq = supabase
+    .from("faculty_assignments")
+    .select(assignmentSelect)
+    .eq("status", "ACTIVE")
+    .order("id", { ascending: true })
+    .range(0, MAX_PAGE_SIZE - 1);
+  if (actorCampusId) {
+    firstPageReq = firstPageReq.eq("sections.campus_id", actorCampusId);
+  }
+
+  const [masters, setupCampus, firstPageRes] = await Promise.all([
     listAcademicSelectOptions(actorCampusId),
     resolveSetupCampus().catch(() => null),
+    firstPageReq,
   ]);
   const campusName = setupCampus?.name ?? null;
   const faculty = masters.faculty;
+
+  if (firstPageRes.error) {
+    throw new AppError("INTERNAL_ERROR");
+  }
 
   const rawRows: Array<{
     id: string;
@@ -52,37 +70,55 @@ export async function listTimetableAssignmentOptions(scope?: { sectionId?: strin
     semester_id: string;
     section_id: string;
     subjects: { name?: string; code?: string } | null;
-  }> = [];
+  }> = [...((firstPageRes.data ?? []) as unknown as Array<{
+    id: string;
+    faculty_profile_id: string;
+    subject_id: string;
+    programme_id: string;
+    batch_id: string;
+    semester_id: string;
+    section_id: string;
+    subjects: { name?: string; code?: string } | null;
+  }>)];
   let truncated = false;
-  const assignmentSelect = actorCampusId
-    ? "id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, subjects(name, code), sections!inner(campus_id)"
-    : "id, faculty_profile_id, subject_id, programme_id, batch_id, semester_id, section_id, subjects(name, code)";
-  for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
-    const from = (page - 1) * MAX_PAGE_SIZE;
-    let req = supabase
-      .from("faculty_assignments")
-      .select(assignmentSelect)
-      .eq("status", "ACTIVE")
-      .order("id", { ascending: true })
-      .range(from, from + MAX_PAGE_SIZE - 1);
-    if (actorCampusId) {
-      req = req.eq("sections.campus_id", actorCampusId);
+  const firstDecision = shouldContinueBoundedRead({
+    page: 1,
+    pageCap: SCHEDULING_READ_PAGE_CAP,
+    pageCount: firstPageRes.data?.length ?? 0,
+    pageSize: MAX_PAGE_SIZE,
+    loaded: rawRows.length,
+    total: null,
+  });
+  truncated = firstDecision.truncated;
+
+  if (firstDecision.continue) {
+    for (let page = 2; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
+      const from = (page - 1) * MAX_PAGE_SIZE;
+      let req = supabase
+        .from("faculty_assignments")
+        .select(assignmentSelect)
+        .eq("status", "ACTIVE")
+        .order("id", { ascending: true })
+        .range(from, from + MAX_PAGE_SIZE - 1);
+      if (actorCampusId) {
+        req = req.eq("sections.campus_id", actorCampusId);
+      }
+      const { data: pageRows, error } = await req;
+      if (error) {
+        throw new AppError("INTERNAL_ERROR");
+      }
+      rawRows.push(...((pageRows ?? []) as unknown as typeof rawRows));
+      const decision = shouldContinueBoundedRead({
+        page,
+        pageCap: SCHEDULING_READ_PAGE_CAP,
+        pageCount: pageRows?.length ?? 0,
+        pageSize: MAX_PAGE_SIZE,
+        loaded: rawRows.length,
+        total: null,
+      });
+      truncated = decision.truncated;
+      if (!decision.continue) break;
     }
-    const { data: pageRows, error } = await req;
-    if (error) {
-      throw new AppError("INTERNAL_ERROR");
-    }
-    rawRows.push(...((pageRows ?? []) as unknown as typeof rawRows));
-    const decision = shouldContinueBoundedRead({
-      page,
-      pageCap: SCHEDULING_READ_PAGE_CAP,
-      pageCount: pageRows?.length ?? 0,
-      pageSize: MAX_PAGE_SIZE,
-      loaded: rawRows.length,
-      total: null,
-    });
-    truncated = decision.truncated;
-    if (!decision.continue) break;
   }
 
   let sectionRows = scope?.sectionId

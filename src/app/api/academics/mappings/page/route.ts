@@ -59,18 +59,17 @@ export async function POST(request: Request) {
       },
       { expectedCampusId: body.expectedCampusId },
     );
-    const list = await listPromise;
-    let options: unknown = null;
-    if (includeOptions) {
-      try {
-        const mod = await import("@/server/services/academic-mapping/options");
-        options = await mod.listAcademicSelectOptions();
-      } catch (optionsError) {
-        logger.warn("academics.mappings.page options failed", {
-          code: toSafeClientError(optionsError).code,
-        });
-      }
-    }
+    const optionsPromise = includeOptions
+      ? import("@/server/services/academic-mapping/options")
+          .then((mod) => mod.listAcademicSelectOptions())
+          .catch((optionsError) => {
+            logger.warn("academics.mappings.page options failed", {
+              code: toSafeClientError(optionsError).code,
+            });
+            return null;
+          })
+      : Promise.resolve(null);
+    const [list, options] = await Promise.all([listPromise, optionsPromise]);
     return NextResponse.json(
       {
         ok: true as const,

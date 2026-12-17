@@ -10,7 +10,7 @@ export function AcademicOpsPanel({
   assessmentsHref,
   marksHref,
   notificationsHref,
-  announcementsHref,
+  announcementsHref: _announcementsHref,
   documentsHref,
   documentsLabel = "Documents",
   resultsHref,
@@ -111,7 +111,6 @@ export function AcademicOpsPanel({
             label={showPublishedResults ? "Results" : "Marks"}
             variant="outline"
           />
-          <QuickAction href={announcementsHref} label="Announcements" variant="outline" />
           <QuickAction href={documentsHref} label={documentsLabel} variant="outline" />
           <QuickAction href={notificationsHref} label="Notifications" variant="outline" />
         </div>

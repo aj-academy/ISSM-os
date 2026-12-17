@@ -8,6 +8,7 @@ import { assertCanManagePeople } from "@/server/authz/people";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { sanitizeImportRaw } from "@/lib/imports/sanitize";
+import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
 import { parseImportFile } from "@/server/services/imports/parse-file";
 import {
   validateFacultyImportRow,
@@ -28,7 +29,16 @@ export async function createImportPreview(type: ImportJobType, file: File) {
   }
 
   const supabase = await createAuthenticatedServerClient();
-  const lookup = type === "STUDENT" ? await loadMasterLookup(session.user.institution_id) : emptyLookup();
+  let actorCampusId: string | null = null;
+  try {
+    actorCampusId = await resolveActorCampusIdForSession(session);
+  } catch {
+    actorCampusId = null;
+  }
+  const lookup =
+    type === "STUDENT"
+      ? await loadMasterLookup(session.user.institution_id, actorCampusId, rows)
+      : emptyLookup();
   const seenA = new Set<string>();
   const seenB = new Set<string>();
   const validated = rows.map((row, index) => {
@@ -161,32 +171,132 @@ export async function getImportJob(jobId: string) {
   };
 }
 
-async function loadMasterLookup(institutionId: string): Promise<MasterLookup> {
+async function loadMasterLookup(
+  institutionId: string,
+  actorCampusId: string | null,
+  rawRows: Array<Record<string, string>>,
+): Promise<MasterLookup> {
   const supabase = await createAuthenticatedServerClient();
-  const [programmes, years, batches, semesters, sections, specializations] = await Promise.all([
-    supabase.from("programmes").select("id, code, name").eq("institution_id", institutionId),
-    supabase.from("academic_years").select("id, code").eq("institution_id", institutionId),
-    supabase.from("batches").select("id, name, programme_id").eq("institution_id", institutionId),
-    supabase.from("semesters").select("id, name, programme_id").eq("institution_id", institutionId),
-    supabase.from("sections").select("id, name, batch_id, semester_id").eq("institution_id", institutionId),
-    supabase.from("specializations").select("id, name, programme_id").eq("institution_id", institutionId),
-  ]);
+  let sectionsReq = supabase
+    .from("sections")
+    .select("id, name, batch_id, semester_id, campus_id")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE");
+  if (actorCampusId) {
+    sectionsReq = sectionsReq.eq("campus_id", actorCampusId);
+  }
+
+  let campusesReq = supabase
+    .from("campuses")
+    .select("id, code, name")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE");
+  if (actorCampusId) {
+    campusesReq = campusesReq.eq("id", actorCampusId);
+  }
+
+  const candidateRegisters = [
+    ...new Set(
+      rawRows
+        .map((r) => (r.register_number || r.register || r.roll_number || r.roll || "").trim())
+        .filter(Boolean),
+    ),
+  ];
+  const candidateEmails = [
+    ...new Set(
+      rawRows
+        .map((r) => (r.official_email || r.email || "").trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+
+  const [programmes, years, batches, semesters, sections, specializations, campuses, existingRegRes, existingEmailRes] =
+    await Promise.all([
+      supabase
+        .from("programmes")
+        .select("id, code, name")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE"),
+      supabase
+        .from("academic_years")
+        .select("id, code")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE"),
+      supabase
+        .from("batches")
+        .select("id, name, programme_id, academic_year_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE"),
+      supabase
+        .from("semesters")
+        .select("id, name, programme_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE"),
+      sectionsReq,
+      supabase
+        .from("specializations")
+        .select("id, name, programme_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE"),
+      campusesReq,
+      candidateRegisters.length > 0
+        ? supabase
+            .from("student_profiles")
+            .select("register_number")
+            .eq("institution_id", institutionId)
+            .in("register_number", candidateRegisters.slice(0, 500))
+        : Promise.resolve({ data: [] as Array<{ register_number: string }> }),
+      candidateEmails.length > 0
+        ? supabase
+            .from("student_profiles")
+            .select("official_email")
+            .eq("institution_id", institutionId)
+            .in("official_email", candidateEmails.slice(0, 500))
+        : Promise.resolve({ data: [] as Array<{ official_email: string }> }),
+    ]);
+
+  const campusMap = new Map<string, { id: string; code: string; name: string }>();
+  for (const c of campuses.data ?? []) {
+    const entry = { id: c.id, code: c.code, name: c.name };
+    campusMap.set(c.code.trim().toLowerCase(), entry);
+    campusMap.set(c.name.trim().toLowerCase(), entry);
+  }
 
   return {
     programmes: new Map(
-      (programmes.data ?? []).map((row) => [row.code.trim().toLowerCase(), { id: row.id, name: row.name }]),
+      (programmes.data ?? []).map((row) => [
+        row.code.trim().toLowerCase(),
+        { id: row.id, name: row.name },
+      ]),
     ),
-    academicYears: new Map((years.data ?? []).map((row) => [row.code.trim().toLowerCase(), { id: row.id }])),
+    academicYears: new Map(
+      (years.data ?? []).map((row) => [row.code.trim().toLowerCase(), { id: row.id }]),
+    ),
     batches: new Map(
-      (batches.data ?? []).map((row) => [`${row.programme_id}:${row.name.trim().toLowerCase()}`, { id: row.id, programmeId: row.programme_id }]),
+      (batches.data ?? []).map((row) => [
+        `${row.programme_id}:${row.name.trim().toLowerCase()}`,
+        {
+          id: row.id,
+          programmeId: row.programme_id,
+          academicYearId: row.academic_year_id ? String(row.academic_year_id) : undefined,
+        },
+      ]),
     ),
     semesters: new Map(
-      (semesters.data ?? []).map((row) => [`${row.programme_id}:${row.name.trim().toLowerCase()}`, { id: row.id, programmeId: row.programme_id }]),
+      (semesters.data ?? []).map((row) => [
+        `${row.programme_id}:${row.name.trim().toLowerCase()}`,
+        { id: row.id, programmeId: row.programme_id },
+      ]),
     ),
     sections: new Map(
       (sections.data ?? []).map((row) => [
         `${row.batch_id}:${row.semester_id}:${row.name.trim().toLowerCase()}`,
-        { id: row.id, batchId: row.batch_id, semesterId: row.semester_id },
+        {
+          id: row.id,
+          batchId: row.batch_id,
+          semesterId: row.semester_id,
+          campusId: row.campus_id ? String(row.campus_id) : undefined,
+        },
       ]),
     ),
     specializations: new Map(
@@ -194,6 +304,14 @@ async function loadMasterLookup(institutionId: string): Promise<MasterLookup> {
         `${row.programme_id}:${row.name.trim().toLowerCase()}`,
         { id: row.id, programmeId: row.programme_id },
       ]),
+    ),
+    campuses: campusMap,
+    actorCampusId,
+    existingRegisters: new Set(
+      (existingRegRes.data ?? []).map((r) => String(r.register_number).trim().toLowerCase()),
+    ),
+    existingEmails: new Set(
+      (existingEmailRes.data ?? []).map((r) => String(r.official_email).trim().toLowerCase()),
     ),
   };
 }

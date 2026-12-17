@@ -1611,9 +1611,9 @@ function FacultyMentoringSection({
   const [classTeacherUserId, setClassTeacherUserId] = useState("");
   const [houseId, setHouseId] = useState(context.currentHouseId ?? "");
   const [mentorUserId, setMentorUserId] = useState(context.currentMentorUserId ?? "");
-  const [facultyQuery, setFacultyQuery] = useState("");
-  const [houseQuery, setHouseQuery] = useState("");
-  const [mentorQuery, setMentorQuery] = useState("");
+  const facultyQuery = "";
+  const houseQuery = "";
+  const mentorQuery = "";
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -1800,20 +1800,18 @@ function FacultyMentoringSection({
     <section
       id="faculty-mentoring-information"
       aria-labelledby="faculty-mentoring-heading"
-      className="space-y-3 rounded-md border-2 border-[var(--issm-navy)]/25 bg-[#f7f9fc] p-3 scroll-mt-4"
+      className="space-y-2.5 border-t border-[var(--issm-line)] pt-3 scroll-mt-4"
     >
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p
           id="faculty-mentoring-heading"
-          className="text-[14px] font-bold text-[var(--issm-navy)]"
+          className="text-[13px] font-semibold text-[var(--issm-ink)]"
         >
-          Faculty and Mentoring Information
+          Class Teacher &amp; Mentor Allotment
         </p>
-        <p className="mt-1 text-[12px] text-[var(--issm-muted)]">
-          Class Teacher is <strong>section-level</strong>. House allocation is{" "}
-          <strong>individual</strong> to this student. Mentor is <strong>house-level</strong> and
-          applies to every student in the selected house.
-        </p>
+        <span className="text-[11px] text-[var(--issm-muted)]">
+          Class Teacher: section-level · House: individual · Mentor: house-level
+        </span>
       </div>
 
       {!mappingOk || !sectionId || !programmeId || !batchId || !semesterId ? (
@@ -1828,17 +1826,9 @@ function FacultyMentoringSection({
       ) : previewError ? (
         <p className="text-[12px] text-destructive">{previewError}</p>
       ) : (
-        <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field name="classTeacherUserId" label="Class Teacher">
-              <input
-                type="search"
-                value={facultyQuery}
-                onChange={(event) => setFacultyQuery(event.target.value)}
-                placeholder="Search faculty…"
-                disabled={!studentIsActive || pending}
-                className="mb-1 flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
-              />
+        <div className="space-y-2.5">
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field name="classTeacherUserId" label="Class Teacher Allotment">
               <select
                 id="classTeacherUserId"
                 name="classTeacherUserId"
@@ -1857,31 +1847,14 @@ function FacultyMentoringSection({
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-[11px] text-[var(--issm-muted)]">
-                {preview?.classTeacherName
-                  ? `Current section Class Teacher: ${preview.classTeacherName}`
-                  : preview?.classTeacherInaccessible
-                    ? "An ACTIVE Class Teacher assignment exists but is unavailable to your TEST workspace (unclassified / missing scope). Replacing it requires a verified TEST scope correction — do not treat this as Not Assigned."
-                    : "No Class Teacher assigned to this section yet."}{" "}
-                Applies to the whole section (~{preview?.sectionStudentCount ?? 0} students).
-              </p>
               {preview?.classTeacherInaccessible ? (
                 <p className="mt-1 text-[11px] text-destructive" role="status">
-                  Saving a new Class Teacher will fail with isolation error 42501 until the existing
-                  ACTIVE assignment receives a verified TEST scope. Historical rows stay preserved.
+                  Saving a new Class Teacher requires a verified TEST scope for the existing ACTIVE assignment.
                 </p>
               ) : null}
             </Field>
 
             <Field name="houseId" label="House">
-              <input
-                type="search"
-                value={houseQuery}
-                onChange={(event) => setHouseQuery(event.target.value)}
-                placeholder="Search house…"
-                disabled={!studentIsActive || pending}
-                className="mb-1 flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
-              />
               <select
                 id="houseId"
                 name="houseId"
@@ -1893,31 +1866,18 @@ function FacultyMentoringSection({
                 <option value="">
                   {filteredHouses.length === 0
                     ? "No active houses on this campus"
-                    : "Not Assigned — select house…"}
+                    : "Select house…"}
                 </option>
                 {filteredHouses.map((option) => (
                   <option key={option.id} value={option.id}>
                     {option.label}
-                    {option.mentorName ? ` · Mentor: ${option.mentorName}` : ""}
+                    {option.mentorName ? ` · ${option.mentorName}` : ""}
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-[11px] text-[var(--issm-muted)]">
-                {houseId
-                  ? `Individual allocation for ${context.student.full_name}.`
-                  : "Not Assigned. Select an eligible house before Mentor can be verified."}
-              </p>
             </Field>
 
-            <Field name="mentorUserId" label="Mentor">
-              <input
-                type="search"
-                value={mentorQuery}
-                onChange={(event) => setMentorQuery(event.target.value)}
-                placeholder="Search mentor…"
-                disabled={!studentIsActive || pending || !houseId}
-                className="mb-1 flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
-              />
+            <Field name="mentorUserId" label="Mentor Allotment">
               <select
                 id="mentorUserId"
                 name="mentorUserId"
@@ -1940,11 +1900,6 @@ function FacultyMentoringSection({
                   </option>
                 ))}
               </select>
-              <p className="mt-1 text-[11px] text-[var(--issm-muted)]">
-                House-level Mentor
-                {selectedHouse ? ` for ${selectedHouse.label} (~${selectedHouse.studentCount} students)` : ""}.
-                Not shown as assigned until house allocation and mentor mapping both succeed.
-              </p>
             </Field>
           </div>
 

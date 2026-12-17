@@ -15,6 +15,7 @@ import {
   validateAcademicTeachingMaterialUploadInput,
 } from "@/lib/validation/academic-teaching-materials";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolveTeachingMaterialFacultyNames } from "@/server/services/academic-teaching-materials/faculty-names";
 import { getFacultyAssignmentsFromSession } from "@/server/authz/academic-access";
 import { listOwnFacultyAssignmentsLabeled } from "@/server/services/academic-mapping/assignments";
 import {
@@ -154,7 +155,9 @@ async function loadNameMaps(
   const sectionIds = [...new Set(targets.map((t) => t.section_id))];
   const facultyIds = [...new Set(rows.map((r) => r.faculty_profile_id))];
 
-  const [subjectsRes, programmesRes, batchesRes, semestersRes, sectionsRes, facultyRes] =
+  const institutionId = rows[0]?.institution_id ?? null;
+
+  const [subjectsRes, programmesRes, batchesRes, semestersRes, sectionsRes, facultyRes, scopedFacultyMap] =
     await Promise.all([
       subjectIds.length
         ? supabase.from("subjects").select("id, name").in("id", subjectIds).limit(subjectIds.length)
@@ -189,6 +192,7 @@ async function loadNameMaps(
             data: [] as Array<{ id: string; full_name: string | null }>,
             error: null,
           }),
+      resolveTeachingMaterialFacultyNames(institutionId, facultyIds),
     ]);
 
   if (
@@ -202,15 +206,19 @@ async function loadNameMaps(
     throw new AppError("INTERNAL_ERROR", "Teaching materials labels could not be loaded.");
   }
 
+  const facultyNameById = new Map<string, string | null>(scopedFacultyMap);
+  for (const r of facultyRes.data ?? []) {
+    const name = String(r.full_name ?? "").trim() || null;
+    if (name) facultyNameById.set(r.id, name);
+  }
+
   return {
     subjectNameById: new Map((subjectsRes.data ?? []).map((r) => [r.id, String(r.name ?? "")])),
     programmeNameById: new Map((programmesRes.data ?? []).map((r) => [r.id, String(r.name ?? "")])),
     batchNameById: new Map((batchesRes.data ?? []).map((r) => [r.id, String(r.name ?? "")])),
     semesterNameById: new Map((semestersRes.data ?? []).map((r) => [r.id, String(r.name ?? "")])),
     sectionNameById: new Map((sectionsRes.data ?? []).map((r) => [r.id, String(r.name ?? "")])),
-    facultyNameById: new Map(
-      (facultyRes.data ?? []).map((r) => [r.id, String(r.full_name ?? "").trim() || null]),
-    ),
+    facultyNameById,
   };
 }
 

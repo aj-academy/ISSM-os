@@ -128,11 +128,16 @@ export function NotificationInbox({ items }: { items: NotificationItem[] }) {
               <li
                 key={item.id}
                 data-notification-read={item.isRead ? "true" : "false"}
+                onClick={() => {
+                  if (!item.isRead && !busy) {
+                    void handleMarkRead(item.id);
+                  }
+                }}
                 className={cn(
                   "rounded-lg border bg-white p-4 transition-colors",
                   item.isRead
                     ? "border-[var(--issm-line)]"
-                    : "border-l-4 border-[var(--issm-line)] border-l-[var(--issm-brand)] bg-[#fdfcff]",
+                    : "cursor-pointer border-l-4 border-[var(--issm-line)] border-l-[var(--issm-brand)] bg-[#fdfcff]",
                 )}
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -166,6 +171,12 @@ export function NotificationInbox({ items }: { items: NotificationItem[] }) {
                   {href ? (
                     <Link
                       href={href}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (!item.isRead && !busy) {
+                          void handleMarkRead(item.id);
+                        }
+                      }}
                       className="text-[13px] font-medium text-primary hover:underline"
                     >
                       Open
@@ -177,7 +188,10 @@ export function NotificationInbox({ items }: { items: NotificationItem[] }) {
                       size="compact"
                       variant="ghost"
                       disabled={busy}
-                      onClick={() => void handleMarkRead(item.id)}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void handleMarkRead(item.id);
+                      }}
                     >
                       {pendingId === item.id ? "Marking…" : "Mark read"}
                     </Button>

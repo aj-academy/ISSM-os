@@ -62,8 +62,12 @@ export async function confirmImportAction(formData: FormData): Promise<ImportAct
       if (Date.now() - started >= TIME_BUDGET_MS) break;
     } while (remaining > 0 && loops < MAX_BATCHES_PER_REQUEST);
 
-    // Refresh import page only — do not remount the Students soft desk.
     revalidatePath(pathFor(type));
+    if (type === "STUDENT") {
+      revalidatePath("/academics/admin/students");
+    } else {
+      revalidatePath("/academics/admin/faculty");
+    }
     if (remaining > 0) {
       return {
         ok: true,

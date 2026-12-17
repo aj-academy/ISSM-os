@@ -21,6 +21,7 @@ export type TimetableSlotAssignmentInput = {
   startTime: string;
   endTime: string;
   durationMinutes: number;
+  room?: string;
 };
 
 type AssignmentOption = {
@@ -140,6 +141,8 @@ export function TimetableSlotAssignDialog({
     initialAssignment?.facultyProfileId ?? "",
   );
   const [facultySearch, setFacultySearch] = useState("");
+  const [slotDate, setSlotDate] = useState(initial?.date ?? date);
+  const [room, setRoom] = useState(initial?.room ?? "");
   const [startTime, setStartTime] = useState(initial?.startTime ?? initialStart);
   const initialDuration = initial
     ? initial.durationMinutes
@@ -240,6 +243,10 @@ export function TimetableSlotAssignDialog({
       setError("Select a faculty member.");
       return;
     }
+    if (!slotDate || !/^\d{4}-\d{2}-\d{2}$/.test(slotDate)) {
+      setError("Select a specific calendar date for this class.");
+      return;
+    }
     if (timeToMinutes(startTime) >= timeToMinutes(endTime)) {
       setError("Start time must be before end time.");
       return;
@@ -251,7 +258,7 @@ export function TimetableSlotAssignDialog({
         const rejection = await onAdd({
           clientKey:
             initial?.clientKey ??
-            `${weekday}-${startTime.slice(0, 5)}-${String(Date.now()).slice(-8)}`.slice(0, 40),
+            `${slotDate}-${startTime.slice(0, 5)}-${String(Date.now()).slice(-8)}`.slice(0, 40),
           facultyAssignmentId: matchedAssignment.id,
           subjectId: matchedAssignment.subjectId ?? subjectId,
           subjectName:
@@ -260,10 +267,11 @@ export function TimetableSlotAssignDialog({
             subjectId,
           facultyName: matchedAssignment.facultyName ?? "Faculty",
           weekday,
-          date,
+          date: slotDate,
           startTime,
           endTime,
           durationMinutes,
+          room: room.trim() || undefined,
         });
         if (typeof rejection === "string" && rejection) {
           setError(rejection);
@@ -301,7 +309,7 @@ export function TimetableSlotAssignDialog({
         subjectId,
         facultyProfileId: selectedFacultyProfileId,
         weekday,
-        date,
+        date: slotDate,
         startTime,
         endTime,
         effectiveFrom,
@@ -408,10 +416,10 @@ export function TimetableSlotAssignDialog({
           </p>
         ) : null}
         <p className="text-[13px] text-[var(--issm-muted)]">
-          {ISO_WEEKDAY_LABELS[weekday]} · {formatDisplayDate(date)} ·{" "}
+          Date-specific class on <strong>{formatDisplayDate(slotDate)}</strong> ({ISO_WEEKDAY_LABELS[weekday]}) — does not repeat weekly.{" "}
           {needsNewAssignment
-            ? "creates teaching assignment and saves a Draft period (not published)"
-            : "saves a Draft period immediately — Publish separately when ready"}
+            ? "Creates teaching assignment and saves a Draft period."
+            : "Saves a Draft period immediately — Publish separately when ready."}
         </p>
 
         {subjects.length === 0 ? (
@@ -481,13 +489,30 @@ export function TimetableSlotAssignDialog({
             </Field>
           </div>
 
-          <Field name="classDate" label="Class date / day">
+          <Field name="classDate" label="Class date (required)">
             <input
               id="classDate"
+              type="date"
+              required
+              value={slotDate}
+              onChange={(event) => {
+                setSlotDate(event.target.value);
+                if (!effectiveFrom || effectiveFrom === date) {
+                  setEffectiveFrom(event.target.value);
+                }
+              }}
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+            />
+          </Field>
+          <Field name="room" label="Classroom / Room (optional)">
+            <input
+              id="room"
               type="text"
-              readOnly
-              value={`${ISO_WEEKDAY_LABELS[weekday]} · ${formatDisplayDate(date)}`}
-              className="flex h-10 w-full rounded-md border border-input bg-[#f7f8fb] px-3 text-sm"
+              maxLength={80}
+              value={room}
+              onChange={(event) => setRoom(event.target.value)}
+              placeholder="e.g., Room 204 or Seminar Hall"
+              className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
             />
           </Field>
           <Field name="startTime" label="Start time">

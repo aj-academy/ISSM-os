@@ -111,22 +111,28 @@ function unwrapProfile(row: EntryRow) {
   return profile;
 }
 
+async function resolveReportCampusId(
+  session: Awaited<ReturnType<typeof requireReportViewer>>,
+): Promise<string | null> {
+  if (isGlobalSuperAdminRole(session.roles)) {
+    return (await loadSuperAdminCampusView())?.selected?.id ?? null;
+  }
+  if ((session.activeCampusIds?.length ?? 0) > 1) {
+    try {
+      return await resolveActorCampusIdForSession(session);
+    } catch {
+      return null;
+    }
+  }
+  return session.activeCampusIds?.[0] ?? null;
+}
+
 async function loadPeriodEntries(filter: AttendanceReportFilter) {
   requireConfigured();
   const session = await requireReportViewer();
   const scopes = await scopeGuard(session);
   const supabase = await createAuthenticatedServerClient();
-
-  let campusId: string | null = null;
-  if (isGlobalSuperAdminRole(session.roles)) {
-    campusId = (await loadSuperAdminCampusView())?.selected?.id ?? null;
-  } else if ((session.activeCampusIds?.length ?? 0) > 1) {
-    try {
-      campusId = await resolveActorCampusIdForSession(session);
-    } catch {
-      campusId = null;
-    }
-  }
+  const campusId = await resolveReportCampusId(session);
 
   let query = supabase
     .from("academic_attendance_entries")
@@ -206,6 +212,7 @@ async function loadShortageOverviewCounts(filter: AttendanceReportFilter) {
   const session = await requireReportViewer();
   const scopes = await scopeGuard(session);
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await resolveReportCampusId(session);
 
   let query = supabase
     .from("academic_attendance_entries")
@@ -219,15 +226,18 @@ async function loadShortageOverviewCounts(filter: AttendanceReportFilter) {
         batch_id,
         semester_id,
         section_id,
-        sections!inner(id)
+        sections!inner(id, campus_id)
       )
     `,
     )
     .gte("academic_attendance_sessions.attendance_date", filter.fromDate)
     .lte("academic_attendance_sessions.attendance_date", filter.toDate)
-    .eq("academic_attendance_sessions.mode", "PERIOD_WISE")
     .eq("academic_attendance_sessions.conduct_status", "CONDUCTED")
     .limit(10_000);
+
+  if (campusId) {
+    query = query.eq("academic_attendance_sessions.sections.campus_id", campusId);
+  }
 
   if (filter.programmeId) query = query.eq("academic_attendance_sessions.programme_id", filter.programmeId);
   if (filter.batchId) query = query.eq("academic_attendance_sessions.batch_id", filter.batchId);
@@ -970,16 +980,26 @@ export async function getAttendanceOverviewMetrics(
   const supabase = await createAuthenticatedServerClient();
   const actor = await requireReportViewer();
   const scopes = await scopeGuard(actor);
+  const campusId = await resolveReportCampusId(actor);
   const includeShortage = options?.includeShortage !== false;
 
   let sessionsQuery = supabase
     .from("academic_attendance_sessions")
     .select(
-      "id, mode, status, conduct_status, programme_id, batch_id, semester_id, section_id, sections!inner(id)",
+      "id, mode, status, conduct_status, programme_id, batch_id, semester_id, section_id, sections!inner(id, campus_id)",
     )
     .gte("attendance_date", filter.fromDate)
     .lte("attendance_date", filter.toDate)
     .limit(5000);
+
+  if (campusId) {
+    sessionsQuery = sessionsQuery.eq("sections.campus_id", campusId);
+  }
+  if (filter.programmeId) sessionsQuery = sessionsQuery.eq("programme_id", filter.programmeId);
+  if (filter.batchId) sessionsQuery = sessionsQuery.eq("batch_id", filter.batchId);
+  if (filter.semesterId) sessionsQuery = sessionsQuery.eq("semester_id", filter.semesterId);
+  if (filter.sectionId) sessionsQuery = sessionsQuery.eq("section_id", filter.sectionId);
+  if (filter.subjectId) sessionsQuery = sessionsQuery.eq("subject_id", filter.subjectId);
 
   if (scopes?.length) {
     const sectionIds = [

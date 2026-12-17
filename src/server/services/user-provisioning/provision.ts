@@ -1392,6 +1392,126 @@ export async function provisionAuthUser(input: {
 }
 
 /**
+ * Explicitly send or resend an activation invitation for an existing Student identity.
+ * Reuses the verified student_auth_invite_leases lock, 5-minute cooldown, and activation check.
+ * Never creates a duplicate Auth user.
+ */
+export async function dispatchStudentInvitation(input: {
+  authUserId: string;
+  email: string;
+  fullName: string;
+  institutionId: string;
+  inviteRedirectModule?: OsModule;
+}): Promise<ProvisionedAuthIdentity> {
+  if (!isServiceRoleConfigured()) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Student invitation dispatch requires a configured Supabase service role.",
+    );
+  }
+  return reconcileExistingStudentAuthUser({
+    authUserId: input.authUserId,
+    email: normalizeEmail(input.email),
+    fullName: input.fullName,
+    institutionId: input.institutionId,
+    inviteRedirectModule: input.inviteRedirectModule ?? "ACADEMICS",
+    reuseInvitedWithoutResend: false,
+  });
+}
+
+export type StudentInvitationStatusCode =
+  | "ACTIVATED"
+  | "INVITED"
+  | "COOLDOWN"
+  | "FAILED"
+  | "NOT_INVITED";
+
+/**
+ * Batch-load invitation status for a page of students using 2 bounded queries
+ * (public.users.last_login_at + public.student_auth_invite_leases). Zero N+1 Auth calls.
+ */
+export async function loadStudentInvitationStatuses(
+  institutionId: string,
+  students: Array<{ userId: string; officialEmail: string }>,
+): Promise<Map<string, StudentInvitationStatusCode>> {
+  const result = new Map<string, StudentInvitationStatusCode>();
+  if (students.length === 0 || !isServiceRoleConfigured()) {
+    return result;
+  }
+  const userIds = [...new Set(students.map((s) => s.userId).filter(Boolean))];
+  const emails = [...new Set(students.map((s) => normalizeEmail(s.officialEmail)).filter(Boolean))];
+  const supabase = createServiceRoleClient({ requestTimeoutMs: 6_000 });
+
+  const [usersRes, leasesRes] = await Promise.all([
+    userIds.length > 0
+      ? supabase
+          .from("users")
+          .select("id, last_login_at")
+          .eq("institution_id", institutionId)
+          .in("id", userIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; last_login_at: string | null }> }),
+    emails.length > 0
+      ? supabase
+          .from("student_auth_invite_leases")
+          .select("normalized_email, status, cooldown_until, updated_at")
+          .eq("institution_id", institutionId)
+          .in("normalized_email", emails)
+      : Promise.resolve({
+          data: [] as Array<{
+            normalized_email: string;
+            status: string;
+            cooldown_until: string | null;
+            updated_at: string | null;
+          }>,
+        }),
+  ]);
+
+  const activatedUserIds = new Set(
+    (usersRes.data ?? [])
+      .filter((u) => Boolean(u.last_login_at))
+      .map((u) => String(u.id)),
+  );
+  const leaseByEmail = new Map<
+    string,
+    { status: string; cooldownUntil: string | null }
+  >();
+  for (const row of leasesRes.data ?? []) {
+    leaseByEmail.set(normalizeEmail(String(row.normalized_email)), {
+      status: String(row.status ?? ""),
+      cooldownUntil: row.cooldown_until ? String(row.cooldown_until) : null,
+    });
+  }
+
+  const nowMs = Date.now();
+  for (const student of students) {
+    if (activatedUserIds.has(student.userId)) {
+      result.set(student.userId, "ACTIVATED");
+      continue;
+    }
+    const lease = leaseByEmail.get(normalizeEmail(student.officialEmail));
+    if (!lease) {
+      result.set(student.userId, "NOT_INVITED");
+      continue;
+    }
+    const statusUpper = lease.status.toUpperCase();
+    if (statusUpper === "SENT") {
+      const cdMs = lease.cooldownUntil ? Date.parse(lease.cooldownUntil) : NaN;
+      result.set(
+        student.userId,
+        Number.isFinite(cdMs) && cdMs > nowMs ? "COOLDOWN" : "INVITED",
+      );
+    } else if (statusUpper === "FAILED" || statusUpper === "AMBIGUOUS") {
+      result.set(student.userId, "FAILED");
+    } else if (statusUpper === "IN_FLIGHT") {
+      result.set(student.userId, "COOLDOWN");
+    } else {
+      result.set(student.userId, "NOT_INVITED");
+    }
+  }
+  return result;
+}
+
+/**
  * TEST Academics actors cannot read UNKNOWN-class student profiles (restrictive
  * same-data-class RLS). When a TEST actor provisions/activates a student, align
  * the student to TEST so Enrol & Activate UI and View Student remain usable.

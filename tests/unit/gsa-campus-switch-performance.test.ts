@@ -15,8 +15,9 @@ describe("GSA campus-switch performance contracts", () => {
     expect(shouldSkipCampusRouterRefresh("/super-admin/users?page=2")).toBe(true);
     expect(shouldSkipCampusRouterRefresh("/academics/admin")).toBe(true);
     expect(shouldSkipCampusRouterRefresh("/academics/admin/students")).toBe(true);
-    expect(shouldSkipCampusRouterRefresh("/coordinator/attendance")).toBe(true);
-    expect(shouldSkipCampusRouterRefresh("/faculty/dashboard")).toBe(true);
+    expect(shouldSkipCampusRouterRefresh("/academics/admin/timetable")).toBe(true);
+    expect(shouldSkipCampusRouterRefresh("/coordinator/attendance")).toBe(false);
+    expect(shouldSkipCampusRouterRefresh("/faculty/dashboard")).toBe(false);
     expect(shouldSkipCampusRouterRefresh("/super-admin/data")).toBe(false);
     expect(shouldSkipCampusRouterRefresh("/super-admin/campuses")).toBe(false);
     expect(shouldSkipCampusRouterRefresh("/placements/dashboard")).toBe(false);

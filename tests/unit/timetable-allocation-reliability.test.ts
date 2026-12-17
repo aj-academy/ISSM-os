@@ -146,7 +146,7 @@ describe("Timetable allocation reliability", () => {
     expect(manager).toContain("data-timetable-loading");
     expect(manager).toContain("data-timetable-guidance");
     expect(manager).toContain("Staff-only view cannot allot new classes");
-    expect(dialog).toContain("formatDisplayDate(date)");
+    expect(dialog).toContain("formatDisplayDate(slotDate)");
   });
 
   it("prevents faculty double-booking, section overlap, and unauthorized allocation", () => {

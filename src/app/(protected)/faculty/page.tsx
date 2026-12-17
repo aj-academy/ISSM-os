@@ -1,4 +1,5 @@
 import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { FacultyScopedStudentRosterTable } from "@/components/academic/faculty-scoped-student-roster";
 import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { DashboardMetricBars } from "@/components/dashboard/dashboard-metric-bars";
@@ -6,14 +7,16 @@ import { EmptyDashboardState } from "@/components/dashboard/empty-dashboard-stat
 import { MetricCard } from "@/components/dashboard/metric-card";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { SectionHeader } from "@/components/dashboard/section-header";
-import { FacultyInterviewAssignments } from "@/components/dashboard/faculty-interview-assignments";
 import { TodaysClassesCard } from "@/components/dashboard/todays-classes-card";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { getOwnPastoralCounts } from "@/server/services/academic-mapping/house-and-class-rosters";
-import { getFacultyDashboard } from "@/server/services/dashboard/faculty-dashboard";
+import {
+  getFacultyDashboard,
+  listOwnFacultyAssignedStudents,
+} from "@/server/services/dashboard/faculty-dashboard";
 
 export const dynamic = "force-dynamic";
 
@@ -21,26 +24,21 @@ export default async function FacultyDashboardPage() {
   await guardRoleRoute(["FACULTY"]);
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
-  const [data, pastoral] = configured
+  const [data, pastoral, assignedStudents] = configured
     ? await Promise.all([
         getFacultyDashboard().catch((error) => {
           loadError = isAppError(error) ? error.safeMessage : "Dashboard could not be loaded.";
           return null;
         }),
         getOwnPastoralCounts().catch(() => null),
+        listOwnFacultyAssignedStudents().catch(() => []),
       ])
-    : [null, null];
+    : [null, null, []];
 
   return (
     <AcademicsDeskPageChrome title="Faculty Dashboard" showBack={false} className="space-y-5">
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <DashboardError message={loadError} /> : null}
-      {data ? (
-        <FacultyInterviewAssignments
-          interviews={data.interviews}
-          institutionTimezone={data.institutionTimezone}
-        />
-      ) : null}
       {data && !data.hasAssignments ? (
         <>
           {pastoral && (pastoral.classTeacherSections > 0 || pastoral.mentorHouses > 0) ? (
@@ -192,10 +190,19 @@ export default async function FacultyDashboardPage() {
           />
 
           <section className="space-y-2.5">
+            <SectionHeader title="Assigned Students" />
+            <FacultyScopedStudentRosterTable
+              tableId="faculty-landing-assigned-students"
+              groupHeader="Programme · Batch · Semester · Section"
+              rows={assignedStudents}
+              emptyMessage="No students are assigned to your active classes yet."
+            />
+          </section>
+
+          <section className="space-y-2.5">
             <SectionHeader title="Priority actions" />
             <div className="flex flex-wrap gap-2">
-              <QuickAction href="/academics/faculty/attendance" label="Take Attendance" />
-              <QuickAction href="/academics/faculty/marks" label="Enter Marks" variant="outline" />
+              <QuickAction href="/academics/faculty/marks" label="Enter Marks" />
               <QuickAction href="/academics/faculty/assessments/new" label="Create Assessment" variant="outline" />
               {pastoral && pastoral.classTeacherSections > 0 ? (
                 <QuickAction

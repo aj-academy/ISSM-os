@@ -21,7 +21,7 @@ describe("Academics user-friendly workflow UX", () => {
 
     const faculty = read("src/app/(protected)/faculty/page.tsx");
     expect(faculty).toContain('title="Priority actions"');
-    expect(faculty).toContain('label="Take Attendance"');
+    expect(faculty).toContain("FacultyScopedStudentRosterTable");
     expect(faculty).toContain('href="/academics/faculty/assessments/new"');
     expect(faculty).toContain('label="Enter Marks"');
     expect(faculty).toContain("DashboardMetricBars");

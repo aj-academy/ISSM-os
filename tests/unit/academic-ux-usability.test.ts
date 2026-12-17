@@ -137,8 +137,9 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
     expect(adminLinks).toContain('label: "Staff Invitations"');
     expect(adminLinks).toContain('label: "Placement Data"');
     expect(adminLinks).toContain('label: "Attendance"');
-    expect(adminLinks).toContain('label: "Delivery"');
-    expect(adminLinks).toContain('label: "Email Status"');
+    // Delivery and Email Status are temporarily hidden from Admin sidebar for handover.
+    expect(adminLinks).not.toContain('label: "Delivery"');
+    expect(adminLinks).not.toContain('label: "Email Status"');
     expect(adminLinks).not.toContain('label: "Academic Masters"');
     expect(adminLinks).not.toContain('label: "Access Scope"');
   });

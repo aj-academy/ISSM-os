@@ -117,10 +117,10 @@ export const ACADEMIC_COMPLIANCE_CHECKLIST_STATUS_LABELS: Record<
   string
 > = {
   MISSING: "Missing",
-  PENDING: "Pending review",
+  PENDING: "Pending Review",
   VERIFIED: "Verified",
-  REJECTED: "Rejected — resubmission required",
-  CORRECTION_REQUIRED: "Correction required",
+  REJECTED: "Rejected – Resubmission Required",
+  CORRECTION_REQUIRED: "Correction Required",
   OVERDUE: "Overdue",
 };
 

@@ -269,27 +269,41 @@ export async function listOwnFacultyAssignments() {
   return getFacultyAssignmentsFromSession();
 }
 
-/** Request-scoped memoization of the caller's labeled ACTIVE assignments. */
+/** Request-scoped memoization of the caller's labeled ACTIVE assignments (scoped to selected campus). */
 export const listOwnFacultyAssignmentsLabeled = cache(async () => {
   requireConfigured();
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
+  let campusId: string | null = null;
+  try {
+    campusId = await resolveActorCampusIdForSession(session);
+  } catch {
+    campusId = null;
+  }
   const { data: profile } = await supabase
     .from("faculty_profiles")
     .select("id")
     .eq("user_id", session.user.id)
     .maybeSingle();
   if (!profile) return [];
-  const { data, error } = await supabase
+  let query = supabase
     .from("faculty_assignments")
-    .select(OWN_ASSIGNMENT_LABEL_SELECT)
+    .select(
+      campusId
+        ? OWN_ASSIGNMENT_LABEL_SELECT.replace("sections(name)", "sections!inner(name, campus_id)")
+        : OWN_ASSIGNMENT_LABEL_SELECT,
+    )
     .eq("faculty_profile_id", profile.id)
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
     .order("updated_at", { ascending: false })
     .limit(200);
+  if (campusId) {
+    query = query.eq("sections.campus_id", campusId);
+  }
+  const { data, error } = await query;
   if (error) throw new AppError("INTERNAL_ERROR");
-  return data ?? [];
+  return (data ?? []) as unknown as Array<Record<string, unknown>>;
 });
 
 export async function createFacultyAssignment(input: unknown, requestedInstitutionId?: string) {
@@ -759,9 +773,12 @@ async function listSubjectTeachingRows(
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const faculty = await listFacultyMappingOptions(campusId);
-  const labels = new Map(faculty.map((row) => [row.facultyProfileId, row]));
   const rawList = (data ?? []) as unknown as Array<Record<string, unknown>>;
+  const [faculty, maps] = await Promise.all([
+    listFacultyMappingOptions(campusId),
+    loadTeachingLabelMaps(supabase, session.user.institution_id, rawList),
+  ]);
+  const labels = new Map(faculty.map((row) => [row.facultyProfileId, row]));
   const missingFacultyIds = [
     ...new Set(
       rawList
@@ -787,8 +804,6 @@ async function listSubjectTeachingRows(
       });
     }
   }
-
-  const maps = await loadTeachingLabelMaps(supabase, session.user.institution_id, rawList);
 
   let items = rawList.map((row) => {
     const option = labels.get(String(row.faculty_profile_id));
