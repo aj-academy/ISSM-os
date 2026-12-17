@@ -90,8 +90,12 @@ async function AdmissionsLeadsWorkspaceLoader({
     queue: first(params.queue),
     journey: first(params.journey),
     campaign: first(params.campaign),
-    // Default Last 30 Days — date-bounded list hits created_at indexes and loads faster.
-    createdPreset: first(params.createdPreset) ?? "LAST_30_DAYS",
+    // Managers default to Last 30 Days (indexed created_at window). Assignees see
+    // their full portfolio — dashboard “My leads” is all-time, so a 30-day default
+    // hid older assigned rows while the KPI still counted them.
+    createdPreset:
+      first(params.createdPreset) ??
+      (ctx.canManageLeadOps ? "LAST_30_DAYS" : "ALL"),
     createdFrom: first(params.createdFrom),
     createdTo: first(params.createdTo),
     activityPreset: first(params.activityPreset),
