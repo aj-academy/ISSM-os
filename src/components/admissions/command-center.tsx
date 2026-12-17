@@ -248,9 +248,11 @@ function teamInitials(name: string) {
 export function TeamPerformance({
   performance,
   memberHref,
+  showApplicationMetrics = false,
 }: {
   performance: AdmissionsCommandCenterMetrics["performance"];
   memberHref: (userId: string | null) => string;
+  showApplicationMetrics?: boolean;
 }) {
   const liveRows = performance.topCounsellors
     .map((row) => ({
@@ -261,7 +263,12 @@ export function TeamPerformance({
       applications: Number(row.applications ?? 0),
       confirmedAdmissions: Number(row.confirmedAdmissions ?? 0),
     }))
-    .filter((row) => row.assignedLeads > 0 || row.applications > 0 || row.confirmedAdmissions > 0)
+    .filter(
+      (row) =>
+        row.assignedLeads > 0 ||
+        (showApplicationMetrics && row.applications > 0) ||
+        row.confirmedAdmissions > 0,
+    )
     .sort((a, b) => b.assignedLeads - a.assignedLeads);
 
   const usingDemo = liveRows.length === 0;
@@ -321,7 +328,7 @@ export function TeamPerformance({
                   />
                 </div>
                 <div className="mt-1 flex items-center gap-3 text-[10px] tabular-nums text-[var(--issm-muted)]">
-                  <span>{row.applications} apps</span>
+                  {showApplicationMetrics ? <span>{row.applications} apps</span> : null}
                   <span>{row.confirmedAdmissions} confirmed</span>
                 </div>
               </Link>
@@ -520,6 +527,7 @@ export function CommandCenterAttentionGrid({
 export function AdmissionsCommandCenter({
   metrics,
   roleLabel,
+  showApplicationMetrics = false,
   institutionName,
   institutionShortName,
   canManageTeam,
@@ -539,6 +547,7 @@ export function AdmissionsCommandCenter({
 }: {
   metrics: AdmissionsCommandCenterMetrics | null;
   roleLabel: string;
+  showApplicationMetrics?: boolean;
   institutionName: string;
   institutionShortName?: string | null;
   canManageTeam: boolean;
@@ -689,7 +698,7 @@ export function AdmissionsCommandCenter({
             value: kpis.selected,
             href: "/admissions/applications",
             hint: "Selection decisions",
-            shareOf: kpis.applications,
+            shareOf: showApplicationMetrics ? kpis.applications : undefined,
             icon: <CheckCircle2 className="h-4 w-4" />,
           },
         ]
@@ -729,10 +738,16 @@ export function AdmissionsCommandCenter({
                 ),
             )} app→confirmed`,
             tone: "success",
-            shareOf: businessOverview?.applications ?? kpis.applications,
+            shareOf: showApplicationMetrics
+              ? (businessOverview?.applications ?? kpis.applications)
+              : undefined,
             icon: <BadgeCheck className="h-4 w-4" />,
           },
         ];
+
+  const visiblePrimaryKpis = showApplicationMetrics
+    ? primaryKpis
+    : primaryKpis.filter((item) => item.label !== "Applications");
 
   const overallRatio = pct(kpis.confirmedAdmissions, kpis.totalLeads);
 
@@ -768,7 +783,9 @@ export function AdmissionsCommandCenter({
 
       {filtersActive &&
       kpis.totalLeads === 0 &&
-      (businessOverview?.applications ?? kpis.applications) === 0 ? (
+      (showApplicationMetrics
+        ? (businessOverview?.applications ?? kpis.applications) === 0
+        : kpis.confirmedAdmissions === 0) ? (
         <AdmissionsEmptyState
           title="No records match these filters"
           description="Clear filters or widen the date range."
@@ -778,7 +795,10 @@ export function AdmissionsCommandCenter({
 
       {showPipelineOverview ? (
         <div
-          className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5"
+          className={cn(
+            "grid grid-cols-2 gap-2 sm:grid-cols-3",
+            showApplicationMetrics ? "lg:grid-cols-5" : "lg:grid-cols-4",
+          )}
           data-testid="executive-kpi"
         >
           <ExecutiveKPICard
@@ -792,6 +812,7 @@ export function AdmissionsCommandCenter({
             hint={periodLeads === null ? "Period data unavailable" : `${periodLeads} in range`}
             data-testid="executive-kpi"
           />
+          {showApplicationMetrics ? (
           <ExecutiveKPICard
             label="Submitted Applications"
             value={periodApps}
@@ -802,6 +823,7 @@ export function AdmissionsCommandCenter({
             sparkline={sparkSeries("submittedApplications")}
             hint={periodApps === null ? "Period data unavailable" : period?.dateRangeLabel}
           />
+          ) : null}
           <ExecutiveKPICard
             label="Confirmed Admissions"
             value={periodConfirmed}
@@ -810,7 +832,13 @@ export function AdmissionsCommandCenter({
             tone="green"
             delta={period?.previous.confirmedAdmissions}
             sparkline={sparkSeries("confirmedAdmissions")}
-            hint={periodConfirmed === null ? "Period data unavailable" : formatPct(conversionPct)}
+            hint={
+              periodConfirmed === null
+                ? "Period data unavailable"
+                : showApplicationMetrics
+                  ? formatPct(conversionPct)
+                  : period?.dateRangeLabel
+            }
           />
           <ExecutiveKPICard
             label="Overdue Follow-ups"
@@ -828,7 +856,7 @@ export function AdmissionsCommandCenter({
         </div>
       ) : (
         <AdmissionsKpiGrid>
-          {primaryKpis.map((item) => (
+          {visiblePrimaryKpis.map((item) => (
             <AdmissionsStatCard
               key={item.label}
               label={item.label}
@@ -869,12 +897,14 @@ export function AdmissionsCommandCenter({
                           isCounsellor ? "/admissions/leads?queue=MY" : "/admissions/leads",
                         ),
                       },
-                      {
-                        label: "Applications",
-                        value: displayApps,
-                        color: "#f97316",
-                        href: linkTo(applicationsHrefForBusinessRound("ALL")),
-                      },
+                      ...(showApplicationMetrics
+                        ? [{
+                            label: "Applications",
+                            value: displayApps,
+                            color: "#f97316",
+                            href: linkTo(applicationsHrefForBusinessRound("ALL")),
+                          }]
+                        : []),
                       {
                         label: "Confirmed",
                         value: displayConfirmed,
@@ -900,6 +930,7 @@ export function AdmissionsCommandCenter({
                       },
                     ]}
                   />
+                  {showApplicationMetrics ? (
                   <div className="flex flex-wrap items-center gap-2 border-t border-[var(--issm-line)] pt-2 text-[11px] text-[var(--issm-muted)]">
                     <span>
                       Conversion{" "}
@@ -908,10 +939,12 @@ export function AdmissionsCommandCenter({
                       </span>
                     </span>
                   </div>
+                  ) : null}
                 </div>
               )}
             </AnalyticsCard>
 
+            {showApplicationMetrics ? (
             {deferSecondaryCharts && secondaryFunnelSlot ? (
               secondaryFunnelSlot
             ) : (
@@ -920,6 +953,7 @@ export function AdmissionsCommandCenter({
                 <AdmissionsFunnel funnel={displayFunnel} />
               </AnalyticsCard>
             )}
+            ) : null}
           </div>
         </div>
       ) : null}
@@ -955,6 +989,7 @@ export function AdmissionsCommandCenter({
             >
               <TeamPerformance
                 performance={displayCounsellors}
+                showApplicationMetrics={showApplicationMetrics}
                 memberHref={(userId) =>
                   linkTo(
                     userId
@@ -971,7 +1006,7 @@ export function AdmissionsCommandCenter({
       <span className="sr-only">{"Admissions Command Center"}</span>
       <span className="sr-only">{"Today's Action Center"}</span>
       <span className="sr-only">{"Today's priorities"}</span>
-      <span className="sr-only">{"Admissions funnel"}</span>
+      {showApplicationMetrics ? <span className="sr-only">{"Admissions funnel"}</span> : null}
       <span className="sr-only">{"Needs attention"}</span>
       <span className="sr-only">{"Team performance"}</span>
       <span className="sr-only">{"Admissions objectives"}</span>
