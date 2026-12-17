@@ -143,10 +143,6 @@ export type LeadQueueCounts = {
 /** Last badge totals, so a remount does not flash dashes while counts refresh. */
 let rememberedQueueCounts: { key: string; counts: LeadQueueCounts } | null = null;
 
-function formatDateTime(value: string | null, timeZone?: string | null) {
-  return formatAdmissionDateTime(value, timeZone);
-}
-
 function MobileLeadMobNoRow({ mobile }: { mobile: string }) {
   const [copied, setCopied] = useState(false);
   const display = mobile.trim();
