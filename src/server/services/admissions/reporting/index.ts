@@ -3732,13 +3732,17 @@ export async function exportAdmissionsReportCsv(
 ): Promise<{ filename: string; csv: string }> {
   const report = await getAdmissionsReport(reportId, rawFilters);
   const headers = report.columns.map((c) => c.label);
+  const safe = (value: unknown): string => {
+    if (value === null || value === undefined) return "";
+    const text = String(value);
+    // Keep exported CSV safe when opened in spreadsheet applications.
+    return /^[=+@-]/.test(text) ? `'${text}` : text;
+  };
   const rows = report.rows.map((row) =>
-    report.columns.map((c) => {
-      const value = row[c.key];
-      return value === null || value === undefined ? "" : String(value);
-    }),
+    report.columns.map((c) => safe(row[c.key])),
   );
-  const csv = toCsv(headers, rows);
+  // UTF-8 BOM makes Excel detect Unicode column values consistently.
+  const csv = "\\uFEFF" + toCsv(headers, rows);
   const slug = report.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return { filename: `admissions-${slug}.csv`, csv };
 }
