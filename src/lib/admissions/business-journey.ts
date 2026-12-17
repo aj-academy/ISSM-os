@@ -223,6 +223,7 @@ function round(
  */
 export function resolveBatchAssessmentState(input: {
   requiredAssessmentIds: string[];
+  hasPublishedMetTests?: boolean;
   attempts: R1LegacyAttemptInput[];
   metAttempts?: Array<{
     status: string;
@@ -233,6 +234,7 @@ export function resolveBatchAssessmentState(input: {
     passMark?: number | null;
   }>;
   r1Decision?: R1DecisionValue | null;
+  r1WaiverReason?: string | null;
 }): {
   state: BusinessJourneySnapshot["assessmentState"];
   detail?: string | null;
@@ -243,9 +245,11 @@ export function resolveBatchAssessmentState(input: {
   });
   return resolveR1AssessmentState({
     hasRequiredMapping: input.requiredAssessmentIds.length > 0,
+    hasPublishedMetTests: input.hasPublishedMetTests,
     attempts: input.attempts,
     metAttempts: input.metAttempts,
     r1Decision: input.r1Decision,
+    r1WaiverReason: input.r1WaiverReason,
     legacyState,
   });
 }
@@ -277,8 +281,10 @@ export function resolveBatchInterviewState(input: {
 function deriveAssessmentState(
   panel: AdmissionApplicationAssessmentPanel,
   signals?: {
+    hasPublishedMetTests?: boolean;
     metAttempts?: R1MetAttemptInput[];
     r1Decision?: R1DecisionValue | null;
+    r1WaiverReason?: string | null;
   },
 ): {
   state: BusinessJourneySnapshot["assessmentState"];
@@ -298,12 +304,16 @@ function deriveAssessmentState(
     passMarks: attempt.pass_marks,
   }));
   const legacy = projectRequiredAssessmentRound({ requiredAssessmentIds, attempts });
-  if (!signals?.metAttempts && signals?.r1Decision == null) return legacy;
+  if (!signals?.metAttempts && signals?.r1Decision == null && !signals?.hasPublishedMetTests) {
+    return legacy;
+  }
   return resolveR1AssessmentState({
     hasRequiredMapping: requiredAssessmentIds.length > 0,
+    hasPublishedMetTests: signals?.hasPublishedMetTests,
     attempts,
-    metAttempts: signals.metAttempts,
-    r1Decision: signals.r1Decision,
+    metAttempts: signals?.metAttempts,
+    r1Decision: signals?.r1Decision,
+    r1WaiverReason: signals?.r1WaiverReason,
     legacyState: legacy,
   });
 }
@@ -353,13 +363,17 @@ export function businessJourneySnapshotFromPanels(input: {
   handoverPanel: AdmissionApplicationHandoverPanel;
   counsellorDiscussionStatus?: CounsellorDiscussionStatus | null;
   feeDiscussionStatus?: FeeDiscussionStatus | null;
+  hasPublishedMetTests?: boolean;
   metAttempts?: R1MetAttemptInput[];
   r1Decision?: R1DecisionValue | null;
+  r1WaiverReason?: string | null;
   stageWaivers?: readonly AdmissionBusinessRoundId[];
 }): BusinessJourneySnapshot {
   const assessment = deriveAssessmentState(input.assessmentPanel, {
+    hasPublishedMetTests: input.hasPublishedMetTests,
     metAttempts: input.metAttempts,
     r1Decision: input.r1Decision,
+    r1WaiverReason: input.r1WaiverReason,
   });
   const interview = deriveInterviewState(input.interviewPanel);
   return {
@@ -398,30 +412,29 @@ export function deriveBusinessJourney(snapshot: BusinessJourneySnapshot): Busine
         ? round("APPLICATION", "current", "Not submitted")
         : round("APPLICATION", "completed", snapshot.applicationStatus);
 
-  const docsComplete = snapshot.documentsState === "COMPLETE";
+  // Documents are optional and non-blocking in the approved admission journey.
+  // Eligibility is auto-established on submission while preserving authorized NOT_ELIGIBLE exceptions.
   const eligibilityOk =
     snapshot.eligibilityStatus === "ELIGIBLE" ||
     snapshot.eligibilityStatus === "CONDITIONALLY_ELIGIBLE";
   const eligibilityBlocked = snapshot.eligibilityStatus === "NOT_ELIGIBLE";
-  const docsBlocked = snapshot.documentsState === "ACTION_REQUIRED";
 
   let preScreening: LifecycleStage;
-  if (docsComplete && eligibilityOk) {
-    preScreening = round("PRE_SCREENING", "completed", "Documents & eligibility complete");
-  } else if (docsBlocked || eligibilityBlocked) {
+  if (eligibilityOk) {
     preScreening = round(
       "PRE_SCREENING",
-      "blocked",
-      eligibilityBlocked
-        ? "Eligibility not eligible"
-        : (snapshot.documentsSummary ?? "Documents action required"),
+      "completed",
+      snapshot.documentsSummary
+        ? `Eligible · Docs (optional): ${snapshot.documentsSummary}`
+        : "Eligible",
     );
+  } else if (eligibilityBlocked) {
+    preScreening = round("PRE_SCREENING", "blocked", "Eligibility not eligible");
   } else {
     preScreening = round(
       "PRE_SCREENING",
       "pending",
-      snapshot.documentsSummary ??
-        (snapshot.eligibilityStatus ? `Eligibility: ${snapshot.eligibilityStatus}` : "Incomplete"),
+      snapshot.eligibilityStatus ? `Eligibility: ${snapshot.eligibilityStatus}` : "Eligibility pending",
     );
   }
 

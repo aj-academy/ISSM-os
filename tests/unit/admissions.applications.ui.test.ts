@@ -8,6 +8,7 @@ function read(file: string) {
 
 const workspace = read("src/components/admissions/applications-workspace.tsx");
 const detail = read("src/components/admissions/application-detail.tsx");
+const completeModal = read("src/components/admissions/application-complete-modal.tsx");
 const listPage = read("src/app/(protected)/admissions/applications/page.tsx");
 const detailPage = read(
   "src/app/(protected)/admissions/applications/[applicationId]/page.tsx",
@@ -50,9 +51,10 @@ describe("admissions applications UI contracts", () => {
     expect(workspace).toContain("intakeId");
     expect(workspace).toContain("programmeId");
     expect(workspace).toContain("No applications match these filters");
-    expect(detail).toContain("Edit draft");
-    expect(detail).toContain("Submit application");
-    expect(detail).toContain("Cancel application");
+    const detailSurface = `${detail}\n${completeModal}`;
+    expect(detailSurface).toContain("Save draft");
+    expect(detailSurface).toContain("Submit application");
+    expect(detailSurface).toContain("Cancel application");
     expect(detail).toContain("ADMISSION_APPLICATION_TRANSITIONS");
     expect(detail).toContain("Current stage");
     expect(detail).toContain("Next action");

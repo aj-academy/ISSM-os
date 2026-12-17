@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth/session-validation";
 import { resolveStoredDataClass } from "@/lib/identity/data-class";
 import { AppError, isAppError } from "@/lib/errors/app-error";
+import { isStatementTimeoutError, shouldRetryTransientRead } from "@/lib/network/statement-timeout";
 import { logger } from "@/lib/logger/logger";
 import { type OsModule, isOsModule } from "@/lib/modules/catalog";
 import { assertActiveStatus, assertHasRole } from "@/server/authz/policies";
@@ -280,9 +281,11 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
             if (isExpiredJwtError(userError)) {
               throw new AppError("UNAUTHENTICATED", undefined, { cause: userError });
             }
-            // 25P02 = aborted txn after a prior statement timeout on the same connection.
-            // Retry as transient; do not treat as a permanent identity failure.
-            if (isTransientDbFailure(Object.assign(new Error(message || code), { code }))) {
+            if (isStatementTimeoutError(userError)) {
+              logger.error("Failed to load application user", { userId, code });
+              throw new AppError("INTERNAL_ERROR", undefined, { cause: userError });
+            }
+            if (shouldRetryTransientRead(userError)) {
               throw Object.assign(new Error(message || code || "user_load_transient"), { code });
             }
             logger.error("Failed to load application user", {
@@ -294,9 +297,9 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
           return data as Record<string, unknown> | null;
         },
         {
-          attempts: 4,
-          baseDelayMs: 400,
-          shouldRetry: isTransientDbFailure,
+          attempts: 3,
+          baseDelayMs: 200,
+          shouldRetry: (error) => !(error instanceof AppError) && shouldRetryTransientRead(error),
         },
       ).catch((error: unknown) => {
         if (error instanceof AppError) throw error;

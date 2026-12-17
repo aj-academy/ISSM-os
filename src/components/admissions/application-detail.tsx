@@ -1,21 +1,22 @@
 "use client";
-import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
-import { useActionState, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsApplicationProgress,
   AdmissionsBackButton,
-  AdmissionsField,
   AdmissionsPageHeader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
   AdmissionsTabs,
   AdmissionsTimeline,
-  admissionsControlClassName,
   toneForApplicationStatus,
 } from "@/components/admissions/ui";
+import {
+  ApplicationCompleteModal,
+  type ApplicationCompleteModalMode,
+} from "@/components/admissions/application-complete-modal";
 import { IssmLoader } from "@/components/ux/issm-loader";
 import { fetchApplicationTabClient } from "@/lib/admissions/application-tab-client";
 import {
@@ -54,6 +55,9 @@ import { ApplicationInterviewPanel } from "@/components/admissions/application-i
 import { ApplicationCounsellorPanel } from "@/components/admissions/application-counsellor-panel";
 import { ApplicationSelectionPanel } from "@/components/admissions/application-selection-panel";
 import { ApplicationFeePanel } from "@/components/admissions/application-fee-panel";
+import { ExternalBookingAcknowledgementCard } from "@/components/admissions/external-booking-acknowledgement-card";
+import { UnifiedCounsellingOfferCard } from "@/components/admissions/unified-counselling-summary";
+import type { ExternalBookingAcknowledgement } from "@/server/services/admissions/counselling-workflow";
 import { ApplicationOfferPanel } from "@/components/admissions/application-offer-panel";
 import { ApplicationAdmissionPanel } from "@/components/admissions/application-admission-panel";
 import { ApplicationStudentHandoverPanel } from "@/components/admissions/application-student-handover-panel";
@@ -114,16 +118,6 @@ import {
 import { blockersFromStages } from "@/lib/admissions/application-next-action";
 import type { SourceAttributionView } from "@/lib/admissions/source-attribution";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
-import {
-  cancelApplicationAction,
-  submitApplicationAction,
-  updateDraftApplicationAction,
-  type AdmissionsCrmActionResult,
-} from "@/server/actions/admissions-applications";
-import {
-  setApplicationAwardingUniversityAction,
-  type AdmissionsAwardingUniversityActionResult,
-} from "@/server/actions/admissions-awarding-universities";
 import { labelAdmissionStatus } from "@/lib/admissions/status-labels";
 import {
   ADMISSION_APPLICATION_TRANSITIONS,
@@ -375,6 +369,7 @@ export function AdmissionsApplicationDetail({
   currentOwnerName = null,
   deferTabPanels = false,
   initialBusinessJourney = null,
+  hasPublishedMetTests = false,
 }: {
   application: AdmissionApplicationDetail;
   openOfferings: OfferingOption[];
@@ -445,9 +440,14 @@ export function AdmissionsApplicationDetail({
   deferTabPanels?: boolean;
   /** Slim journey from shell — used until full panels are available. */
   initialBusinessJourney?: BusinessJourneyResult | null;
+  /** True when the institution has at least one PUBLISHED Online MET test. */
+  hasPublishedMetTests?: boolean;
 }) {
   const router = useRouter();
-  const [editing, setEditing] = useState(false);
+  const [completeModalOpen, setCompleteModalOpen] = useState(false);
+  const [completeModalKey, setCompleteModalKey] = useState(0);
+  const [completeModalMode, setCompleteModalMode] =
+    useState<ApplicationCompleteModalMode>("complete");
   const [activeTab, setActiveTab] = useState<ApplicationDetailTabId>(() => {
     if (typeof window === "undefined") return "overview";
     return detailTabFromJourneyTabId(new URLSearchParams(window.location.search).get("tab"));
@@ -498,6 +498,7 @@ export function AdmissionsApplicationDetail({
   const [metEmailTemplates, setMetEmailTemplates] = useState(metEmailTemplatesProp);
   const [stageEvents, setStageEvents] = useState(stageEventsProp);
   const [timelineItems, setTimelineItems] = useState(timelineItemsProp);
+  const [externalBookingAck, setExternalBookingAck] = useState<ExternalBookingAcknowledgement | null>(null);
   const shellJourney = initialBusinessJourney;
   const [ownerDialogOpen, setOwnerDialogOpen] = useState(false);
   const [emailComposerOpen, setEmailComposerOpen] = useState(false);
@@ -534,6 +535,7 @@ export function AdmissionsApplicationDetail({
     requiredAssessmentIds: assessmentPanel.mappings
       .filter((mapping) => mapping.requirement_level === "REQUIRED" && mapping.status === "ACTIVE")
       .map((mapping) => mapping.id),
+    hasPublishedMetTests,
     legacyAttempts: assessmentPanel.attempts.map((attempt) => ({
       id: attempt.id,
       programAssessmentId: attempt.program_assessment_id,
@@ -546,6 +548,7 @@ export function AdmissionsApplicationDetail({
     })),
     metAttempts: r1MetAttempts,
     decision: r1Decision?.decision ?? null,
+    waiverReason: r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null,
   });
   function openStudentEmail(stage: StudentEmailComposerStage) {
     setWorkflowOverlay(null);
@@ -622,14 +625,27 @@ export function AdmissionsApplicationDetail({
         );
       }
     }
-    if (tab === "counselling" && payload.counsellorPanel) {
-      setCounsellorPanel(payload.counsellorPanel as AdmissionApplicationCounsellorPanel);
+    if (tab === "counselling") {
+      if (payload.counsellorPanel) {
+        setCounsellorPanel(payload.counsellorPanel as AdmissionApplicationCounsellorPanel);
+      }
+      if (payload.offerPanel) {
+        setOfferPanel(payload.offerPanel as AdmissionApplicationOfferPanel);
+      }
+      if (payload.externalBookingAck) {
+        setExternalBookingAck(payload.externalBookingAck as ExternalBookingAcknowledgement);
+      }
     }
     if (tab === "selection" && payload.selectionPanel) {
       setSelectionPanel(payload.selectionPanel as AdmissionApplicationSelectionPanel);
     }
-    if (tab === "fees" && payload.feePanel) {
-      setFeePanel(payload.feePanel as AdmissionApplicationFeePanel);
+    if (tab === "fees") {
+      if (payload.feePanel) {
+        setFeePanel(payload.feePanel as AdmissionApplicationFeePanel);
+      }
+      if (payload.externalBookingAck) {
+        setExternalBookingAck(payload.externalBookingAck as ExternalBookingAcknowledgement);
+      }
     }
     if (tab === "offer" && payload.offerPanel) {
       setOfferPanel(payload.offerPanel as AdmissionApplicationOfferPanel);
@@ -673,7 +689,6 @@ export function AdmissionsApplicationDetail({
   const refreshActiveTab = useCallback(() => {
     if (deferTabPanels) {
       void loadTab(activeTab, { force: true });
-      return;
     }
     router.refresh();
   }, [activeTab, deferTabPanels, loadTab, router]);
@@ -708,16 +723,16 @@ export function AdmissionsApplicationDetail({
     events: stageEvents,
   });
 
-  const panelsReadyForJourney =
-    !deferTabPanels ||
-    loadedTabs.has("overview") ||
-    loadedTabs.has("assessment") ||
-    loadedTabs.has("interview") ||
-    loadedTabs.has("confirmation");
-
+  // When deferTabPanels is enabled, the server shellJourney is computed from the
+  // canonical cross-stage backend snapshot (covering ALL stages including
+  // interviews, counselling, selection, fees, offers, confirmation, handover).
+  // Never overwrite it with partially-loaded client tab panels (which hold EMPTY_*
+  // defaults for unloaded tabs). router.refresh() updates shellJourney immediately
+  // after any mutation.
   const businessJourney: BusinessJourneyResult =
-    panelsReadyForJourney || !shellJourney
-      ? deriveBusinessJourney(
+    deferTabPanels && shellJourney
+      ? shellJourney
+      : deriveBusinessJourney(
           businessJourneySnapshotFromPanels({
             application,
             documentCompleteness,
@@ -730,12 +745,13 @@ export function AdmissionsApplicationDetail({
             handoverPanel,
             counsellorDiscussionStatus: counsellorPanel.discussion?.status ?? null,
             feeDiscussionStatus: feePanel.discussion?.status ?? null,
+            hasPublishedMetTests,
             metAttempts: r1MetAttempts,
             r1Decision: r1Decision?.decision ?? null,
+            r1WaiverReason: r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null,
             stageWaivers: stageEvidence.activeWaivers,
           }),
-        )
-      : shellJourney;
+        );
 
   useEffect(() => {
     if (!deferTabPanels || !businessJourney.nextAction?.tabId) return;
@@ -768,7 +784,20 @@ export function AdmissionsApplicationDetail({
     void loadTab(next);
   }
 
+  function openCompleteModal(mode: ApplicationCompleteModalMode) {
+    setWorkflowOverlay(null);
+    setEmailComposerOpen(false);
+    setCustomEmailOpen(false);
+    setCompleteModalMode(mode);
+    setCompleteModalKey((v) => v + 1);
+    setCompleteModalOpen(true);
+  }
+
   function openNextActionWorkflow() {
+    if (application.status === "DRAFT" && nextAction.tabId === "overview") {
+      openCompleteModal("complete");
+      return;
+    }
     const kind = workflowOverlayFromTabId(nextAction.tabId);
     if (!kind) {
       selectDetailTab(nextAction.tabId);
@@ -786,6 +815,18 @@ export function AdmissionsApplicationDetail({
   }
 
   function handleMoreAction(action: ApplicationDetailMoreAction) {
+    if (action === "complete-application") {
+      openCompleteModal("complete");
+      return;
+    }
+    if (action === "change-university") {
+      openCompleteModal("university");
+      return;
+    }
+    if (action === "cancel-application") {
+      openCompleteModal("cancel");
+      return;
+    }
     if (action === "email") {
       openStudentEmail("APPLICATION");
       return;
@@ -813,52 +854,6 @@ export function AdmissionsApplicationDetail({
       openWorkflowOverlay("documents");
     }
   }
-
-  const [updateResult, updateAction, updatePending] = useActionState(
-    async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
-      const result = await updateDraftApplicationAction(formData);
-      if (result.ok) {
-        setEditing(false);
-        router.refresh();
-      }
-      return result;
-    },
-    null,
-  );
-  useActionResultToast(updateResult);
-
-  const [submitResult, submitAction, submitPending] = useActionState(
-    async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
-      const result = await submitApplicationAction(formData);
-      if (result.ok) router.refresh();
-      return result;
-    },
-    null,
-  );
-  useActionResultToast(submitResult);
-
-  const [cancelResult, cancelAction, cancelPending] = useActionState(
-    async (_prev: AdmissionsCrmActionResult | null, formData: FormData) => {
-      const result = await cancelApplicationAction(formData);
-      if (result.ok) router.refresh();
-      return result;
-    },
-    null,
-  );
-  useActionResultToast(cancelResult);
-
-  const [univResult, univAction, univPending] = useActionState(
-    async (
-      _prev: AdmissionsAwardingUniversityActionResult | null,
-      formData: FormData,
-    ) => {
-      const result = await setApplicationAwardingUniversityAction(formData);
-      if (result.ok) router.refresh();
-      return result;
-    },
-    null,
-  );
-  useActionResultToast(univResult);
 
   const universityLocked = confirmationPanel.confirmation?.status === "CONFIRMED";
   const blockingOffer =
@@ -1033,216 +1028,11 @@ export function AdmissionsApplicationDetail({
           />
         </AdmissionsSectionCard>
       ) : null}
-      {canManageApplications ? (
-        <AdmissionsSectionCard title="Application actions" className="md:col-span-2">
-          <div className="space-y-4">
-            {application.status === "DRAFT" ? (
-              <>
-                {!editing ? (
-                  <Button type="button" variant="outline" onClick={() => setEditing(true)}>
-                    Edit draft
-                  </Button>
-                ) : (
-                  <form data-issm-confirm="save" action={updateAction} className="space-y-3">
-                    <input type="hidden" name="institutionId" value={institutionId} />
-                    <input type="hidden" name="id" value={application.id} />
-                    <AdmissionsField id="draft-campus" label="Campus">
-                      <p className="m-0 text-sm font-semibold" data-campus-readonly="true">
-                        {campusLabel || "—"}
-                      </p>
-                    </AdmissionsField>
-                    <AdmissionsField
-                      id="admissionProgramOfferingId"
-                      label="Programme offering"
-                      required
-                    >
-                      <select
-                        id="admissionProgramOfferingId"
-                        name="admissionProgramOfferingId"
-                        required
-                        className={admissionsControlClassName}
-                        defaultValue={application.admission_program_offering_id}
-                      >
-                        {openOfferings.map((offering) => (
-                          <option key={offering.id} value={offering.id}>
-                            {offering.label}
-                          </option>
-                        ))}
-                        {!openOfferings.some(
-                          (offering) => offering.id === application.admission_program_offering_id,
-                        ) ? (
-                          <option value={application.admission_program_offering_id}>
-                            Current offering (may no longer be OPEN)
-                          </option>
-                        ) : null}
-                      </select>
-                    </AdmissionsField>
-                    <AdmissionsField id="awardingUniversityId" label="Awarding University">
-                      {offeringUniversities.length === 0 ? (
-                        <p className="m-0 text-sm text-amber-800">
-                          No ACTIVE awarding universities are mapped to this offering. Configure
-                          them in Admissions Setup.
-                        </p>
-                      ) : (
-                        <select
-                          id="awardingUniversityId"
-                          name="awardingUniversityId"
-                          required={offeringUniversities.length > 1}
-                          className={admissionsControlClassName}
-                          defaultValue={
-                            application.awarding_university_id ??
-                            (offeringUniversities.length === 1
-                              ? offeringUniversities[0].id
-                              : "")
-                          }
-                        >
-                          {offeringUniversities.length > 1 ? (
-                            <option value="" disabled>
-                              Select awarding university
-                            </option>
-                          ) : null}
-                          {offeringUniversities.map((university) => (
-                            <option key={university.id} value={university.id}>
-                              {university.name}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </AdmissionsField>
-                    {updateResult && !updateResult.ok ? (
-                      <p className="text-sm text-red-700" role="alert">
-                        {updateResult.message}
-                      </p>
-                    ) : null}
-                    <div className="flex gap-2">
-                      <Button type="submit" disabled={updatePending} loading={updatePending} loadingLabel="Saving…">
-                        Save draft
-                      </Button>
-                      <Button type="button" variant="outline" onClick={() => setEditing(false)}>
-                        Cancel edit
-                      </Button>
-                    </div>
-                  </form>
-                )}
-              </>
-            ) : null}
-
-            {allowed.includes("SUBMITTED") ? (
-              <form data-issm-confirm="save" action={submitAction} className="space-y-2">
-                <input type="hidden" name="institutionId" value={institutionId} />
-                <input type="hidden" name="id" value={application.id} />
-                {submitResult && !submitResult.ok ? (
-                  <p className="text-sm text-red-700" role="alert">
-                    {submitResult.message}
-                  </p>
-                ) : null}
-                <Button type="submit" disabled={submitPending} loading={submitPending} loadingLabel="Submitting…">
-                  Submit application
-                </Button>
-              </form>
-            ) : null}
-
-            {allowed.includes("CANCELLED") ? (
-              <form data-issm-confirm="save" action={cancelAction} className="space-y-2">
-                <input type="hidden" name="institutionId" value={institutionId} />
-                <input type="hidden" name="id" value={application.id} />
-                {cancelResult && !cancelResult.ok ? (
-                  <p className="text-sm text-red-700" role="alert">
-                    {cancelResult.message}
-                  </p>
-                ) : null}
-                <Button type="submit" variant="outline" disabled={cancelPending} loading={cancelPending} loadingLabel="Cancelling…">
-                  Cancel application
-                </Button>
-              </form>
-            ) : null}
-
-            {canEditAwardingUniversity ? (
-              <form data-issm-confirm="save" action={univAction} className="space-y-3 rounded-[2px] border border-[var(--issm-line)] p-3">
-                <input type="hidden" name="institutionId" value={institutionId} />
-                <input type="hidden" name="applicationId" value={application.id} />
-                <p className="m-0 text-sm font-semibold">Change awarding university</p>
-                <p className="m-0 text-xs text-[var(--issm-muted)]">
-                  Issued or accepted offers must be withdrawn before university can change. A new
-                  offer and acceptance are required afterward.
-                </p>
-                <AdmissionsField id="change-awardingUniversityId" label="Awarding University" required>
-                  {offeringUniversities.length === 0 ? (
-                    <p className="m-0 text-sm text-amber-800">
-                      No ACTIVE awarding universities mapped to this offering.
-                    </p>
-                  ) : (
-                    <select
-                      id="change-awardingUniversityId"
-                      name="awardingUniversityId"
-                      required
-                      className={admissionsControlClassName}
-                      defaultValue={application.awarding_university_id ?? ""}
-                    >
-                      <option value="" disabled>
-                        Select awarding university
-                      </option>
-                      {offeringUniversities.map((university) => (
-                        <option key={university.id} value={university.id}>
-                          {university.name}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </AdmissionsField>
-                <AdmissionsField id="change-university-reason" label="Reason (optional)">
-                  <input
-                    id="change-university-reason"
-                    name="reason"
-                    maxLength={500}
-                    className={admissionsControlClassName}
-                  />
-                </AdmissionsField>
-                {univResult && !univResult.ok ? (
-                  <p className="text-sm text-red-700" role="alert">
-                    {univResult.message}
-                  </p>
-                ) : null}
-                {univResult?.ok ? (
-                  <p className="text-sm text-emerald-700" role="status">
-                    {univResult.message}
-                  </p>
-                ) : null}
-                <Button
-                  type="submit"
-                  variant="outline"
-                  disabled={univPending || offeringUniversities.length === 0}
-                 loading={univPending} loadingLabel="Updating…">
-                  Update awarding university
-                </Button>
-              </form>
-            ) : null}
-            {universityLocked ? (
-              <p className="text-xs text-[var(--issm-muted)]">
-                Awarding university is locked after confirmation.
-              </p>
-            ) : null}
-            {canChangeAwardingUniversity &&
-            !universityLocked &&
-            universityChangeBlockedByOffer ? (
-              <p className="text-xs text-[var(--issm-muted)]">
-                Withdraw the {blockingOffer?.status.toLowerCase()} offer ({blockingOffer?.offer_number})
-                before changing awarding university, then issue a new offer.
-              </p>
-            ) : null}
-
-            {application.status === "CANCELLED" ? (
-              <p className="text-sm text-[var(--issm-muted)]">
-                This application is cancelled. No further transitions are available.
-              </p>
-            ) : null}
-          </div>
-        </AdmissionsSectionCard>
-      ) : (
-        <p className="text-sm text-[var(--issm-muted)] md:col-span-2">
-          Your Admissions role can view this application but cannot change it.
+      {application.status === "CANCELLED" ? (
+        <p className="m-0 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/50 px-3 py-2 text-xs text-[var(--issm-muted)] md:col-span-2">
+          This application is cancelled. No further transitions are available.
         </p>
-      )}
+      ) : null}
     </div>
   );
 
@@ -1338,14 +1128,33 @@ export function AdmissionsApplicationDetail({
   }
 
   function renderCounsellingPanel() {
+    const activeOffer =
+      offerPanel.offers.find((o) => o.status === "ACCEPTED") ??
+      offerPanel.offers.find((o) => o.status === "ISSUED") ??
+      offerPanel.offers[0] ??
+      null;
+    const canConfirmDirectly =
+      activeOffer?.status === "ACCEPTED" &&
+      feePanel.discussion?.status === "COMPLETED" &&
+      Boolean(externalBookingAck?.acknowledged);
+
     return (
-      <ApplicationCounsellorPanel
-        applicationId={application.id}
-        institutionId={institutionId}
-        panel={counsellorPanel}
-        canManage={canManageApplications}
-        onRefresh={refreshActiveTab}
-      />
+      <div className="space-y-4">
+        <ApplicationCounsellorPanel
+          applicationId={application.id}
+          institutionId={institutionId}
+          panel={counsellorPanel}
+          canManage={canManageApplications}
+          onRefresh={refreshActiveTab}
+        />
+        <UnifiedCounsellingOfferCard
+          applicationId={application.id}
+          offerId={activeOffer?.id ?? null}
+          offerNumber={activeOffer?.offer_number ?? null}
+          offerStatus={activeOffer?.status ?? null}
+          canConfirmDirectly={canConfirmDirectly}
+        />
+      </div>
     );
   }
 
@@ -1363,14 +1172,23 @@ export function AdmissionsApplicationDetail({
 
   function renderFeesPanel() {
     return (
-      <ApplicationFeePanel
-        applicationId={application.id}
-        institutionId={institutionId}
-        panel={feePanel}
-        canManage={canManageApplications}
-        selectionSelected={selectionPanel.decision?.decision === "SELECTED"}
-        onRefresh={refreshActiveTab}
-      />
+      <div className="space-y-4">
+        <ApplicationFeePanel
+          applicationId={application.id}
+          institutionId={institutionId}
+          panel={feePanel}
+          canManage={canManageApplications}
+          selectionSelected={selectionPanel.decision?.decision === "SELECTED"}
+          onRefresh={refreshActiveTab}
+        />
+        {externalBookingAck ? (
+          <ExternalBookingAcknowledgementCard
+            applicationId={application.id}
+            acknowledgement={externalBookingAck}
+            onSaved={refreshActiveTab}
+          />
+        ) : null}
+      </div>
     );
   }
 
@@ -1525,12 +1343,44 @@ export function AdmissionsApplicationDetail({
         actions={
           <ApplicationDetailMoreMenu
             applicantHref={`/admissions/applicants/${application.applicant_id}`}
+            canCompleteDraft={canManageApplications && application.status === "DRAFT"}
+            canChangeUniversity={canManageApplications && canEditAwardingUniversity}
+            canCancelApplication={canManageApplications && allowed.includes("CANCELLED")}
             canSendEmail={canSendStudentRecordEmail}
             canWriteCustomEmail={canWriteCustomEmailContent}
             canManageStages={canOpenManageStage}
             onAction={handleMoreAction}
           />
         }
+      />
+
+      <ApplicationCompleteModal
+        key={completeModalKey}
+        open={completeModalOpen}
+        initialMode={completeModalMode}
+        onClose={() => setCompleteModalOpen(false)}
+        onMutated={(opts) => {
+          if (opts?.submitted && deferTabPanels) {
+            void loadTab("overview", { force: true });
+          } else {
+            refreshActiveTab();
+          }
+          router.refresh();
+        }}
+        application={application}
+        institutionId={institutionId}
+        campusLabel={campusLabel}
+        openOfferings={openOfferings}
+        offeringUniversities={offeringUniversities}
+        canEditAwardingUniversity={canEditAwardingUniversity}
+        universityLocked={universityLocked}
+        universityChangeBlockedByOffer={universityChangeBlockedByOffer}
+        blockingOfferLabel={
+          blockingOffer
+            ? `${blockingOffer.status.toLowerCase()} offer (${blockingOffer.offer_number})`
+            : null
+        }
+        institutionTimeZone={institutionTimeZone}
       />
 
       <StudentEmailComposer
@@ -1661,6 +1511,11 @@ export function AdmissionsApplicationDetail({
                         r1Decision: r1Decision?.decision ?? null,
                         r1WaiverReason:
                           r1Decision?.decision === "NOT_REQUIRED" ? r1Decision.reason : null,
+                        metRequired:
+                          hasPublishedMetTests ||
+                          assessmentPanel.mappings.some(
+                            (m) => m.requirement_level === "REQUIRED" && m.status === "ACTIVE",
+                          ),
                       })}
                       onViewDetails={() => openWorkflowOverlay("assessment")}
                       assignCounsellorHref={

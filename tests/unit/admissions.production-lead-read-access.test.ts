@@ -300,14 +300,23 @@ describe("Production lead read authorization", () => {
     expect(result.communicationHealth?.emailJobsPending).toBe(1);
   });
 
-  it("uses scoped exact counts on Dashboard RPC timeout and authenticated communication health", async () => {
+  it("uses scoped exact counts on missing Dashboard RPC and authenticated communication health", async () => {
     vi.mocked(authenticated.rpc).mockResolvedValueOnce({
-      data: null, error: { code: "57014", message: "Statement timeout" },
+      data: null, error: { code: "42883", message: "Function does not exist" },
     });
     const result = await loadDashboardPrimaryIntelligence({ ...dashboardInput, includeCommunicationHealth: true });
     expect(result.periodActivity.newLeads).toBe(4);
     expect(result.communicationHealth?.emailJobsPending).toBe(1);
     expect(authenticated.from).toHaveBeenCalledWith("admission_communication_jobs");
     expect(service.from).not.toHaveBeenCalledWith("admission_communication_jobs");
+  });
+
+  it("does not launch a second lead count query on Dashboard RPC statement timeout", async () => {
+    vi.mocked(authenticated.rpc).mockResolvedValueOnce({
+      data: null, error: { code: "57014", message: "Statement timeout" },
+    });
+    const result = await loadDashboardPrimaryIntelligence({ ...dashboardInput, includeCommunicationHealth: true });
+    expect(result.periodActivity.newLeads).toBeNull();
+    expect(service.from).not.toHaveBeenCalledWith("admission_leads");
   });
 });

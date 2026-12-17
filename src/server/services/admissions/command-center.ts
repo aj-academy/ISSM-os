@@ -3,6 +3,7 @@ import "server-only";
 import type { AdmissionsPopulationScope } from "@/lib/admissions/business-journey";
 import {
   getDashboardAnalytics,
+  getDashboardAttentionCounts,
   getDashboardPrimaryAnalytics,
   getDashboardSecondaryAnalytics,
   type AdmissionsDashboardAnalytics,
@@ -55,6 +56,16 @@ export async function getAdmissionsCommandCenterPrimaryMetrics(
   },
 ): Promise<AdmissionsCommandCenterMetrics> {
   return getDashboardPrimaryAnalytics(dateFilterPayload(dateFilters), scope);
+}
+
+export async function getAdmissionsCommandCenterAttentionCounts(
+  dateFilters?: {
+    datePreset?: string;
+    from?: string | null;
+    to?: string | null;
+  },
+) {
+  return getDashboardAttentionCounts(dateFilterPayload(dateFilters));
 }
 
 export async function getAdmissionsCommandCenterSecondaryMetrics(

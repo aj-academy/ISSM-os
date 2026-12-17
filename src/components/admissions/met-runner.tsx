@@ -13,6 +13,7 @@ import {
   type MetUnavailableReason,
 } from "@/lib/admissions/met-runner";
 import { HtmlExamFrame } from "@/components/admissions/html-exam-frame";
+import { getMetIncidentBanner, type MetIncidentAction } from "@/lib/admissions/met-incidents";
 import { storeMetMonitoringSnapshotAction } from "@/server/actions/admissions-assessment-monitoring";
 import { recordMetMonitoringEventAction } from "@/server/actions/admissions-met-runner";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
@@ -100,6 +101,7 @@ export function MetRunner({ token, initialView }: { token: string; initialView: 
           serverNow={phase.session.serverNow}
           monitorTabSwitch={phase.session.monitorTabSwitch}
           monitorFullscreen={phase.session.monitorFullscreen}
+          initialIncidentCount={phase.session.tabSwitchIncidentCount ?? 0}
           onDone={(summary) => setPhase({ kind: "DONE", summary })}
           onUnavailable={(reason, message) => setPhase({ kind: "UNAVAILABLE", reason, message })}
         />
@@ -358,6 +360,11 @@ function Running({
   const [submitting, setSubmitting] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(() => session.durationMinutes * 60);
   const [announcement, setAnnouncement] = useState("");
+  const initialIncidents = Number(session.tabSwitchIncidentCount ?? 0);
+  const [incidentCount, setIncidentCount] = useState(initialIncidents);
+  const [incidentAction, setIncidentAction] = useState<MetIncidentAction>(
+    initialIncidents >= 2 ? "FINAL_WARNING" : initialIncidents === 1 ? "WARNING" : "LOGGED",
+  );
   const monitoringVideoRef = useRef<HTMLVideoElement | null>(null);
   const monitoringStreamRef = useRef<MediaStream | null>(null);
   const monitoringActiveRef = useRef(true);
@@ -588,10 +595,31 @@ function Running({
     };
   }, [session.cameraRequired, session.deliveryMode, session.snapshotIntervalMinutes, token]);
 
-  // Warn before leaving mid-attempt.
+  // Warn before leaving mid-attempt and enforce server-side 3-strike tab-switch policy.
   useEffect(() => {
     const send = (eventType: string) => {
-      void recordMetMonitoringEventAction(token, eventType);
+      void recordMetMonitoringEventAction(token, eventType).then((res) => {
+        if (!res.ok || !res.incident) return;
+        const { action, incidentCount: serverCount } = res.incident;
+        setIncidentCount(serverCount);
+        if (action === "WARNING" || action === "FINAL_WARNING" || action === "AUTO_SUBMITTED") {
+          setIncidentAction(action);
+        }
+        if (action === "AUTO_SUBMITTED" && !submittingRef.current) {
+          submittingRef.current = true;
+          monitoringActiveRef.current = false;
+          onDone({
+            title: session.title,
+            status: "PENDING_REVIEW",
+            score: null,
+            maxScore: null,
+            percentage: null,
+            result: null,
+            submittedAt: new Date().toISOString(),
+            autoSubmitted: true,
+          });
+        }
+      });
     };
     const onVisibility = () => {
       if (!session.monitorTabSwitch) return;
@@ -639,6 +667,7 @@ function Running({
     }));
 
   const low = secondsLeft <= 300;
+  const incidentBanner = getMetIncidentBanner(incidentAction, incidentCount);
 
   return (
     <section aria-labelledby="met-running-title">
@@ -672,6 +701,20 @@ function Running({
           {announcement}
         </p>
       </div>
+
+      {incidentBanner ? (
+        <div
+          role="alert"
+          className={`mt-4 rounded-lg border px-4 py-3 text-sm ${
+            incidentBanner.severity === "danger"
+              ? "border-red-400 bg-red-50 text-red-900"
+              : "border-amber-400 bg-amber-50 text-amber-900"
+          }`}
+        >
+          <p className="font-semibold">{incidentBanner.title}</p>
+          <p className="mt-1">{incidentBanner.body}</p>
+        </div>
+      ) : null}
 
       {session.cameraRequired ? (
         <video

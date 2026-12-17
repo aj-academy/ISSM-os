@@ -22,11 +22,16 @@ import {
 import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 import { utcIsoToCivilDateTime } from "@/lib/placement/institution-datetime";
 import { logger } from "@/lib/logger/logger";
+import { isStatementTimeoutError } from "@/lib/network/statement-timeout";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
   createServiceRoleClient,
   isServiceRoleConfigured,
 } from "@/server/db/service-role-client";
+import {
+  applyApplicationOwnerFilter,
+  type ApplicationOwnerScope,
+} from "@/server/services/admissions/application-access";
 import {
   applyLeadReadAccess,
   loadServiceLeadReadAccess,
@@ -200,30 +205,37 @@ async function loadApplicationEventAts(
   institutionId: string,
   fromIso: string,
   toIso: string,
+  applicationOwnerScope?: ApplicationOwnerScope | null,
 ): Promise<string[] | null> {
   try {
     const supabase = await createAuthenticatedServerClient();
-    const { count, error: countError } = await supabase
-      .from("admission_applications")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .gte("submitted_at", fromIso)
-      .lte("submitted_at", toIso);
+    const { count, error: countError } = await applyApplicationOwnerFilter(
+      supabase
+        .from("admission_applications")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .gte("submitted_at", fromIso)
+        .lte("submitted_at", toIso),
+      applicationOwnerScope,
+    );
     if (countError) {
       logger.warn("Dashboard application trend count failed", { code: countError.code });
       return null;
     }
     const rows = await collectBoundedPages(
       async (from, to) => {
-        const { data, error } = await supabase
-          .from("admission_applications")
-          .select("id, submitted_at")
-          .eq("institution_id", institutionId)
-          .gte("submitted_at", fromIso)
-          .lte("submitted_at", toIso)
-          .order("submitted_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to);
+        const { data, error } = await applyApplicationOwnerFilter(
+          supabase
+            .from("admission_applications")
+            .select("id, submitted_at")
+            .eq("institution_id", institutionId)
+            .gte("submitted_at", fromIso)
+            .lte("submitted_at", toIso)
+            .order("submitted_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
+          applicationOwnerScope,
+        );
         if (error) return { rows: [], error: { code: error.code, message: error.message } };
         return {
           rows: (data ?? []) as Array<{ id: string; submitted_at: string | null }>,
@@ -315,8 +327,13 @@ async function countLeadsInRange(
       return typeof rpcResult.data === "number" ? rpcResult.data : Number(rpcResult.data) || 0;
     }
 
-    // Retry a missing routine or a timed-out count. Authorization errors are final.
-    if (!["42883", "PGRST202", "57014"].includes(rpcResult.error.code)) {
+    // A statement timeout must not start a second exact count. A missing
+    // function still uses the indexed count so older databases keep working.
+    if (isStatementTimeoutError(rpcResult.error)) {
+      logger.warn("Dashboard lead count RPC timed out", { code: rpcResult.error.code });
+      return null;
+    }
+    if (!["42883", "PGRST202"].includes(rpcResult.error.code ?? "")) {
       logger.warn("Dashboard lead count RPC failed", { code: rpcResult.error.code });
       return null;
     }
@@ -390,15 +407,19 @@ async function countApplicationsInRange(
   institutionId: string,
   fromIso: string,
   toIso: string,
+  applicationOwnerScope?: ApplicationOwnerScope | null,
 ): Promise<number | null> {
   try {
     const supabase = await dashboardCountClient();
-    const { count, error } = await supabase
-      .from("admission_applications")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .gte("submitted_at", fromIso)
-      .lte("submitted_at", toIso);
+    const { count, error } = await applyApplicationOwnerFilter(
+      supabase
+        .from("admission_applications")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .gte("submitted_at", fromIso)
+        .lte("submitted_at", toIso),
+      applicationOwnerScope,
+    );
     if (error) {
       logger.error("Dashboard application count failed", { code: error.code, message: error.message });
       return null;
@@ -416,13 +437,17 @@ async function loadStageAging(input: {
   institutionId: string;
   scope?: AdmissionsPopulationScope | null;
   nowIso: string;
+  applicationOwnerScope?: ApplicationOwnerScope | null;
 }): Promise<DashboardIntelligence["stageAging"]> {
   const supabase = await createAuthenticatedServerClient();
-  const { count: eligibleCount, error: countError } = await supabase
-    .from("admission_applications")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", input.institutionId)
-    .not("status", "in", '("WITHDRAWN","CANCELLED","REJECTED")');
+  const { count: eligibleCount, error: countError } = await applyApplicationOwnerFilter(
+    supabase
+      .from("admission_applications")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", input.institutionId)
+      .not("status", "in", '("WITHDRAWN","CANCELLED","REJECTED")'),
+    input.applicationOwnerScope,
+  );
   if (countError) {
     logger.warn("Dashboard stage aging count failed", { code: countError.code });
     return {
@@ -448,14 +473,17 @@ async function loadStageAging(input: {
   for (let pageIndex = 0; pageIndex < STAGE_AGING_MAX_PAGES; pageIndex += 1) {
     const from = pageIndex * PAGE_SIZE;
     const to = from + PAGE_SIZE - 1;
-    const { data, error } = await supabase
-      .from("admission_applications")
-      .select("id, status, submitted_at, created_at, admission_program_offering_id")
-      .eq("institution_id", input.institutionId)
-      .not("status", "in", '("WITHDRAWN","CANCELLED","REJECTED")')
-      .order("created_at", { ascending: false })
-      .order("id", { ascending: false })
-      .range(from, to);
+    const { data, error } = await applyApplicationOwnerFilter(
+      supabase
+        .from("admission_applications")
+        .select("id, status, submitted_at, created_at, admission_program_offering_id")
+        .eq("institution_id", input.institutionId)
+        .not("status", "in", '("WITHDRAWN","CANCELLED","REJECTED")')
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+      input.applicationOwnerScope,
+    );
     if (error) {
       logger.warn("Dashboard stage aging fetch failed", { code: error.code });
       return {
@@ -704,12 +732,25 @@ type IntelligenceInput = {
   actorUserId?: string | null;
   /** When false, service-role lead period counts exclude unassigned (Admin-only visibility). */
   canViewUnassignedLeads?: boolean;
+  /** Canonical application portfolio scope; when omitted and canViewUnassignedLeads is false, fails closed to the actor. */
+  applicationOwnerScope?: ApplicationOwnerScope | null;
   includeCommunicationHealth?: boolean;
   /** When set, skips a second stage-aging pass for the pending-confirmation risk card. */
   confirmationPending?: number;
   unassigned?: number;
   overdueFollowUps?: number;
 };
+
+function resolveIntelligenceApplicationOwnerScope(input: IntelligenceInput): ApplicationOwnerScope {
+  if (input.applicationOwnerScope) return input.applicationOwnerScope;
+  if (input.canViewUnassignedLeads === false) {
+    return {
+      forcedOwnerId: input.actorUserId ?? input.counsellorLeadOwnerId ?? null,
+      hideUnassigned: true,
+    };
+  }
+  return { forcedOwnerId: null, hideUnassigned: false };
+}
 
 function resolveIntelligenceWindows(input: IntelligenceInput) {
   const range = resolveInstitutionDateRange({
@@ -767,6 +808,8 @@ export async function loadDashboardPrimaryIntelligence(
   const dateRangeLabel =
     range.fromIso && range.toIso ? range.label : "Last 30 Days";
 
+  const applicationOwnerScope = resolveIntelligenceApplicationOwnerScope(input);
+
   // Period counts + open Duplicate Inbox count on the primary path (Pipeline Overview bar).
   // Other leadRisk cards stay on secondary so they do not duplicate Wave queue counts.
   const [newLeads, submittedApplications, confirmedAdmissions, communicationHealth, openDuplicates] =
@@ -779,7 +822,7 @@ export async function loadDashboardPrimaryIntelligence(
         input.actorUserId,
         input.canViewUnassignedLeads,
       ),
-      countApplicationsInRange(input.institutionId, fromIso, toIso),
+      countApplicationsInRange(input.institutionId, fromIso, toIso, applicationOwnerScope),
       countConfirmationsInRange(input.institutionId, fromIso, toIso),
       input.includeCommunicationHealth
         ? loadCommunicationHealth(input.institutionId).catch(() => null)
@@ -834,12 +877,14 @@ export async function loadDashboardSecondaryIntelligence(
   }
 > {
   const { range, todayStart, fromCivil, toCivil, prevRange } = resolveIntelligenceWindows(input);
+  const applicationOwnerScope = resolveIntelligenceApplicationOwnerScope(input);
 
   const [stageAging, periodBundle, communicationHealth, prevApps, prevConfs] = await Promise.all([
     loadStageAging({
       institutionId: input.institutionId,
       scope: input.scope,
       nowIso: new Date().toISOString(),
+      applicationOwnerScope,
     }),
     range.fromIso && range.toIso && fromCivil && toCivil
       ? Promise.all([
@@ -851,13 +896,23 @@ export async function loadDashboardSecondaryIntelligence(
             input.actorUserId,
             input.canViewUnassignedLeads,
           ),
-          loadApplicationEventAts(input.institutionId, range.fromIso, range.toIso),
+          loadApplicationEventAts(
+            input.institutionId,
+            range.fromIso,
+            range.toIso,
+            applicationOwnerScope,
+          ),
           loadConfirmationAts(input.institutionId, range.fromIso, range.toIso),
         ]).then(([leadAts, appAts, confAts]) => ({ leadAts, appAts, confAts }))
       : Promise.resolve(null),
     loadCommunicationHealth(input.institutionId).catch(() => null),
     prevRange?.fromIso && prevRange.toIso
-      ? countApplicationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)
+      ? countApplicationsInRange(
+          input.institutionId,
+          prevRange.fromIso,
+          prevRange.toIso,
+          applicationOwnerScope,
+        )
       : Promise.resolve(null),
     prevRange?.fromIso && prevRange.toIso
       ? countConfirmationsInRange(input.institutionId, prevRange.fromIso, prevRange.toIso)

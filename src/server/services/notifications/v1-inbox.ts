@@ -219,8 +219,39 @@ export async function listOwnNotificationsPaginated(options: {
     total,
     page,
     pageSize,
-    hasMore: from + items.length < total,
+    hasMore: from + mapped.length < total,
   };
+}
+
+/** Badge-only count. Does not load notification rows or run a second list count. */
+export async function countOwnUnreadNotifications(): Promise<{
+  enabled: boolean;
+  unreadCount: number;
+}> {
+  if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
+    return { enabled: false, unreadCount: 0 };
+  }
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+  if (
+    !(await isUserNotificationPilotEligible(supabase, session.user.id, session.user.institution_id))
+  ) {
+    return { enabled: false, unreadCount: 0 };
+  }
+  const nowIso = new Date().toISOString();
+  const notExpiredFilter = `expires_at.is.null,expires_at.gt.${nowIso}`;
+  const { count, error } = await supabase
+    .from("notifications")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
+    .or(notExpiredFilter)
+    .is("read_at", null);
+  if (error) {
+    logger.error("Failed to count unread notifications", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return { enabled: true, unreadCount: count ?? 0 };
 }
 
 export async function markOwnNotificationReadV1(id: string): Promise<boolean> {

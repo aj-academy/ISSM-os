@@ -1,9 +1,11 @@
 import "server-only";
 
+import { cache } from "react";
 import { AppError } from "@/lib/errors/app-error";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { toCsv } from "@/lib/imports/csv";
 import { logger } from "@/lib/logger/logger";
+import { isStatementTimeoutError } from "@/lib/network/statement-timeout";
 import {
   parseReportingFilters,
   resolveCounsellorFilterIds,
@@ -39,6 +41,10 @@ import {
   emptyDeferredBusinessJourney,
   type BusinessJourneyDashboardAnalytics,
 } from "@/server/services/admissions/business-journey-analytics";
+import {
+  applyApplicationOwnerFilter,
+  resolveApplicationListOwnerFilter,
+} from "@/server/services/admissions/application-access";
 import { isCounsellorLeadScoped } from "@/server/services/admissions/lead-access";
 import {
   applyLeadReadAccess,
@@ -731,6 +737,9 @@ export async function getCounsellorPerformanceReport(
       logSlowReport("COUNSELLOR", startedAt, rows.length);
       return writeCachedReport(cacheKey, result);
     }
+    if (isStatementTimeoutError(rpcError)) {
+      throwReportQueryError(rpcError, "COUNSELLOR", "agg_rpc");
+    }
   }
 
   // Paginate through ALL matching rows — never silently truncate at 2,000 records.
@@ -1097,6 +1106,9 @@ export async function getSourcePerformanceReport(
       };
       logSlowReport("SOURCE", startedAt, rows.length);
       return writeCachedReport(cacheKey, result);
+    }
+    if (isStatementTimeoutError(rpcError)) {
+      throwReportQueryError(rpcError, "SOURCE", "agg_rpc");
     }
   }
 
@@ -1473,6 +1485,9 @@ export async function getProgrammePerformanceReport(
       };
       logSlowReport("PROGRAMME", startedAt, rows.length);
       return writeCachedReport(cacheKey, result);
+    }
+    if (isStatementTimeoutError(rpcError)) {
+      throwReportQueryError(rpcError, "PROGRAMME", "agg_rpc");
     }
   }
 
@@ -2869,21 +2884,21 @@ export type AdmissionsDashboardAnalytics = {
     selected: number;
     offersIssued: number;
     confirmedAdmissions: number;
-    pendingDocuments: number;
-    pendingEligibility: number;
-    upcomingInterviews: number;
+    pendingDocuments: number | null;
+    pendingEligibility: number | null;
+    upcomingInterviews: number | null;
     pendingHandovers: number;
   };
   queues: {
     followUpsToday: number;
     overdueFollowUps: number;
     unassignedLeads: number;
-    upcomingInterviews: number;
+    upcomingInterviews: number | null;
     pendingOffers: number;
     recentConfirmations: number;
-    openTasks: number;
-    tasksDueToday: number;
-    callbacksDue: number;
+    openTasks: number | null;
+    tasksDueToday: number | null;
+    callbacksDue: number | null;
   };
   funnel: FunnelStage[];
   /** College-facing five-round funnel + process queue (shared business-journey helper). */
@@ -2930,30 +2945,51 @@ async function resolveDashboardContext(
     counsellorLeadOwnerId: ctx.canViewTeamReports && !isCounsellorLeadScoped(ctx)
       ? null
       : ctx.session.user.id,
+    /** Canonical application portfolio scope for dashboard application KPIs. */
+    applicationOwnerScope: resolveApplicationListOwnerFilter(ctx),
   };
 }
 
+export type DashboardAttentionCounts = {
+  pendingDocuments: number | null;
+  pendingEligibility: number | null;
+  upcomingInterviews: number | null;
+  openTasks: number | null;
+  tasksDueToday: number | null;
+  callbacksDue: number | null;
+};
+
+/** Reviewer and panel home cards are these queues, so they stay on first paint. */
+function attentionCountsBlockFirstPaint(role: string) {
+  return role === "APPLICATION_REVIEWER" || role === "PANEL_MEMBER";
+}
+
+async function headCountOrNull(
+  query: PromiseLike<{ count: number | null; error: { code?: string | null } | null }>,
+): Promise<number | null> {
+  try {
+    const { count, error } = await query;
+    if (error || typeof count !== "number") {
+      logger.warn("Dashboard attention count unavailable", { code: error?.code ?? "UNKNOWN" });
+      return null;
+    }
+    return count;
+  } catch (error) {
+    logger.warn("Dashboard attention count unavailable", {
+      code: isStatementTimeoutError(error) ? "57014" : "UNKNOWN",
+    });
+    return null;
+  }
+}
+
 /**
- * Priority-1 Command Center payload: stock KPIs, today's queues, and period
- * Executive KPI counts. Does not wait on Business Journey population scans,
- * growth series, stage aging, or the three performance report scans.
+ * Documents, eligibility, interviews, tasks, and callbacks. A timeout here is
+ * an unavailable card, not a second scan and not a failed Command Center.
  */
-export async function getDashboardPrimaryAnalytics(
-  rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
-  scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
-): Promise<AdmissionsDashboardAnalytics> {
-  const {
-    ctx,
-    institutionId,
-    parsedFilters,
-    timeZone,
-    performanceDateRange,
-    todayStart,
-    todayEnd,
-    scope: resolvedScope,
-    counsellorLeadOwnerId,
-  } = await resolveDashboardContext(rawFilters, scope);
-  // Auth already enforced above — service-role indexed heads avoid RLS re-eval on stock KPIs.
+async function loadDashboardAttentionCounts(
+  resolved: Awaited<ReturnType<typeof resolveDashboardContext>>,
+): Promise<DashboardAttentionCounts> {
+  const { institutionId, todayStart, todayEnd, counsellorLeadOwnerId } = resolved;
   const supabase = isServiceRoleConfigured()
     ? createServiceRoleClient()
     : await createAuthenticatedServerClient();
@@ -2983,24 +3019,112 @@ export async function getDashboardPrimaryAnalytics(
     }
     return q;
   };
-
   const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
-  const primaryStartedAt = Date.now();
+  const [
+    pendingDocuments,
+    pendingEligibility,
+    upcomingInterviews,
+    openTasks,
+    tasksDueToday,
+    callbacksDue,
+  ] = await Promise.all([
+    headCountOrNull(
+      supabase
+        .from("admission_application_documents")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .eq("is_current", true)
+        .in("document_status", ["UPLOADED", "UNDER_REVIEW"]),
+    ),
+    headCountOrNull(
+      supabase
+        .from("admission_eligibility_reviews")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .in("status", ["PENDING", "IN_REVIEW", "PENDING_INFORMATION"]),
+    ),
+    headCountOrNull(
+      supabase
+        .from("admission_interviews")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .in("status", ["SCHEDULED", "IN_PROGRESS"])
+        .gte("scheduled_at", todayStart)
+        .lte("scheduled_at", soon),
+    ),
+    headCountOrNull(scopedTasks()),
+    headCountOrNull(scopedTasks().gte("due_at", todayStart).lte("due_at", todayEnd)),
+    headCountOrNull(scopedFollowups().gte("due_at", todayStart).lte("due_at", todayEnd)),
+  ]);
+  return {
+    pendingDocuments,
+    pendingEligibility,
+    upcomingInterviews,
+    openTasks,
+    tasksDueToday,
+    callbacksDue,
+  };
+}
 
-  // Single first-paint wave: lead queue RPC + essential non-lead counts + period intelligence.
-  // Avoids Wave1 → await intelligence → Wave2 serial barrier (~3× wall-clock).
+const loadDashboardAttentionCountsCached = cache(async (key: string) => {
+  const payload = JSON.parse(key) as {
+    rawFilters: unknown;
+    scope: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null;
+  };
+  return loadDashboardAttentionCounts(
+    await resolveDashboardContext(payload.rawFilters, payload.scope),
+  );
+});
+
+/** Streamed after lead, application, and confirmation KPIs. One fetch per request. */
+export async function getDashboardAttentionCounts(
+  rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
+  scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
+): Promise<DashboardAttentionCounts> {
+  return loadDashboardAttentionCountsCached(
+    JSON.stringify({ rawFilters, scope: scope ?? null }),
+  );
+}
+
+/**
+ * Priority-1 Command Center payload: stock KPIs, today's queues, and period
+ * Executive KPI counts. Does not wait on Business Journey population scans,
+ * growth series, stage aging, the three performance report scans, or the
+ * attention-queue counts (documents, tasks, callbacks) unless that role's
+ * first paint is those queues.
+ */
+export async function getDashboardPrimaryAnalytics(
+  rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
+  scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
+): Promise<AdmissionsDashboardAnalytics> {
+  const {
+    ctx,
+    institutionId,
+    parsedFilters,
+    timeZone,
+    performanceDateRange,
+    todayStart,
+    todayEnd,
+    scope: resolvedScope,
+    counsellorLeadOwnerId,
+    applicationOwnerScope,
+  } = await resolveDashboardContext(rawFilters, scope);
+  // Auth already enforced above — service-role indexed heads avoid RLS re-eval on stock KPIs.
+  const supabase = isServiceRoleConfigured()
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
+  const primaryStartedAt = Date.now();
+  const attentionOnFirstPaint = attentionCountsBlockFirstPaint(ctx.admissionsRole);
+
+  // Single first-paint wave: lead queues, applications, confirmations, offers, selection, period intelligence.
+  // Document/task/callback counts stream afterwards unless this role's home cards are those queues.
   const [
     leadQueues,
     applicationsResult,
     confirmationsResult,
     offersResult,
     selectionResult,
-    eligibilityResult,
-    interviewsResult,
-    documentsResult,
-    tasksResult,
-    dueTasksResult,
-    callbacksResult,
+    attentionResult,
     intelligenceBase,
   ] = await Promise.all([
     countLeadQueues(null, {
@@ -3009,11 +3133,14 @@ export async function getDashboardPrimaryAnalytics(
       todayEnd,
       profile: "dashboard",
     }),
-    supabase
-      .from("admission_applications")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .not("status", "in", '("DRAFT","CANCELLED")'),
+    applyApplicationOwnerFilter(
+      supabase
+        .from("admission_applications")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .not("status", "in", '("DRAFT","CANCELLED")'),
+      applicationOwnerScope,
+    ),
     supabase
       .from("admission_confirmations")
       .select("id", { count: "exact", head: true })
@@ -3029,27 +3156,18 @@ export async function getDashboardPrimaryAnalytics(
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
       .eq("decision", "SELECTED"),
-    supabase
-      .from("admission_eligibility_reviews")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .in("status", ["PENDING", "IN_REVIEW", "PENDING_INFORMATION"]),
-    supabase
-      .from("admission_interviews")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .in("status", ["SCHEDULED", "IN_PROGRESS"])
-      .gte("scheduled_at", todayStart)
-      .lte("scheduled_at", soon),
-    supabase
-      .from("admission_application_documents")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("is_current", true)
-      .in("document_status", ["UPLOADED", "UNDER_REVIEW"]),
-    scopedTasks(),
-    scopedTasks().gte("due_at", todayStart).lte("due_at", todayEnd),
-    scopedFollowups().gte("due_at", todayStart).lte("due_at", todayEnd),
+    attentionOnFirstPaint ? loadDashboardAttentionCounts({
+      ctx,
+      institutionId,
+      parsedFilters,
+      timeZone,
+      performanceDateRange,
+      todayStart,
+      todayEnd,
+      scope: resolvedScope,
+      counsellorLeadOwnerId,
+      applicationOwnerScope,
+    }) : Promise.resolve(null),
     loadDashboardPrimaryIntelligence({
       institutionId,
       timeZone,
@@ -3060,6 +3178,7 @@ export async function getDashboardPrimaryAnalytics(
       counsellorLeadOwnerId,
       actorUserId: ctx.session.user.id,
       canViewUnassignedLeads: Boolean(ctx.canViewUnassignedLeads),
+      applicationOwnerScope,
       includeCommunicationHealth: false,
       confirmationPending: 0,
     }).catch((error: unknown) => {
@@ -3070,18 +3189,25 @@ export async function getDashboardPrimaryAnalytics(
     }),
   ]);
 
-  const [
-    journeyApplications, confirmedAdmissions, offersIssued, selected, pendingEligibility,
-    upcomingInterviews, pendingDocuments, openTasks, tasksDueToday, callbacksDue,
-  ] = [
-    applicationsResult, confirmationsResult, offersResult, selectionResult, eligibilityResult,
-    interviewsResult, documentsResult, tasksResult, dueTasksResult, callbacksResult,
+  const [journeyApplications, confirmedAdmissions, offersIssued, selected] = [
+    applicationsResult,
+    confirmationsResult,
+    offersResult,
+    selectionResult,
   ].map(({ count, error }) => {
     if (error || typeof count !== "number") {
       throw new AppError("INTERNAL_ERROR", "Command Center metrics could not be loaded.");
     }
     return count;
   });
+  const attention = attentionResult ?? {
+    pendingDocuments: null,
+    pendingEligibility: null,
+    upcomingInterviews: null,
+    openTasks: null,
+    tasksDueToday: null,
+    callbacksDue: null,
+  };
 
   const primaryMs = Date.now() - primaryStartedAt;
   if (primaryMs >= 1_000) {
@@ -3135,21 +3261,21 @@ export async function getDashboardPrimaryAnalytics(
       selected: selected ?? 0,
       offersIssued: offersIssued ?? 0,
       confirmedAdmissions: confirmedCount,
-      pendingDocuments: pendingDocuments ?? 0,
-      pendingEligibility: pendingEligibility ?? 0,
-      upcomingInterviews: upcomingInterviews ?? 0,
+      pendingDocuments: attention.pendingDocuments,
+      pendingEligibility: attention.pendingEligibility,
+      upcomingInterviews: attention.upcomingInterviews,
       pendingHandovers: 0,
     },
     queues: {
       followUpsToday,
       overdueFollowUps,
       unassignedLeads,
-      upcomingInterviews: upcomingInterviews ?? 0,
+      upcomingInterviews: attention.upcomingInterviews,
       pendingOffers: 0,
       recentConfirmations: 0,
-      openTasks: openTasks ?? 0,
-      tasksDueToday: tasksDueToday ?? 0,
-      callbacksDue: callbacksDue ?? 0,
+      openTasks: attention.openTasks,
+      tasksDueToday: attention.tasksDueToday,
+      callbacksDue: attention.callbacksDue,
     },
     funnel: buildFunnelStages(counts),
     businessJourney,
@@ -3513,12 +3639,29 @@ export async function getDashboardAnalytics(
   rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
   scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
 ): Promise<AdmissionsDashboardAnalytics> {
-  const [primary, secondary] = await Promise.all([
+  const [primary, secondary, attention] = await Promise.all([
     getDashboardPrimaryAnalytics(rawFilters, scope),
     getDashboardSecondaryAnalytics(rawFilters, scope),
+    getDashboardAttentionCounts(rawFilters, scope),
   ]);
-  return {
+  const withAttention: AdmissionsDashboardAnalytics = {
     ...primary,
+    kpis: {
+      ...primary.kpis,
+      pendingDocuments: primary.kpis.pendingDocuments ?? attention.pendingDocuments,
+      pendingEligibility: primary.kpis.pendingEligibility ?? attention.pendingEligibility,
+      upcomingInterviews: primary.kpis.upcomingInterviews ?? attention.upcomingInterviews,
+    },
+    queues: {
+      ...primary.queues,
+      upcomingInterviews: primary.queues.upcomingInterviews ?? attention.upcomingInterviews,
+      openTasks: primary.queues.openTasks ?? attention.openTasks,
+      tasksDueToday: primary.queues.tasksDueToday ?? attention.tasksDueToday,
+      callbacksDue: primary.queues.callbacksDue ?? attention.callbacksDue,
+    },
+  };
+  return {
+    ...withAttention,
     businessJourney: {
       ...primary.businessJourney,
       overview: {
@@ -3589,13 +3732,17 @@ export async function exportAdmissionsReportCsv(
 ): Promise<{ filename: string; csv: string }> {
   const report = await getAdmissionsReport(reportId, rawFilters);
   const headers = report.columns.map((c) => c.label);
+  const safe = (value: unknown): string => {
+    if (value === null || value === undefined) return "";
+    const text = String(value);
+    // Keep exported CSV safe when opened in spreadsheet applications.
+    return /^[=+@-]/.test(text) ? `'${text}` : text;
+  };
   const rows = report.rows.map((row) =>
-    report.columns.map((c) => {
-      const value = row[c.key];
-      return value === null || value === undefined ? "" : String(value);
-    }),
+    report.columns.map((c) => safe(row[c.key])),
   );
-  const csv = toCsv(headers, rows);
+  // UTF-8 BOM makes Excel detect Unicode column values consistently.
+  const csv = "\\uFEFF" + toCsv(headers, rows);
   const slug = report.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return { filename: `admissions-${slug}.csv`, csv };
 }

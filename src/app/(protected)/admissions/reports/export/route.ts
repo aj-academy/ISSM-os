@@ -89,6 +89,12 @@ export async function GET(request: Request) {
         ["Period", report.dateRangeLabel],
         ["Generated (IST)", generatedLabel],
         ["Filters", filterSummary(url.searchParams) || "None"],
+        [
+          "Detail rows",
+          report.truncated
+            ? "First 2,000 rows shown (summary metrics use the full filtered dataset)"
+            : report.rows.length,
+        ],
         [],
         ["Metric", "Value"],
         ...report.summary.map((stat) => [stat.label, safeCell(stat.value)]),
@@ -105,6 +111,9 @@ export async function GET(request: Request) {
       detailSheet["!cols"] = report.columns.map((column) => ({
         wch: Math.min(36, Math.max(12, column.label.length + 4)),
       }));
+      detailSheet["!autofilter"] = {
+        ref: `A1:${String.fromCharCode(65 + Math.max(0, report.columns.length - 1))}${Math.max(1, detailRows.length + 1)}`,
+      };
       if (typeof XLSX.utils.sheet_add_aoa === "function") {
         // Freeze header row via workbook view when supported by consumers.
         detailSheet["!freeze"] = { xSplit: 0, ySplit: 1 };

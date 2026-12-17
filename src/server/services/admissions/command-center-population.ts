@@ -43,8 +43,14 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsReportsViewer } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  applyApplicationOwnerFilter,
+  resolveApplicationListOwnerFilter,
+  type ApplicationOwnerScope,
+} from "@/server/services/admissions/application-access";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import {
+  getAdmissionsCommandCenterAttentionCounts,
   getAdmissionsCommandCenterMetrics,
   getAdmissionsCommandCenterPrimaryMetrics,
   getAdmissionsCommandCenterSecondaryMetrics,
@@ -349,6 +355,8 @@ type ApplicationSqlPushdown = {
    * Empty array matches nothing — do not page the full institution.
    */
   applicationIds?: string[] | null;
+  /** Canonical application ownership isolation applied directly at the DB query level. */
+  ownerScope?: ApplicationOwnerScope | null;
 };
 
 type ApplicationFilterRow = CommandCenterApplicationRow & {
@@ -411,7 +419,7 @@ async function loadApplications(
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   function applySharedFilters(query: any): any {
-    let next = query;
+    let next = applyApplicationOwnerFilter(query, pushdown?.ownerScope);
     if (pushdown?.applicationStatuses.length) {
       next = next.in("status", pushdown.applicationStatuses);
     }
@@ -685,6 +693,8 @@ async function selectCommandCenterPopulation(filters: CommandCenterFilters): Pro
       ]
     : null;
 
+  const applicationOwnerScope = resolveApplicationListOwnerFilter(ctx);
+
   const [applicationRows, confirmationEvents] = await Promise.all([
     loadApplications(institutionId, {
       programmeIds: filters.programmeIds,
@@ -693,6 +703,7 @@ async function selectCommandCenterPopulation(filters: CommandCenterFilters): Pro
       toIso: createdRange?.toIso ?? null,
       cycleIds: filters.cycleIds,
       applicationIds: convertedApplicationIds,
+      ownerScope: applicationOwnerScope,
     }),
     loadConfirmationEvents(institutionId, convertedApplicationIds),
   ]);
@@ -852,6 +863,15 @@ export async function getCommandCenterMetrics(
   }
 
   return getFilteredCommandCenterMetrics(filters, names);
+}
+
+/** Document, task, and callback counts. Streams after primary KPIs on date-only dashboards. */
+export async function getCommandCenterAttentionCounts(filters: CommandCenterFilters) {
+  return getAdmissionsCommandCenterAttentionCounts({
+    datePreset: filters.datePreset,
+    from: filters.from,
+    to: filters.to,
+  });
 }
 
 /** Streaming-friendly primary metrics for date-only dashboards. */

@@ -1,6 +1,8 @@
 import "server-only";
 
+import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import { isStatementTimeoutError } from "@/lib/network/statement-timeout";
 import { isServiceRoleConfigured } from "@/server/db/service-role-client";
 import {
   applyLeadReadAccess,
@@ -112,6 +114,13 @@ export async function countActiveAssignedLeadsByUsers(input: {
         writeCachedCount(cacheKey(input.institutionId, input.actorUserId, userId), safeCount);
       }
       return counts;
+    }
+    if (rpcError && isStatementTimeoutError(rpcError)) {
+      logger.warn("Admissions active workload RPC timed out", { code: rpcError.code });
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Staff workload is taking too long under current load. Please retry.",
+      );
     }
   }
 

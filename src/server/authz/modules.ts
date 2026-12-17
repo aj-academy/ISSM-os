@@ -2,6 +2,7 @@ import "server-only";
 
 import { cache } from "react";
 import { AppError, isAppError } from "@/lib/errors/app-error";
+import { isStatementTimeoutError, shouldRetryTransientRead } from "@/lib/network/statement-timeout";
 import { logger } from "@/lib/logger/logger";
 import { type OsModule, OS_MODULES, isOsModule } from "@/lib/modules/catalog";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -66,11 +67,11 @@ export const listAuthorizedModules = cache(async (userId: string): Promise<OsMod
         if (probe.error) {
           const code = probe.error.code ?? "";
           const message = probe.error.message ?? "";
-          if (
-            code === "57014" ||
-            code === "PGRST301" ||
-            /timeout|fetch failed|ECONNRESET|503|502|429/i.test(`${code} ${message}`)
-          ) {
+          if (isStatementTimeoutError(probe.error)) {
+            logger.error("Failed to load module access", { userId, code });
+            throw new AppError("INTERNAL_ERROR");
+          }
+          if (shouldRetryTransientRead(probe.error)) {
             throw Object.assign(new Error(message || code || "module_access_transient"), {
               code,
             });
@@ -80,7 +81,11 @@ export const listAuthorizedModules = cache(async (userId: string): Promise<OsMod
         }
         return probe.data;
       },
-      { attempts: 3, baseDelayMs: 200 },
+      {
+        attempts: 3,
+        baseDelayMs: 200,
+        shouldRetry: (error) => !(isAppError(error)) && shouldRetryTransientRead(error),
+      },
     );
     data = result;
   } catch (error) {

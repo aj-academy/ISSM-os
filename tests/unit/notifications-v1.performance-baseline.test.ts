@@ -30,6 +30,7 @@ describe("Notifications V1 concurrency & performance benchmark (1, 5, 20, 50 con
 
   it("handles 1, 5, 20, and 50 concurrent dispatch + inbox operations with 0% duplicates and 0% errors", async () => {
     const stored = new Set<string>();
+    const storedEventUsers = new Set<string>();
     let dbRequests = 0;
 
     const REAL_SCOPE_ID = "99999999-9999-4999-8999-999999999999";
@@ -133,9 +134,9 @@ describe("Notifications V1 concurrency & performance benchmark (1, 5, 20, 50 con
           return {
             select: () => ({
               eq: () => ({
-                eq: () => ({
+                eq: (_column: string, key: string) => ({
                   maybeSingle: async () => ({
-                    data: { id: "evt-perf", scope_id: REAL_SCOPE_ID },
+                    data: { id: `evt-perf:${key}`, scope_id: REAL_SCOPE_ID },
                     error: null,
                   }),
                 }),
@@ -145,52 +146,46 @@ describe("Notifications V1 concurrency & performance benchmark (1, 5, 20, 50 con
         }
         if (table === "notifications") {
           return {
-            upsert: (_rows: Array<Record<string, unknown>>, opts?: { onConflict?: string }) => ({
+            upsert: (rows: Array<Record<string, unknown>>, opts?: { onConflict?: string; ignoreDuplicates?: boolean }) => ({
               select: async () => {
-                if (opts?.onConflict === "institution_id,user_id,dedupe_key") {
+                if (opts?.onConflict !== "event_id,user_id" || !opts.ignoreDuplicates) {
                   return {
                     data: null,
-                    error: {
-                      code: "42P10",
-                      message:
-                        "there is no unique or exclusion constraint matching the ON CONFLICT specification",
-                    },
+                    error: { code: "42P10", message: "invalid conflict target" },
                   };
                 }
-                return { data: [], error: null };
-              },
-            }),
-            insert: (rows: Array<Record<string, unknown>>) => ({
-              select: async () => {
+                const eventUsers = new Set<string>();
                 const batchKeys = new Set<string>();
+                const pending: Array<Record<string, unknown>> = [];
                 for (const row of rows) {
-                  if (row.dedupe_key !== null && row.dedupe_key !== undefined) {
+                  const eventUserKey = `${row.event_id}:${row.user_id}`;
+                  if (storedEventUsers.has(eventUserKey) || eventUsers.has(eventUserKey)) continue;
+                  eventUsers.add(eventUserKey);
+                  if (row.dedupe_key != null) {
                     const key = `${row.institution_id}:${row.user_id}:${row.dedupe_key}`;
                     if (stored.has(key) || batchKeys.has(key)) {
                       return {
                         data: null,
                         error: {
                           code: "23505",
-                          message:
-                            'duplicate key value violates unique constraint "notifications_inst_user_dedupe_uidx"',
+                          message: 'duplicate key value violates unique constraint "notifications_inst_user_dedupe_uidx"',
                         },
                       };
                     }
                     batchKeys.add(key);
                   }
+                  pending.push(row);
                 }
-                const inserted: Array<{ id: string; user_id: string; created_at: string }> = [];
-                for (const row of rows) {
-                  if (row.dedupe_key !== null && row.dedupe_key !== undefined) {
+                const fresh: Array<{ id: string; user_id: string; created_at: string }> = [];
+                for (const row of pending) {
+                  if (row.dedupe_key != null) {
                     stored.add(`${row.institution_id}:${row.user_id}:${row.dedupe_key}`);
                   }
-                  inserted.push({
-                    id: `n-${stored.size + inserted.length}`,
-                    user_id: String(row.user_id),
-                    created_at: new Date().toISOString(),
-                  });
+                  storedEventUsers.add(`${row.event_id}:${row.user_id}`);
+                  const id = `n-${storedEventUsers.size}`;
+                  fresh.push({ id, user_id: String(row.user_id), created_at: new Date().toISOString() });
                 }
-                return { data: inserted, error: null };
+                return { data: fresh, error: null };
               },
             }),
           };

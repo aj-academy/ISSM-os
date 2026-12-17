@@ -374,7 +374,7 @@ export async function getDetailedAdmissionConfirmationReadiness(
 
   const blockers: string[] = [];
   if (!applicationReady) blockers.push("Application must be submitted.");
-  if (!documentsReady) blockers.push("Required documents are not complete.");
+  // Documents are optional and non-blocking in the approved admission journey.
   if (!eligibilityReady) {
     blockers.push("Eligibility must be ELIGIBLE or CONDITIONALLY_ELIGIBLE.");
   }
@@ -392,7 +392,6 @@ export async function getDetailedAdmissionConfirmationReadiness(
 
   const ready =
     applicationReady &&
-    documentsReady &&
     eligibilityReady &&
     assessmentReady &&
     interviewReady &&

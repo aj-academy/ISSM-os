@@ -52,8 +52,11 @@ async function loadFacultyInterviews(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   institutionId: string,
 ): Promise<{ interviews: FacultyInterviewAssignmentDto[]; institutionTimezone: string | null }> {
-  const institutionTimezone = await getInstitutionTimezone(institutionId);
-  const { data, error } = await supabase.rpc("list_my_faculty_interview_assignments");
+  const [institutionTimezone, rpcResult] = await Promise.all([
+    getInstitutionTimezone(institutionId),
+    supabase.rpc("list_my_faculty_interview_assignments"),
+  ]);
+  const { data, error } = rpcResult;
   if (error) {
     if (error.code === "PGRST202" || /does not exist|42883/i.test(error.message ?? "")) {
       return { interviews: [], institutionTimezone };
@@ -128,14 +131,23 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
   if (campusId) {
     classesQuery = classesQuery.eq("sections.campus_id", campusId);
   }
+  const todaysClassesPromise = loadOwnFacultyTodaysClassesMetric(session.user.institution_id);
+  const academicOpsPromise = loadAcademicOpsSnapshot(supabase, {
+    userId: session.user.id,
+    campusId,
+  });
   const { data: classes, error: classError } = await classesQuery;
 
   if (classError) {
+    void todaysClassesPromise.catch(() => undefined);
+    void academicOpsPromise.catch(() => undefined);
     throw new AppError("INTERNAL_ERROR");
   }
 
   const rows = classes ?? [];
   if (rows.length === 0) {
+    void todaysClassesPromise.catch(() => undefined);
+    void academicOpsPromise.catch(() => undefined);
     return { ...emptyFacultyDashboard(), ...assigned };
   }
 
@@ -148,8 +160,8 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
         .eq("status", "ACTIVE")
         .or(scopeOrFilter)
         .limit(1000),
-      loadOwnFacultyTodaysClassesMetric(session.user.institution_id),
-      loadAcademicOpsSnapshot(supabase, { userId: session.user.id, campusId }),
+      todaysClassesPromise,
+      academicOpsPromise,
     ]);
   if (studentError) {
     throw new AppError("INTERNAL_ERROR");

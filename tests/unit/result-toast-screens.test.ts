@@ -9,7 +9,7 @@ const screens = [
   "src/components/admissions/application-admission-panel.tsx",
   "src/components/admissions/application-assessment-panel.tsx",
   "src/components/admissions/application-counsellor-panel.tsx",
-  "src/components/admissions/application-detail.tsx",
+  "src/components/admissions/application-complete-modal.tsx",
   "src/components/admissions/application-documents-panel.tsx",
   "src/components/admissions/application-eligibility-panel.tsx",
   "src/components/admissions/application-fee-panel.tsx",

@@ -1,5 +1,21 @@
 # ISSM-OS — Performance Implementation Tracker
 
+## December 2026 enterprise program
+
+Verified on 17 December 2026. Hypotheses are labelled as such. Production p95 figures below are the 16 December working-hours baseline, not a current measurement.
+
+| Item | Status | Evidence | Remaining blocker |
+|---|---|---|---|
+| Origin main | `ac5297fb` | `git fetch origin main` on 17 Dec 2026. No commits after that SHA. | None for sync. |
+| Local environment | QA only | `.env.local` expected ref and URL are `wfjfqrhrvfxhtehipnwv` and do not contain the Production ref. | None for environment selection. |
+| Batch 1 notifications | Commit `eb891807` on `perf/notifications-token-reuse`, parent `ac5297fb` | Token reuse, single-flight, session epoch, and `view=count` are in that commit. | Stored QA passwords for the confirmed, unbanned accounts `admissions-admin-ui@issm.test` and `admissions-officer-ui@issm.test` return `invalid_credentials` (1,104 ms and 971 ms). Passwords were not reset. |
+| Static audit, 17 Dec 2026 | No new defect changed | Placement dashboard counts already run together. Campus student totals refuse the slow keyset walk unless a script opts in. Academics report export stops on `57014`. Mutation `router.refresh()` calls follow a successful write. Per-drive placement eligibility still issues one exact count per drive; replacing it needs an aggregation that preserves totals. | Authenticated timings, query plans, and load tests need the two credentials above. |
+| QA migration `20261216141500` | Not visible to the QA API from this worktree | PostgREST on `wfjfqrhrvfxhtehipnwv` returned `PGRST202` for all five aggregation RPCs on 17 Dec 2026. Rollback file remains `docs/performance/ROLLBACK_20261216141500_admissions_perf.sql`. The migration was not recreated. | Postgres login as `postgres` on `db.wfjfqrhrvfxhtehipnwv.supabase.co` returns `28P01`. No Supabase CLI session or access token is present, so the ledger and index validity cannot be read here. |
+| Statement-timeout amplification | Implemented, commit `4f59b727` | Login identity load, module access, dashboard lead count, three report aggregations, call summary, and staff workload no longer start a second scan after SQLSTATE 57014. Missing-function fallbacks remain. Targeted tests 23/23 passed before this tracker update. | No authenticated QA before/after timing. The 9.54s login/dashboard baseline is not claimed fixed. |
+| Global Super Admin, Academics, portals, Placements, API-wide, frontend, caching, workers, integrations, infrastructure | Not started in this pass | Existing list queries already use `.range()`. No new defect was confirmed from code inspection alone. | Needs QA query plans or an authenticated session before changing those workflows. |
+
+Production `ulfpefapjpglqrqbmgxp` was not modified. Stashes `stash@{0}` and `stash@{1}` were left in place.
+
 | Batch ID | Focus Module / Scope | Key Files | Planned Changes | Automated Tests | Fresh Baseline Results | Approval Checkpoint | Status |
 |---|---|---|---|---|---|---|---|
 | **BATCH-00** | Environment Recovery & Fresh Baseline | `docs/performance/*`, `src/lib/hr/*` | Code sync, QA credential recovery, production build fix, fresh 20-trial benchmarks | Full unit suite (5,145 tests), ESLint, Typecheck, Playwright, Pg Benchmark | Logged: Assess useful p50 4.2s, Filter p50 3.7s, Search p50 3.4s | Checkpoint 0 | **COMPLETED** |

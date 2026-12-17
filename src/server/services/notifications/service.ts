@@ -179,7 +179,7 @@ async function insertNotificationRowsIdempotent(
 ): Promise<{ inserted: InsertedNotificationRow[]; fatalError: boolean }> {
   const { data: createdRows, error: notifErr } = await service
     .from("notifications")
-    .insert(rowsToInsert)
+    .upsert(rowsToInsert, { onConflict: "event_id,user_id", ignoreDuplicates: true })
     .select("id, user_id, created_at");
 
   if (!notifErr) {
@@ -201,14 +201,14 @@ async function insertNotificationRowsIdempotent(
     return { inserted: [], fatalError: false };
   }
 
-  // Multi-recipient batch hit 23505 because at least one recipient already has this notification.
-  // Retry per recipient so un-notified recipients receive their row while duplicates remain no-ops.
+  // A different event may still collide with the partial dedupe-key index.
+  // Retry per recipient so new recipients receive their row while known duplicates remain no-ops.
   const inserted: InsertedNotificationRow[] = [];
   let fatalError = false;
   for (const row of rowsToInsert) {
     const { data: singleCreated, error: singleErr } = await service
       .from("notifications")
-      .insert([row])
+      .upsert([row], { onConflict: "event_id,user_id", ignoreDuplicates: true })
       .select("id, user_id, created_at");
 
     if (!singleErr) {
@@ -1008,9 +1008,9 @@ export async function dispatchNotificationEvent(
     };
   }
 
-  // Insert in-app notification rows idempotently against the partial unique index
-  // notifications_inst_user_dedupe_uidx (institution_id, user_id, dedupe_key WHERE dedupe_key IS NOT NULL),
-  // carrying the exact verified scope_id from notification_events.
+  // Target the full UNIQUE (event_id, user_id) index for normal event replays.
+  // The partial dedupe-key index remains enforced; do not use it as a PostgREST
+  // onConflict target (42P10). Only fresh rows are broadcast, with the verified scope_id.
   const rowsToInsert = eligibleInApp.map((userId) => ({
     institution_id: input.institutionId,
     event_id: eventId!,

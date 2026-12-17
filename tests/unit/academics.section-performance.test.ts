@@ -81,6 +81,8 @@ const ACADEMICS_ROUTES = [
   "/academics/faculty/class-students",
   "/academics/faculty/classes",
   "/academics/faculty/classes/:assignmentId",
+  "/academics/faculty/interviews",
+  "/academics/faculty/interviews/:interviewId",
   "/academics/faculty/timetable",
   "/academics/faculty/attendance",
   "/academics/faculty/attendance/session/:sessionId",

@@ -227,11 +227,30 @@ function createRoleMatrixService(options: {
               isHeadCount ? { count: options.recentAssignCount ?? 0, error: null } : { data: [], error: null },
             );
           },
-          insert: (rows: Array<Record<string, unknown>>) => ({
+          upsert: (
+            rows: Array<Record<string, unknown>>,
+            opts?: { onConflict?: string; ignoreDuplicates?: boolean },
+          ) => ({
             select: async () => {
+              if (opts?.onConflict !== "event_id,user_id" || opts.ignoreDuplicates !== true) {
+                return {
+                  data: null,
+                  error: {
+                    code: "42P10",
+                    message: "there is no unique or exclusion constraint matching the ON CONFLICT specification",
+                  },
+                };
+              }
+              const batchEventUsers = new Set<string>();
+              const batchDedupeKeys = new Set<string>();
+              const pending: Array<Record<string, unknown>> = [];
               for (const row of rows) {
+                const eventUserKey = `${row.event_id}:${row.user_id}`;
+                if (insertedNotifications.some((n) => n.event_id === row.event_id && n.user_id === row.user_id) ||
+                    batchEventUsers.has(eventUserKey)) continue;
+                batchEventUsers.add(eventUserKey);
                 const key = `${row.institution_id}:${row.user_id}:${row.dedupe_key}`;
-                if (row.dedupe_key && seenNotifDedupe.has(key)) {
+                if (row.dedupe_key != null && (seenNotifDedupe.has(key) || batchDedupeKeys.has(key))) {
                   return {
                     data: null,
                     error: {
@@ -240,9 +259,11 @@ function createRoleMatrixService(options: {
                     },
                   };
                 }
+                if (row.dedupe_key != null) batchDedupeKeys.add(key);
+                pending.push(row);
               }
-              const fresh = rows.map((row) => {
-                if (row.dedupe_key) {
+              const fresh = pending.map((row) => {
+                if (row.dedupe_key != null) {
                   seenNotifDedupe.add(`${row.institution_id}:${row.user_id}:${row.dedupe_key}`);
                 }
                 insertedNotifications.push(row);

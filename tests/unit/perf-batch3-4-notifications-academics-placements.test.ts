@@ -15,8 +15,10 @@ describe("Batch 3 & 4: Notifications, Academics & Placements performance invaria
     expect(provider).toContain("refreshInbox().then((isActive) =>");
     expect(provider).toContain("if (cancelled || !isActive) return;");
     expect(provider).toContain('setRealtimeStatus("disabled")');
+    expect(provider).toContain("fetchRealtimeTokenConfig");
+    expect(provider).toContain("clearRealtimeTokenClientCache");
     expect(bell).toContain("BELL_COUNT_CACHE_TTL_MS");
-    expect(bell).toContain("bellCountCache");
+    expect(bell).toContain("view=count");
   });
 
   it("caches Placements campus scope lookups and paginates Academics report exports", () => {

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { isSafeHttpsMeetingUrl } from "@/lib/admissions/meeting-url";
 import { formatInstantInTimeZone } from "@/lib/placement/institution-datetime";
 import type { FacultyInterviewAssignmentDto } from "@/types/dashboard";
@@ -19,7 +20,15 @@ export function FacultyInterviewAssignments({
 }) {
   return (
     <section className="space-y-2.5" data-faculty-interviews>
-      <h2 className="text-sm font-semibold text-[var(--issm-navy)]">Interview assignments</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-[var(--issm-navy)]">Interview assignments</h2>
+        <Link
+          href="/faculty/interviews"
+          className="text-xs font-semibold text-[var(--issm-navy)] underline"
+        >
+          Open Interview Portal
+        </Link>
+      </div>
       {interviews.length === 0 ? (
         <p className="text-sm text-[var(--issm-muted)]">No interview assignments.</p>
       ) : (
@@ -48,18 +57,26 @@ export function FacultyInterviewAssignments({
                   {formatInstantInTimeZone(interview.scheduledAt, institutionTimezone)}
                   {institutionTimezone ? ` (${institutionTimezone})` : ""}
                 </p>
-                {safeLink ? (
-                  <a
-                    className="mt-1 block truncate text-xs font-semibold text-[var(--issm-navy)] underline"
-                    href={safeLink}
-                    target="_blank"
-                    rel="noreferrer"
+                <div className="mt-1.5 flex flex-wrap items-center gap-3">
+                  {safeLink ? (
+                    <a
+                      className="truncate text-xs font-semibold text-[var(--issm-navy)] underline"
+                      href={safeLink}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open meeting
+                    </a>
+                  ) : (
+                    <p className="m-0 text-xs text-[var(--issm-muted)]">No meeting link</p>
+                  )}
+                  <Link
+                    href={`/faculty/interviews/${interview.interviewId}`}
+                    className="text-xs font-semibold text-[var(--issm-navy)] underline"
                   >
-                    Open meeting
-                  </a>
-                ) : (
-                  <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">No meeting link</p>
-                )}
+                    Evaluate
+                  </Link>
+                </div>
               </li>
             );
           })}
