@@ -143,10 +143,6 @@ export type LeadQueueCounts = {
 /** Last badge totals, so a remount does not flash dashes while counts refresh. */
 let rememberedQueueCounts: LeadQueueCounts | null = null;
 
-function formatDateTime(value: string | null, timeZone?: string | null) {
-  return formatAdmissionDateTime(value, timeZone);
-}
-
 function civilDateInZone(date: Date, timeZone: string) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,
