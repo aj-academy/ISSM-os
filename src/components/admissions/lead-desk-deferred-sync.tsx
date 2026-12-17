@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
+import type { LeadDeskImportBatchOption } from "@/lib/admissions/lead-filter-options";
 
 export type LeadDeskStaffOption = {
   id: string;
@@ -33,6 +34,8 @@ export type LeadDeskCataloguesPayload = {
   staffOptions: LeadDeskStaffOption[];
   programmes: LeadDeskProgrammeOption[];
   activeSources: AdmissionLeadSourceOption[];
+  filterSources?: AdmissionLeadSourceOption[];
+  importBatches?: LeadDeskImportBatchOption[];
   openOfferings: LeadDeskOfferingOption[];
   timeZone: string | null;
   secondaryError?: string;

@@ -935,6 +935,7 @@ export const admissionsLeadsListQuerySchema = z
     importPreset: z.unknown().optional(),
     importFrom: z.unknown().optional(),
     importTo: z.unknown().optional(),
+    importBatchId: z.unknown().optional(),
     /** Keyset cursor (created_at ISO) for Next-page seeks — avoids deep OFFSET. */
     afterCreatedAt: z.unknown().optional(),
     /** Keyset cursor id — tie-breaker with afterCreatedAt. */
@@ -1092,6 +1093,16 @@ export const admissionsLeadsListQuerySchema = z
       importPreset: parseDatePreset(input.importPreset),
       importFrom: parseIsoDateInput(input.importFrom),
       importTo: parseIsoDateInput(input.importTo),
+      importBatchId: (() => {
+        const raw =
+          typeof input.importBatchId === "string" ? input.importBatchId.trim() : "";
+        if (!raw || raw.toUpperCase() === "ALL") return "";
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          raw,
+        )
+          ? raw
+          : "";
+      })(),
       afterCreatedAt: (() => {
         const raw =
           typeof input.afterCreatedAt === "string" ? input.afterCreatedAt.trim() : "";

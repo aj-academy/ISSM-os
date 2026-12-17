@@ -16,6 +16,12 @@ import {
   partitionLeadSourceFilterValues,
   type LeadSourceListFilterPlan,
 } from "@/lib/admissions/lead-source-list-filter";
+import {
+  buildLeadDeskSourceFilterOptions,
+  formatLeadImportBatchOptions,
+  type LeadDeskImportBatchOption,
+} from "@/lib/admissions/lead-filter-options";
+import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -238,6 +244,7 @@ function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
     users: _u,
     created_by_user: _c,
     admission_lead_sources: _s,
+    admission_lead_source_attributions: _a,
     admission_program_offerings: _o,
     ...rest
   } = row;
@@ -1013,6 +1020,13 @@ export async function listLeads(
   }
   const supabase = access?.supabase ?? await createAuthenticatedServerClient();
 
+  const importBatchFilter = query.importBatchId
+    ? await resolveImportBatchLeadFilter(supabase, institutionId, query.importBatchId)
+    : null;
+  if (importBatchFilter?.mode === "empty") {
+    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
+  }
+
   const countOnly = options?.countOnly === true;
   // Exact matching total with the page window (service-role only). RLS COUNT is too
   // expensive at 5k–20k; PreferHead+indexes keeps this cheap for footer "of N" / page count.
@@ -1026,11 +1040,16 @@ export async function listLeads(
     !orderAscending &&
     !wantExactCount &&
     !countOnly;
+  const baseSelect = countOnly ? "id" : LEAD_DESK_PAGE_SELECT;
+  const selectWithBatchJoin =
+    importBatchFilter?.mode === "inner_join"
+      ? `${baseSelect}, admission_lead_source_attributions!admission_lead_source_attributions_lead_fkey!inner(import_batch_id)`
+      : baseSelect;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
   let request: any = supabase
     .from("admission_leads")
     .select(
-      countOnly ? "id" : LEAD_DESK_PAGE_SELECT,
+      selectWithBatchJoin,
       countOnly
         ? { count: "exact", head: true }
         : wantExactCount
@@ -1039,6 +1058,13 @@ export async function listLeads(
     )
     .eq("institution_id", institutionId)
     .is("deleted_at", null);
+
+  if (importBatchFilter?.mode === "inner_join") {
+    request = request.eq(
+      "admission_lead_source_attributions.import_batch_id",
+      query.importBatchId,
+    );
+  }
 
   if (!countOnly) {
     request = request
@@ -1077,10 +1103,21 @@ export async function listLeads(
           ),
         )
       : null;
-  const pinnedLeadIds =
+  let pinnedLeadIds =
     drillDownLeadIds !== null && drillDownLeadIds.length > 0
       ? drillDownLeadIds
       : focusLeadIds;
+  if (importBatchFilter?.mode === "ids") {
+    if (pinnedLeadIds !== null && pinnedLeadIds.length > 0) {
+      const batchSet = new Set(importBatchFilter.leadIds);
+      pinnedLeadIds = pinnedLeadIds.filter((id) => batchSet.has(id));
+      if (pinnedLeadIds.length === 0) {
+        return { rows: [], total: 0, page: query.page, pageSize: query.pageSize, totalExact: true };
+      }
+    } else {
+      pinnedLeadIds = importBatchFilter.leadIds;
+    }
+  }
   if (pinnedLeadIds !== null && pinnedLeadIds.length > 0) {
     applyBoth((q) => q.in("id", pinnedLeadIds));
   }
@@ -1486,6 +1523,257 @@ function throwLeadListReadError(
   throw new AppError("INTERNAL_ERROR");
 }
 
+type ImportBatchLeadFilter =
+  | { mode: "empty" }
+  | { mode: "ids"; leadIds: string[] }
+  | { mode: "inner_join" };
+
+const IMPORT_BATCH_ID_IN_THRESHOLD = 200;
+
+/**
+ * Resolves leads belonging to a specific bulk import batch by unique batch ID.
+ * - Uses SQL INNER JOIN on admission_lead_source_attributions for large batches (>200 rows)
+ *   so filtering scales to lakhs of leads without hitting URL query length limits.
+ * - For smaller/historical batches (<=200 rows), unions attributions, LEAD_IMPORTED
+ *   assignment events, and ACCEPTED import rows so attribution is preserved across
+ *   historical imports and counsellor reassignments.
+ */
+async function resolveImportBatchLeadFilter(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST client
+  supabase: any,
+  institutionId: string,
+  importBatchId: string,
+): Promise<ImportBatchLeadFilter> {
+  const { data: attrRows, error: attrErr } = await supabase
+    .from("admission_lead_source_attributions")
+    .select("lead_id")
+    .eq("institution_id", institutionId)
+    .eq("import_batch_id", importBatchId)
+    .limit(IMPORT_BATCH_ID_IN_THRESHOLD + 1);
+
+  if (!attrErr && Array.isArray(attrRows) && attrRows.length > IMPORT_BATCH_ID_IN_THRESHOLD) {
+    return { mode: "inner_join" };
+  }
+
+  const [eventRes, importRowRes] = await Promise.all([
+    supabase
+      .from("admission_lead_assignment_events")
+      .select("lead_id")
+      .eq("institution_id", institutionId)
+      .eq("import_batch_id", importBatchId)
+      .limit(IMPORT_BATCH_ID_IN_THRESHOLD + 1),
+    supabase
+      .from("admission_lead_import_rows")
+      .select("created_lead_id")
+      .eq("institution_id", institutionId)
+      .eq("batch_id", importBatchId)
+      .eq("status", "ACCEPTED")
+      .not("created_lead_id", "is", null)
+      .limit(IMPORT_BATCH_ID_IN_THRESHOLD + 1),
+  ]);
+
+  const ids = new Set<string>();
+  for (const row of (attrRows ?? []) as Array<{ lead_id?: string | null }>) {
+    if (row.lead_id) ids.add(row.lead_id);
+  }
+  for (const row of (eventRes.data ?? []) as Array<{ lead_id?: string | null }>) {
+    if (row.lead_id) ids.add(row.lead_id);
+  }
+  for (const row of (importRowRes.data ?? []) as Array<{ created_lead_id?: string | null }>) {
+    if (row.created_lead_id) ids.add(row.created_lead_id);
+  }
+
+  if (ids.size === 0) return { mode: "empty" };
+  if (ids.size > IMPORT_BATCH_ID_IN_THRESHOLD && (attrRows?.length ?? 0) > 0) {
+    return { mode: "inner_join" };
+  }
+  return { mode: "ids", leadIds: Array.from(ids) };
+}
+
+/**
+ * Loads authorized Bulk Import Name filter options for the Lead Desk.
+ * - Keyed by unique batch ID; preserves original source_filename without fabricating missing names.
+ * - Scoped by institution, REAL/TEST isolation, and counsellor assignment permissions.
+ */
+export async function listLeadDeskImportBatchOptions(options?: {
+  ctx?: AdmissionsAccessContext;
+  timeZone?: string | null;
+}): Promise<LeadDeskImportBatchOption[]> {
+  requireConfigured();
+  const ctx = options?.ctx ?? (await requireAdmissionsUser());
+  const institutionId = ctx.session.user.institution_id;
+  const actorUserId = ctx.session.user.id;
+  if (!actorUserId) return [];
+
+  const access = isServiceRoleConfigured()
+    ? await loadServiceLeadReadAccess(institutionId, actorUserId)
+    : null;
+  if (access?.empty) return [];
+
+  const db = access?.supabase ?? (await createAuthenticatedServerClient());
+  const { data: batchRows, error: batchError } = await db
+    .from("admission_lead_import_batches")
+    .select("id, source_filename, uploaded_at, uploaded_by, accepted_rows, status")
+    .eq("institution_id", institutionId)
+    .in("status", ["IMPORTED", "PARTIAL", "COMPLETED"])
+    .gt("accepted_rows", 0)
+    .order("uploaded_at", { ascending: false })
+    .limit(200);
+
+  if (batchError || !batchRows || batchRows.length === 0) return [];
+
+  type BatchRow = {
+    id: string;
+    source_filename: string | null;
+    uploaded_at: string;
+    uploaded_by: string | null;
+  };
+  let visibleBatches = (batchRows as BatchRow[]).filter(
+    (row) => typeof row.source_filename === "string" && row.source_filename.trim().length > 0,
+  );
+  if (visibleBatches.length === 0) return [];
+
+  const counsellorScoped = isCounsellorLeadScoped(ctx) || Boolean(access?.assignedToUserId);
+  if (counsellorScoped) {
+    // Counsellors only see import batches that contain at least one lead currently assigned to them
+    // within their authorized REAL/TEST scope.
+    let leadQuery = db
+      .from("admission_leads")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .eq("assigned_to_user_id", actorUserId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1000);
+    if (access) leadQuery = applyLeadReadAccess(leadQuery, access);
+    const { data: myLeadRows } = await leadQuery;
+    const myLeadIds = ((myLeadRows ?? []) as Array<{ id: string }>).map((r) => r.id);
+    if (myLeadIds.length === 0) return [];
+
+    const allowedBatchIds = new Set<string>();
+    const CHUNK = 200;
+    for (let i = 0; i < myLeadIds.length; i += CHUNK) {
+      const slice = myLeadIds.slice(i, i + CHUNK);
+      const [attrRes, evRes] = await Promise.all([
+        db
+          .from("admission_lead_source_attributions")
+          .select("import_batch_id")
+          .eq("institution_id", institutionId)
+          .in("lead_id", slice)
+          .not("import_batch_id", "is", null),
+        db
+          .from("admission_lead_assignment_events")
+          .select("import_batch_id")
+          .eq("institution_id", institutionId)
+          .in("lead_id", slice)
+          .not("import_batch_id", "is", null),
+      ]);
+      for (const row of (attrRes.data ?? []) as Array<{ import_batch_id?: string | null }>) {
+        if (row.import_batch_id) allowedBatchIds.add(row.import_batch_id);
+      }
+      for (const row of (evRes.data ?? []) as Array<{ import_batch_id?: string | null }>) {
+        if (row.import_batch_id) allowedBatchIds.add(row.import_batch_id);
+      }
+    }
+    visibleBatches = visibleBatches.filter((batch) => allowedBatchIds.has(batch.id));
+  } else if (access) {
+    // Enforce REAL/TEST isolation on batch metadata via uploader data_class (tiny PK lookup).
+    const uploaderIds = Array.from(
+      new Set(
+        visibleBatches
+          .map((batch) => batch.uploaded_by)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    if (uploaderIds.length > 0) {
+      const { data: uploaderRows } = await db
+        .from("users")
+        .select("id, data_class")
+        .in("id", uploaderIds);
+      const uploaderClass = new Map<string, string>();
+      for (const row of (uploaderRows ?? []) as Array<{ id: string; data_class?: string | null }>) {
+        uploaderClass.set(row.id, (row.data_class ?? "REAL").toUpperCase());
+      }
+      const actorIsTestOnly = !access.includeUnscoped && access.scopeIds.length > 0;
+      const { data: actorUser } = await db
+        .from("users")
+        .select("data_class")
+        .eq("id", actorUserId)
+        .maybeSingle();
+      const actorClass = ((actorUser as { data_class?: string | null } | null)?.data_class ?? "REAL").toUpperCase();
+      if (actorClass === "TEST" || actorIsTestOnly) {
+        visibleBatches = visibleBatches.filter(
+          (batch) => !batch.uploaded_by || uploaderClass.get(batch.uploaded_by) === "TEST",
+        );
+      } else {
+        visibleBatches = visibleBatches.filter(
+          (batch) => !batch.uploaded_by || uploaderClass.get(batch.uploaded_by) !== "TEST",
+        );
+      }
+    }
+  }
+
+  return formatLeadImportBatchOptions(visibleBatches, options?.timeZone ?? null);
+}
+
+/**
+ * Loads the automatic, deduplicated Lead Source filter option list.
+ * Combines all institution catalogue sources (active + historical inactive) with
+ * any observed unmapped lead source codes within the caller's authorized scope.
+ */
+export async function listLeadDeskSourceFilterOptions(options?: {
+  ctx?: AdmissionsAccessContext;
+}): Promise<AdmissionLeadSourceOption[]> {
+  requireConfigured();
+  const ctx = options?.ctx ?? (await requireAdmissionsUser());
+  const institutionId = ctx.session.user.institution_id;
+  const actorUserId = ctx.session.user.id;
+  if (!actorUserId) return [];
+
+  const access = isServiceRoleConfigured()
+    ? await loadServiceLeadReadAccess(institutionId, actorUserId)
+    : null;
+  if (access?.empty) return [];
+
+  const db = access?.supabase ?? (await createAuthenticatedServerClient());
+  const counsellorScoped = isCounsellorLeadScoped(ctx) || Boolean(access?.assignedToUserId);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  let unmappedLeadQuery: any = db
+    .from("admission_leads")
+    .select("source")
+    .eq("institution_id", institutionId)
+    .is("deleted_at", null)
+    .is("primary_source_id", null)
+    .not("source", "is", null)
+    .limit(500);
+  if (counsellorScoped) {
+    unmappedLeadQuery = unmappedLeadQuery.eq("assigned_to_user_id", actorUserId);
+  }
+  if (access) {
+    unmappedLeadQuery = applyLeadReadAccess(unmappedLeadQuery, access);
+  }
+
+  const [catalogueRes, unmappedRes] = await Promise.all([
+    db
+      .from("admission_lead_sources")
+      .select("id, code, name, category, is_active")
+      .eq("institution_id", institutionId)
+      .order("name", { ascending: true }),
+    unmappedLeadQuery,
+  ]);
+
+  const catalogueSources = (catalogueRes.data ?? []) as AdmissionLeadSourceOption[];
+  const observedLeadSources = ((unmappedRes.data ?? []) as Array<{ source?: string | null }>).map(
+    (row) => row.source,
+  );
+
+  return buildLeadDeskSourceFilterOptions({
+    catalogueSources,
+    observedLeadSources,
+  });
+}
+
 type LeadDeskQueueFilterQuery = ReturnType<typeof admissionsLeadsListQuerySchema.parse>;
 
 /** Stable badge-cache fragment. Ignores page, queue chip, and sort — those do not change badge totals. */
@@ -1530,6 +1818,7 @@ type LeadDeskQueueBadgeFilterPlan = {
   filters: LeadDeskQueueFilterQuery;
   closingSourceId: string | null;
   sourceFilter: LeadSourceListFilterPlan | null;
+  importBatchFilter: ImportBatchLeadFilter | null;
   createdFrom: string | null;
   createdTo: string | null;
   importFrom: string | null;
@@ -1550,15 +1839,22 @@ async function resolveLeadSourceListFilterPlan(
 ): Promise<LeadSourceListFilterPlan> {
   const { codes, includeUnassigned } = partitionLeadSourceFilterValues(sourceValues);
   let sourceIds: string[] = [];
+  const normalizedCodes = new Set<string>(codes);
   if (codes.length > 0) {
+    const upperSet = new Set(codes.map((c) => c.trim().toUpperCase()));
     const { data } = await supabase
       .from("admission_lead_sources")
       .select("id, code")
-      .eq("institution_id", institutionId)
-      .in("code", codes);
-    sourceIds = ((data ?? []) as Array<{ id: string }>).map((row) => row.id);
+      .eq("institution_id", institutionId);
+    const matched = ((data ?? []) as Array<{ id: string; code: string }>).filter((row) =>
+      upperSet.has((row.code ?? "").trim().toUpperCase()),
+    );
+    sourceIds = matched.map((row) => row.id);
+    for (const row of matched) {
+      if (row.code) normalizedCodes.add(row.code);
+    }
   }
-  return { codes, sourceIds, includeUnassigned };
+  return { codes: Array.from(normalizedCodes), sourceIds, includeUnassigned };
 }
 
 async function buildLeadDeskQueueBadgeFilterPlan(input: {
@@ -1596,6 +1892,13 @@ async function buildLeadDeskQueueBadgeFilterPlan(input: {
           sourceValues,
         )
       : null;
+  const importBatchFilter = filters.importBatchId
+    ? await resolveImportBatchLeadFilter(
+        input.supabase,
+        input.institutionId,
+        filters.importBatchId,
+      )
+    : null;
   const createdRange = resolveDateRangePreset(
     filters.createdPreset,
     filters.createdFrom,
@@ -1628,6 +1931,7 @@ async function buildLeadDeskQueueBadgeFilterPlan(input: {
     filters,
     closingSourceId,
     sourceFilter,
+    importBatchFilter,
     createdFrom: createdRange.from,
     createdTo: createdRange.to,
     importFrom: importRange.from,
@@ -1921,13 +2225,30 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
     }
   }
 
+  if (filterPlan?.importBatchFilter?.mode === "empty") {
+    return empty;
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const base = (): any => {
+    const useBatchInnerJoin = filterPlan?.importBatchFilter?.mode === "inner_join";
+    const selectExpr = useBatchInnerJoin
+      ? "id, admission_lead_source_attributions!admission_lead_source_attributions_lead_fkey!inner(import_batch_id)"
+      : "id";
     let q = access.supabase
       .from("admission_leads")
-      .select("id", { count: "exact", head: true })
+      .select(selectExpr, { count: "exact", head: true })
       .eq("institution_id", input.institutionId)
       .is("deleted_at", null);
+    if (useBatchInnerJoin && filterPlan?.filters.importBatchId) {
+      q = q.eq(
+        "admission_lead_source_attributions.import_batch_id",
+        filterPlan.filters.importBatchId,
+      );
+    }
+    if (filterPlan?.importBatchFilter?.mode === "ids") {
+      q = q.in("id", filterPlan.importBatchFilter.leadIds);
+    }
     if (input.leadIds !== null && input.leadIds.length > 0) {
       q = q.in("id", input.leadIds);
     }

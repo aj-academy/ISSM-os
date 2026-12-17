@@ -258,6 +258,7 @@ type LeadDeskWorkspaceFilters = {
   importPreset: string;
   importFrom: string;
   importTo: string;
+  importBatchId?: string;
   /** Comma-separated lead ids from notification Open / deep links. */
   ids?: string;
 };
@@ -289,6 +290,7 @@ function deskFiltersCacheKey(next: LeadDeskWorkspaceFilters) {
     importPreset: next.importPreset,
     importFrom: next.importFrom,
     importTo: next.importTo,
+    importBatchId: next.importBatchId ?? "",
     ids: next.ids ?? "",
   });
 }
@@ -331,6 +333,7 @@ function buildDeskListInput(
     importPreset: nextFilters.importPreset,
     importFrom: nextFilters.importFrom,
     importTo: nextFilters.importTo,
+    ...(nextFilters.importBatchId ? { importBatchId: nextFilters.importBatchId } : {}),
     ...(nextFilters.ids ? { ids: nextFilters.ids } : {}),
     ...(options?.cursor
       ? { afterCreatedAt: options.cursor.createdAt, afterId: options.cursor.id }
@@ -495,6 +498,13 @@ function AdmissionsLeadsWorkspaceView({
   const activeSources = deferred?.catalogues?.activeSources?.length
     ? deferred.catalogues.activeSources
     : activeSourcesProp;
+  const filterSources = deferred?.catalogues?.filterSources?.length
+    ? deferred.catalogues.filterSources
+    : activeSources;
+  const importBatches = useMemo(
+    () => deferred?.catalogues?.importBatches ?? [],
+    [deferred?.catalogues?.importBatches],
+  );
   const timeZone = deferred?.catalogues?.timeZone ?? timeZoneProp;
   const secondaryError = deferred?.catalogues?.secondaryError ?? secondaryErrorProp;
 
@@ -841,6 +851,7 @@ function AdmissionsLeadsWorkspaceView({
     }
     if (merged.importFrom) params.set("importFrom", merged.importFrom);
     if (merged.importTo) params.set("importTo", merged.importTo);
+    if (merged.importBatchId) params.set("importBatchId", merged.importBatchId);
     if (merged.ids) params.set("ids", merged.ids);
     if (next.draftMobile) params.set("draftMobile", next.draftMobile);
     if (next.draftEmail) params.set("draftEmail", next.draftEmail);
@@ -901,6 +912,7 @@ function AdmissionsLeadsWorkspaceView({
     }
     if (merged.importFrom) params.set("importFrom", merged.importFrom);
     if (merged.importTo) params.set("importTo", merged.importTo);
+    if (merged.importBatchId) params.set("importBatchId", merged.importBatchId);
     if (merged.ids) params.set("ids", merged.ids);
     if (nextPageSize && nextPageSize !== LEAD_DESK_DEFAULT_PAGE_SIZE) {
       params.set("pageSize", String(nextPageSize));
@@ -1811,12 +1823,16 @@ function AdmissionsLeadsWorkspaceView({
         .split(",")
         .map((value) => value.trim())
         .filter(Boolean);
+      const firstSourceCode = (sourceParts[0] ?? appliedFilters.source).trim();
+      const matchedSource = filterSources.find(
+        (s) => s.code.toUpperCase() === firstSourceCode.toUpperCase(),
+      );
       const sourceLabel =
         sourceParts.length > 1
           ? `${sourceParts.length} selected`
           : sourceParts[0] === "NONE" || sourceParts[0] === "UNASSIGNED"
             ? "Unassigned source"
-            : admissionLeadSourceLabel(sourceParts[0] ?? appliedFilters.source);
+            : matchedSource?.name ?? admissionLeadSourceLabel(firstSourceCode);
       chips.push({
         key: "source",
         label: `Source: ${sourceLabel}`,
@@ -1910,6 +1926,14 @@ function AdmissionsLeadsWorkspaceView({
         clear: { importPreset: "ALL", importFrom: "", importTo: "" },
       });
     }
+    if (appliedFilters.importBatchId) {
+      const batch = importBatches.find((item) => item.value === appliedFilters.importBatchId);
+      chips.push({
+        key: "importBatchId",
+        label: `Bulk Import: ${batch?.label ?? "Selected batch"}`,
+        clear: { importBatchId: "" },
+      });
+    }
     if (appliedFilters.followUpDue && appliedFilters.followUpDue !== "ALL") {
       chips.push({
         key: "followUpDue",
@@ -1918,7 +1942,7 @@ function AdmissionsLeadsWorkspaceView({
       });
     }
     return chips;
-  }, [appliedFilters, canManageLeadOps, programmes, staffOptions]);
+  }, [appliedFilters, canManageLeadOps, filterSources, importBatches, programmes, staffOptions]);
 
   function closeCreateModal() {
     setCreateOpen(false);
@@ -1976,8 +2000,8 @@ function AdmissionsLeadsWorkspaceView({
         showSource
         sourceOptions={[
           { value: "NONE", label: "Unassigned source" },
-          ...(activeSources.length > 0
-            ? activeSources.map((source) => ({
+          ...(filterSources.length > 0
+            ? filterSources.map((source) => ({
                 value: source.code,
                 label: source.name,
               }))
@@ -2068,8 +2092,11 @@ function AdmissionsLeadsWorkspaceView({
           importPreset: appliedFilters.importPreset,
           importFrom: appliedFilters.importFrom,
           importTo: appliedFilters.importTo,
+          importBatchId: appliedFilters.importBatchId ?? "",
         })}
         activeSources={activeSources}
+        filterSources={filterSources}
+        importBatches={importBatches}
         staffOptions={canManageLeadOps ? staffOptions : []}
         programmes={programmes}
         showStaffAssignmentFilter={canManageLeadOps}
@@ -2103,6 +2130,7 @@ function AdmissionsLeadsWorkspaceView({
               importPreset: "ALL",
               importFrom: "",
               importTo: "",
+              importBatchId: "",
               ids: "",
               queue: appliedFilters.queue === "HISTORY" ? "ALL" : appliedFilters.queue,
             },
