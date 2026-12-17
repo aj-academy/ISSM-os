@@ -1,18 +1,57 @@
 import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
-import { NotificationPageBody } from "@/components/notifications/notification-page";
+import { DirectFacultyNotificationWorkspace } from "@/components/notifications/direct-faculty-notification-workspace";
+import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { isAppError } from "@/lib/errors/app-error";
 import { academicsPath } from "@/lib/modules/paths";
 import { guardRoleRoute } from "@/server/authz/guard-route";
+import {
+  listAuthorizedDirectFacultyRecipients,
+  listSentDirectFacultyNotifications,
+} from "@/server/services/notifications/direct-faculty";
+import { listOwnNotifications } from "@/server/services/notifications/inbox";
 
 export const dynamic = "force-dynamic";
 
 export default async function CoordinatorNotificationsPage() {
   await guardRoleRoute(["FACULTY_COORDINATOR"]);
+  const configured = isPublicSupabaseConfigured();
+  let inboxLoadError: string | undefined;
+  let directLoadError: string | undefined;
+
+  const [inboxItems, recipients, history] = configured
+    ? await Promise.all([
+        listOwnNotifications().catch((error) => {
+          inboxLoadError = isAppError(error) ? error.safeMessage : "Notifications could not be loaded.";
+          return [];
+        }),
+        listAuthorizedDirectFacultyRecipients().catch((error) => {
+          directLoadError = isAppError(error)
+            ? error.safeMessage
+            : "Authorized faculty directory could not be loaded.";
+          return [];
+        }),
+        listSentDirectFacultyNotifications(25).catch((error) => {
+          directLoadError =
+            directLoadError ??
+            (isAppError(error) ? error.safeMessage : "Sent notification history could not be loaded.");
+          return [];
+        }),
+      ])
+    : [[], [], []];
+
   return (
     <AcademicsDeskPageChrome
       title="Notifications"
       backFallbackHref={academicsPath("/academics/coordinator")}
     >
-      <NotificationPageBody />
+      <DirectFacultyNotificationWorkspace
+        inboxItems={inboxItems}
+        initialRecipients={recipients}
+        initialHistory={history}
+        inboxLoadError={inboxLoadError}
+        directLoadError={directLoadError}
+        senderRoleLabel="Coordinator"
+      />
     </AcademicsDeskPageChrome>
   );
 }
