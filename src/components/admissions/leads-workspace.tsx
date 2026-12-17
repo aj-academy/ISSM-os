@@ -506,7 +506,9 @@ function AdmissionsLeadsWorkspaceView({
   const [composeLead, setComposeLead] = useState<AdmissionLeadListItem | null>(null);
   const [composeChannel, setComposeChannel] = useState<"whatsapp" | "email" | null>(null);
   const [isNavPending, startNav] = useTransition();
-  const [isListPending, setIsListPending] = useState(false);
+  const [isListPending, setIsListPending] = useState(
+    () => Boolean(bootstrapClient) && configured && !loadError && leads.length === 0,
+  );
   const [clientListError, setClientListError] = useState<{
     message: string;
     code?: LeadDeskClientErrorCode;
@@ -981,7 +983,7 @@ function AdmissionsLeadsWorkspaceView({
         buildDeskListInput(nextFilters, safePage, safeSize, {
           cursor,
           skipAttribution: true,
-          skipCount: reuseTotal,
+          skipCount: true,
         }),
         abort.signal,
       );
@@ -1015,6 +1017,32 @@ function AdmissionsLeadsWorkspaceView({
       });
       void prefetchDeskPage(nextFilters, safePage + 1, safeSize);
       void prefetchDeskPage(nextFilters, safePage - 1, safeSize);
+      const pageKnowsTotal = Boolean(result.totalExact) || result.rows.length < safeSize;
+      if (!reuseTotal && !pageKnowsTotal) {
+        const countGen = gen;
+        void fetchLeadDeskBootstrapClient({
+          ...buildDeskListInput(nextFilters, safePage, safeSize, {
+            skipAttribution: true,
+            skipCount: true,
+          }),
+          skipList: true,
+          skipCounts: true,
+          skipCatalogues: true,
+        }).then((meta) => {
+          if (countGen !== pageFetchGenRef.current || !meta.ok) return;
+          if (!(meta.totalExact || meta.total > 0)) return;
+          setLiveListTotal(meta.total);
+          setLiveListTotalExact(Boolean(meta.totalExact));
+          const cachedPage = pageCacheRef.current.get(key);
+          if (cachedPage) {
+            pageCacheRef.current.set(key, {
+              ...cachedPage,
+              total: meta.total,
+              totalExact: Boolean(meta.totalExact),
+            });
+          }
+        });
+      }
     } catch {
       if (gen === pageFetchGenRef.current && !abort.signal.aborted) {
         setClientListError({
@@ -1120,7 +1148,7 @@ function AdmissionsLeadsWorkspaceView({
   );
 
   useEffect(() => {
-    if (!configured || loadError) return;
+    if (!configured || loadError || isListPending) return;
     let cancelled = false;
     void (async () => {
       const meta = await fetchLeadDeskBootstrapClient({
@@ -1140,7 +1168,7 @@ function AdmissionsLeadsWorkspaceView({
     };
     // livePageSize only affects request shape; badge totals do not depend on page size.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by queueBadgeFilterKey
-  }, [configured, loadError, queueBadgeFilterKey]);
+  }, [configured, loadError, queueBadgeFilterKey, isListPending]);
 
   // Debounced mobile/search draft → silent list fetch (no RSC).
   useEffect(() => {

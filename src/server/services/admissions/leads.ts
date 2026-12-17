@@ -584,6 +584,9 @@ async function hydrateLeadDeskPageRows(
           .select("lead_id, outcome, called_at, staff_user_id")
           .eq("institution_id", institutionId)
           .in("lead_id", leadIds)
+          // lead_id before called_at matches (institution_id, lead_id, called_at).
+          // Ordering only by called_at sometimes walks the whole institution call index.
+          .order("lead_id", { ascending: true })
           .order("called_at", { ascending: false })
           .limit(callBatchLimit)
       : Promise.resolve({ data: [], error: null }),
@@ -594,6 +597,7 @@ async function hydrateLeadDeskPageRows(
           .eq("institution_id", institutionId)
           .in("lead_id", leadIds)
           .in("event_type", ["PHONE_ACTION_OPENED", "WHATSAPP_OPENED"])
+          .order("lead_id", { ascending: true })
           .order("performed_at", { ascending: false })
           .limit(eventBatchLimit)
       : Promise.resolve({ data: [], error: null }),
@@ -605,6 +609,7 @@ async function hydrateLeadDeskPageRows(
           .eq("channel", "WHATSAPP")
           .in("lead_id", leadIds)
           .in("status", ["SENT", "DELIVERED", "FAILED"])
+          .order("lead_id", { ascending: true })
           .order("created_at", { ascending: false })
           .limit(jobBatchLimit)
       : Promise.resolve({ data: [], error: null }),
@@ -1444,6 +1449,44 @@ function throwLeadListReadError(
 
 type LeadDeskQueueFilterQuery = ReturnType<typeof admissionsLeadsListQuerySchema.parse>;
 
+/** Stable badge-cache fragment. Ignores page, queue chip, and sort — those do not change badge totals. */
+function queueFilterFingerprint(filters: LeadDeskQueueFilterQuery): string {
+  return JSON.stringify({
+    status: filters.status,
+    statusValues: filters.statusValues,
+    source: filters.source,
+    sourceValues: filters.sourceValues,
+    closingSource: filters.closingSource,
+    programmeId: filters.programmeId,
+    programmeIds: filters.programmeIds,
+    assignedToUserId: filters.assignedToUserId,
+    assignedToUserIds: filters.assignedToUserIds,
+    journey: filters.journey,
+    campaign: filters.campaign,
+    createdByUserId: filters.createdByUserId,
+    createdByUserIds: filters.createdByUserIds,
+    vendor: filters.vendor,
+    vendorValues: filters.vendorValues,
+    vendorSourceIds: filters.vendorSourceIds,
+    creationMethod: filters.creationMethod,
+    creationMethodValues: filters.creationMethodValues,
+    createdPreset: filters.createdPreset,
+    createdFrom: filters.createdFrom,
+    createdTo: filters.createdTo,
+    importPreset: filters.importPreset,
+    importFrom: filters.importFrom,
+    importTo: filters.importTo,
+    activityPreset: filters.activityPreset,
+    activityFrom: filters.activityFrom,
+    activityTo: filters.activityTo,
+    followUpPreset: filters.followUpPreset,
+    followUpFrom: filters.followUpFrom,
+    followUpTo: filters.followUpTo,
+    followUpDue: filters.followUpDue,
+    search: filters.search,
+  });
+}
+
 type LeadDeskQueueBadgeFilterPlan = {
   filters: LeadDeskQueueFilterQuery;
   closingSourceId: string | null;
@@ -1757,20 +1800,23 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
   const excludeUnassigned = !canViewUnassigned;
   const hasDeskFilters = Boolean(input.filters);
   const queueCacheKey =
-    (input.leadIds !== null && input.leadIds.length > 0) || hasDeskFilters
+    input.leadIds !== null && input.leadIds.length > 0
       ? null
-      : buildLeadQueueCountCacheKeyParts({
-          institutionId: input.institutionId,
-          actorUserId: userId,
-          profile,
-          assignedToUserId: access.assignedToUserId,
-          counsellorScoped: counsellorScopedInput,
-          excludeUnassigned,
-          includeUnscoped: access.includeUnscoped,
-          scopeIds: access.scopeIds,
-          todayStart: input.todayStart,
-          todayEnd: input.todayEnd,
-        }).join("|");
+      : [
+          ...buildLeadQueueCountCacheKeyParts({
+            institutionId: input.institutionId,
+            actorUserId: userId,
+            profile,
+            assignedToUserId: access.assignedToUserId,
+            counsellorScoped: counsellorScopedInput,
+            excludeUnassigned,
+            includeUnscoped: access.includeUnscoped,
+            scopeIds: access.scopeIds,
+            todayStart: input.todayStart,
+            todayEnd: input.todayEnd,
+          }),
+          input.filters ? queueFilterFingerprint(input.filters) : "",
+        ].join("|");
   if (queueCacheKey) {
     const cached = readQueueCountCache(queueCacheKey);
     if (cached) return cached;
@@ -1864,81 +1910,93 @@ async function countLeadQueuesByIndexedHeadCounts(input: {
 
   // Serialize head counts (not Promise.all) so a hot 20k-portfolio desk does not
   // open 4–8 concurrent exact COUNT statements against the same assignee slice.
-  const results: HeadResult[] = [];
-  if (profile === "dashboard") {
-    results.push((await base()) as HeadResult);
-    results.push(zeroResult);
-    results.push(
-      hideUnassigned
-        ? zeroResult
-        : ((await base().is("assigned_to_user_id", null).in("status", openStatuses)) as HeadResult),
-    );
-    results.push(zeroResult);
-    results.push(zeroResult);
-    results.push(
-      (await base()
-        .in("status", openStatuses)
-        .not("next_follow_up_at", "is", null)
-        .gte("next_follow_up_at", input.todayStart)
-        .lte("next_follow_up_at", input.todayEnd)) as HeadResult,
-    );
-    results.push(
-      (await base()
-        .in("status", openStatuses)
-        .not("next_follow_up_at", "is", null)
-        .lt("next_follow_up_at", input.todayStart)) as HeadResult,
-    );
-    results.push(zeroResult);
-  } else {
-    results.push((await base()) as HeadResult);
-    results.push((await base().eq("assigned_to_user_id", userId)) as HeadResult);
-    results.push(
-      hideUnassigned
-        ? zeroResult
-        : ((await base().is("assigned_to_user_id", null).in("status", openStatuses)) as HeadResult),
-    );
-    results.push(
-      counsellorScoped
-        ? zeroResult
-        : ((await base().not("assigned_to_user_id", "is", null)) as HeadResult),
-    );
-    results.push((await base().eq("status", "QUALIFIED")) as HeadResult);
-    results.push(
-      (await base()
-        .in("status", openStatuses)
-        .not("next_follow_up_at", "is", null)
-        .gte("next_follow_up_at", input.todayStart)
-        .lte("next_follow_up_at", input.todayEnd)) as HeadResult,
-    );
-    results.push(
-      (await base()
-        .in("status", openStatuses)
-        .not("next_follow_up_at", "is", null)
-        .lt("next_follow_up_at", input.todayStart)) as HeadResult,
-    );
-    results.push((await base().eq("status", "CONVERTED")) as HeadResult);
-  }
-
-  const failed = results.find((result) => result.error);
-  if (failed?.error) {
-    const code = failed.error.code ?? "UNKNOWN";
+  // A statement timeout stops the loop — the remaining counts must not start.
+  const failHead = (error: { code?: string; message?: string }): never => {
+    const code = error.code ?? "UNKNOWN";
     logger.error("Admissions lead queue indexed head count failed", {
       code,
       ms: Date.now() - startedAt,
     });
-    if (isPostgresStatementTimeout(failed.error)) {
+    if (isPostgresStatementTimeout(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
         "Lead summary counts are taking too long to load. Please retry.",
       );
     }
-    if (isTransientUpstreamTimeout(failed.error)) {
+    if (isTransientUpstreamTimeout(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
         "Lead summary counts could not be loaded because the connection timed out. Please retry.",
       );
     }
     throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
+  };
+  const nextHead = async (query: PromiseLike<HeadResult>): Promise<HeadResult> => {
+    const result = (await query) as HeadResult;
+    if (result.error) failHead(result.error);
+    return result;
+  };
+  const results: HeadResult[] = [];
+  if (profile === "dashboard") {
+    results.push(await nextHead(base()));
+    results.push(zeroResult);
+    results.push(
+      hideUnassigned
+        ? zeroResult
+        : await nextHead(base().is("assigned_to_user_id", null).in("status", openStatuses)),
+    );
+    results.push(zeroResult);
+    results.push(zeroResult);
+    results.push(
+      await nextHead(
+        base()
+          .in("status", openStatuses)
+          .not("next_follow_up_at", "is", null)
+          .gte("next_follow_up_at", input.todayStart)
+          .lte("next_follow_up_at", input.todayEnd),
+      ),
+    );
+    results.push(
+      await nextHead(
+        base()
+          .in("status", openStatuses)
+          .not("next_follow_up_at", "is", null)
+          .lt("next_follow_up_at", input.todayStart),
+      ),
+    );
+    results.push(zeroResult);
+  } else {
+    results.push(await nextHead(base()));
+    results.push(await nextHead(base().eq("assigned_to_user_id", userId)));
+    results.push(
+      hideUnassigned
+        ? zeroResult
+        : await nextHead(base().is("assigned_to_user_id", null).in("status", openStatuses)),
+    );
+    results.push(
+      counsellorScoped
+        ? zeroResult
+        : await nextHead(base().not("assigned_to_user_id", "is", null)),
+    );
+    results.push(await nextHead(base().eq("status", "QUALIFIED")));
+    results.push(
+      await nextHead(
+        base()
+          .in("status", openStatuses)
+          .not("next_follow_up_at", "is", null)
+          .gte("next_follow_up_at", input.todayStart)
+          .lte("next_follow_up_at", input.todayEnd),
+      ),
+    );
+    results.push(
+      await nextHead(
+        base()
+          .in("status", openStatuses)
+          .not("next_follow_up_at", "is", null)
+          .lt("next_follow_up_at", input.todayStart),
+      ),
+    );
+    results.push(await nextHead(base().eq("status", "CONVERTED")));
   }
 
   const ms = Date.now() - startedAt;
@@ -2198,6 +2256,24 @@ export async function countLeadQueues(
       ? Promise.resolve({ count: 0 })
       : base().not("assigned_to_user_id", "is", null),
   ]);
+  const wave1Failed = wave1.find((result) => result.error);
+  if (wave1Failed?.error) {
+    const code = wave1Failed.error.code ?? "UNKNOWN";
+    logger.error("Admissions lead queue count failed", { code });
+    if (isPostgresStatementTimeout(wave1Failed.error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead summary counts are taking too long to load. Please retry.",
+      );
+    }
+    if (isTransientUpstreamTimeout(wave1Failed.error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead summary counts could not be loaded because the connection timed out. Please retry.",
+      );
+    }
+    throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
+  }
   const wave2 = await Promise.all([
     base().eq("status", "QUALIFIED"),
     base()
