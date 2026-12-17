@@ -35,12 +35,14 @@ export function resolveEffectiveOccurrences(input: {
         endTime: exception?.type === "RESCHEDULED" && exception.endTime ? exception.endTime : entry.endTime,
         room: exception?.type === "RESCHEDULED" ? (exception.room ?? entry.room) : entry.room,
         status,
+        publicationStatus: entry.status === "DRAFT" ? "DRAFT" : "PUBLISHED",
         subjectName: label?.subjectName ?? "Subject",
         facultyName: label?.facultyName ?? "Faculty",
         programmeName: label?.programmeName ?? "Programme",
         batchName: label?.batchName ?? "Batch",
         semesterName: label?.semesterName ?? "Semester",
         sectionName: label?.sectionName ?? "Section",
+        campusName: label?.campusName ?? null,
       });
     }
   }

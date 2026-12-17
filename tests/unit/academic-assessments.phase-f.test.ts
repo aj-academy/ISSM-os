@@ -30,7 +30,6 @@ import { AssessmentReportsWorkspace } from "@/components/academic-assessments/as
 import { AssessmentListView } from "@/components/academic-assessments/assessment-views";
 import { EMPTY_ASSESSMENT_SCOPE_OPTIONS } from "@/lib/academic/assessment-form";
 import {
-  ADMIN_ASSESSMENT_REPORTS_PATH,
   COORDINATOR_ASSESSMENT_REPORTS_PATH,
   FACULTY_ASSESSMENT_REPORTS_PATH,
   assessmentReportCopyIsMarksFree,
@@ -419,8 +418,7 @@ describe("Assessment reports", () => {
         timeZone: TZ,
       }),
     );
-    expect(html).toContain('data-nav="assessment-reports"');
-    expect(html).toContain(ADMIN_ASSESSMENT_REPORTS_PATH);
+    expect(html).toContain('id="tab-reports"');
     expect(existsSync(path.resolve(process.cwd(), "src/app/(protected)/student/assessments/reports"))).toBe(
       false,
     );
@@ -574,9 +572,9 @@ describe("UI consistency / a11y / responsive source QA", () => {
     expect(read("src/components/academic-assessments/assessment-reports-workspace.tsx")).toContain(
       "academic-table-wrap",
     );
-    expect(read("src/components/academic-assessments/assessment-views.tsx")).toContain(
-      "assessmentReportsPath",
-    );
+    expect(
+      read("src/components/academic-assessments/academic-assessment-center-workspace.tsx"),
+    ).toContain("assessmentReportsPath");
   });
 
   it("FUI-03 safe empty and error states for reports", () => {

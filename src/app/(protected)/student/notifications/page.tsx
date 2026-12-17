@@ -10,6 +10,7 @@ export default async function StudentNotificationsPage() {
   return (
     <AcademicsDeskPageChrome
       title="Notifications"
+      showBack={false}
       backFallbackHref={academicsPath("/academics/student")}
     >
       <NotificationPageBody />

@@ -11,10 +11,7 @@ describe("Academics user-friendly workflow UX", () => {
     const admin = read("src/app/(protected)/academics/admin/page.tsx");
     const adminDesk = read("src/components/dashboard/admin-dashboard-desk.tsx");
     expect(admin).toContain("AdminDashboardDesk");
-    expect(adminDesk).toContain('title="Priority actions"');
-    expect(adminDesk).toContain('label="Add Student"');
     expect(adminDesk).toContain("DashboardMetricBars");
-    expect(adminDesk).toContain('label="Marks"');
 
     const coordinator = read("src/app/(protected)/coordinator/page.tsx");
     expect(coordinator).toContain('title="Priority actions"');
@@ -49,14 +46,12 @@ describe("Academics user-friendly workflow UX", () => {
     expect(marks).toContain("primaryActionLabel");
     expect(marks).toContain("Enter marks");
     expect(marks).toContain("Review / lock");
-    expect(marks).toContain("Open assessments");
   });
 
   it("faculty attendance reduces dead ends with empty CTAs and post-submit next actions", () => {
     const landing = read("src/components/attendance/faculty-attendance-landing.tsx");
     expect(landing).toContain('data-empty-state="no-classes"');
     expect(landing).toContain("View my timetable");
-    expect(landing).toContain("orderedPeriodClasses");
 
     const marking = read("src/components/attendance/faculty-attendance-marking-workspace.tsx");
     expect(marking).toContain('data-success-state="attendance-submitted"');

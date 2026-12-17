@@ -21,6 +21,7 @@ export default async function FacultyAssessmentReportsPage({
 
   return (
     <AcademicsDeskPageChrome
+      showBack={false}
       title="Assessment Reports"
       backFallbackHref={academicsPath("/academics/faculty")}
       subnavItems={facultyAssessmentsSubnav()}

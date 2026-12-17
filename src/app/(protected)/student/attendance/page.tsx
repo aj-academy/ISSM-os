@@ -120,6 +120,8 @@ export default async function StudentAttendancePage() {
 
       title="Attendance"
 
+      showBack={false}
+
       backFallbackHref={academicsPath("/academics/student")}
 
     >

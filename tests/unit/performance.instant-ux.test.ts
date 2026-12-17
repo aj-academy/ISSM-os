@@ -47,7 +47,7 @@ describe("Instant UX loading boundaries", () => {
     expect(shell).not.toMatch(/await[\s\S]{0,80}[Nn]otif/);
     expect(bell).toMatch(/["']use client["']/);
     expect(bell).toContain("useEffect");
-    expect(bell).toContain("/api/notifications");
+    expect(bell).toContain("/api/academics/notifications/unread-count");
   });
 
   it("sidebar active state prefers pathname over layout sidebarCurrent", () => {

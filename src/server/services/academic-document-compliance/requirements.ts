@@ -14,6 +14,7 @@ import {
   validateAcademicComplianceRequirementUpsert,
 } from "@/lib/validation/academic-document-compliance";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { maybeNotifyAcademicUsers } from "@/server/services/notifications/academics-notify";
 import {
   canManageAcademicComplianceRequirements,
   type AcademicComplianceRequirementUpsertInput,
@@ -183,7 +184,13 @@ export async function upsertAcademicDocumentRequirement(
   });
 
   if (error) return mapAcademicComplianceDbError(error);
-  return { ok: true, data: toRequirement(data as RequirementRow) };
+  const requirement = toRequirement(data as RequirementRow);
+  await maybeNotifyAcademicUsers({
+    eventKey: "DOCUMENT_REQUESTED",
+    sourceEntityId: requirement.id,
+    metadata: { title: requirement.title },
+  });
+  return { ok: true, data: requirement };
 }
 
 export async function deactivateAcademicDocumentRequirement(

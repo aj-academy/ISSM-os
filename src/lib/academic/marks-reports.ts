@@ -35,6 +35,8 @@ export type MarksReportSheetRow = {
   assessmentId: string;
   assessmentTitle: string;
   assessmentType: string;
+  programmeLabel?: string;
+  programmeCode?: string;
   subjectLabel: string;
   sectionLabel: string;
   studentProfileId: string;

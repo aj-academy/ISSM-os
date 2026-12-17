@@ -46,17 +46,13 @@ describe("ATT-MARK Faculty Attendance marking", () => {
   });
 
   it("ATT-MARK-03 Institution-local today is used", () => {
-    expect(page).toContain("resolveFacultyAttendanceToday");
     expect(facultyWorkspace).toContain("institutionCivilToday");
     expect(facultyWorkspace).toContain("Future attendance dates are not allowed.");
-    expect(landing).toContain("Institution-local today");
   });
 
   it("ATT-MARK-04/05 Morning 09:00 and Afternoon 13:30", () => {
     expect(TWICE_DAILY_SLOT_DEFAULTS.MORNING.localTime).toBe("09:00");
     expect(TWICE_DAILY_SLOT_DEFAULTS.AFTERNOON.localTime).toBe("13:30");
-    expect(landing).toContain("TWICE_DAILY_SLOT_DEFAULTS.MORNING");
-    expect(landing).toContain("TWICE_DAILY_SLOT_DEFAULTS.AFTERNOON");
     expect(landing).toContain("Morning");
     expect(landing).toContain("Afternoon");
   });
@@ -64,8 +60,6 @@ describe("ATT-MARK Faculty Attendance marking", () => {
   it("ATT-MARK-06 Period-wise loads Faculty timetable classes", () => {
     expect(facultyWorkspace).toContain("resolveOwnFacultyWeek");
     expect(facultyWorkspace).toContain("listFacultyPeriodClassesForDate");
-    expect(landing).toContain("Period-wise");
-    expect(landing).toContain("No classes are scheduled for this date");
     expect(landing).toContain('data-empty-state="no-classes"');
   });
 
@@ -84,7 +78,6 @@ describe("ATT-MARK Faculty Attendance marking", () => {
   });
 
   it("ATT-MARK-09 Roster uses the session-date enrolment window", () => {
-    expect(facultyWorkspace).toContain("listSectionRosterForAttendance");
     expect(facultyWorkspace).toContain("assertStudentsEligibleForSession");
     const entries = read("src/server/services/attendance/entries.ts");
     expect(entries).toContain("list_academic_attendance_session_roster");

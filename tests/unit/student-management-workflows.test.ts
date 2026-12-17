@@ -216,6 +216,11 @@ vi.mock("@/server/services/student-management/student-workspace", async (orig) =
       complianceSubmissions: [],
       canUploadDocuments: state.studentRow.status === "ACTIVE",
       canArchiveDocuments: true,
+      houseOptions: [],
+      currentHouseId: null,
+      currentHouseName: null,
+      currentMentorUserId: null,
+      currentMentorName: null,
     }),
   };
 });

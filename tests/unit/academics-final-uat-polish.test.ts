@@ -36,10 +36,10 @@ describe("Academics final UAT polish", () => {
     expect(center).toContain("<AcademicCreateWizard");
   });
 
-  it("marks empty state offers Open assessments CTA", () => {
+  it("marks empty state keeps Marks self-contained without forcing Assessments", () => {
     const marks = read("src/components/academic-marks/marks-list-view.tsx");
-    expect(marks).toContain("Open assessments");
-    expect(marks).toContain("assessmentsHrefForRole");
+    expect(marks).toContain('data-empty-state="none"');
+    expect(marks).not.toContain("Open assessments");
   });
 
   it("student/faculty documents upload uses self owner when available", () => {

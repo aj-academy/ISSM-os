@@ -15,7 +15,7 @@ export default async function StudentImportPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const session = await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
   const deskAuthPromise = resolveSoftDeskAuthStamp(session, { role: "MODULE_ADMIN" });
   const params = await searchParams;
   const jobId = typeof params.jobId === "string" ? params.jobId : "";

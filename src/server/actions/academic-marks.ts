@@ -27,6 +27,13 @@ import {
   saveMarksDraft,
   submitMarks,
 } from "@/server/services/academic-marks/service";
+import {
+  createOrReuseMarksRegisterAndSaveDraft,
+  listFacultyMarksRegisterScopes,
+  loadFacultyMarksRegisterRoster,
+} from "@/server/services/academic-marks/register";
+import { ACADEMIC_ASSESSMENT_TYPES, type AcademicAssessmentType } from "@/types/academic-assessments";
+import type { AcademicMarkEntryStatus } from "@/types/academic-marks";
 
 const REVALIDATE_PATHS = [
   ADMIN_MARKS_PATH,
@@ -181,4 +188,55 @@ export async function reviewAcademicAssessmentMarksCorrectionAction(input: unkno
     revalidateMarksPaths(result.data.assessment_id);
   }
   return result;
+}
+
+export async function loadFacultyMarksRegisterScopesAction() {
+  try {
+    const scopes = await listFacultyMarksRegisterScopes();
+    return { ok: true as const, scopes };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false as const, message: safe.message, scopes: [] };
+  }
+}
+
+export async function loadFacultyMarksRegisterRosterAction(assignmentId: string) {
+  try {
+    const data = await loadFacultyMarksRegisterRoster(assignmentId);
+    return { ok: true as const, ...data };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false as const, message: safe.message, scope: null, students: [] };
+  }
+}
+
+export async function createStandaloneMarksRegisterAction(input: {
+  assignmentId: string;
+  title: string;
+  assessmentType: string;
+  maximumMarks: number;
+  entries: Array<{
+    studentProfileId: string;
+    entryStatus: AcademicMarkEntryStatus;
+    marksObtained: number | null;
+    remarks: string | null;
+  }>;
+}) {
+  try {
+    if (!(ACADEMIC_ASSESSMENT_TYPES as readonly string[]).includes(input.assessmentType)) {
+      return { ok: false as const, message: "Select a valid marks category." };
+    }
+    const res = await createOrReuseMarksRegisterAndSaveDraft({
+      assignmentId: input.assignmentId,
+      title: input.title,
+      assessmentType: input.assessmentType as AcademicAssessmentType,
+      maximumMarks: input.maximumMarks,
+      entries: input.entries,
+    });
+    revalidateMarksPaths(res.assessmentId);
+    return { ok: true as const, assessmentId: res.assessmentId, reused: res.reused };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false as const, message: safe.message };
+  }
 }

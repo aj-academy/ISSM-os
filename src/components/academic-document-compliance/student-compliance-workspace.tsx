@@ -347,6 +347,11 @@ export function StudentComplianceWorkspace({
                     <span className="block text-[12px] text-[var(--issm-muted)]">
                       {ACADEMIC_COMPLIANCE_CATEGORY_LABELS[item.category]}
                     </span>
+                    {item.description ? (
+                      <span className="mt-0.5 block text-[12px] text-[var(--issm-muted)]">
+                        {item.description}
+                      </span>
+                    ) : null}
                     {item.reviewReason ? (
                       <span className="mt-1 block text-[12px] text-[var(--issm-muted)]">
                         Note: {item.reviewReason}

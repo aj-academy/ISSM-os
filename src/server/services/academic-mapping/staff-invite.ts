@@ -858,17 +858,10 @@ export async function listAcademicsTeam(): Promise<AcademicsTeamMember[]> {
     );
   }
 
+  // Skip per-user Auth Admin probes on list load — chunked auth.getUserById under
+  // Prod pressure was the Staff Invitations ~67s wall. Invitation lifecycle still
+  // derives from account status + latest invite audits (authLookupOk=false path).
   const authProbes = new Map<string, AuthInvitationProbe>();
-  const PROBE_CHUNK = 5;
-  for (let i = 0; i < uniqueUserIds.length; i += PROBE_CHUNK) {
-    const batchIds = uniqueUserIds.slice(i, i + PROBE_CHUNK);
-    const results = await Promise.all(
-      batchIds.map(async (id) => [id, await probeAuthInvitationState(id)] as const),
-    );
-    for (const [id, probe] of results) {
-      authProbes.set(id, probe);
-    }
-  }
 
   for (const member of pending) {
     const assignedCampuses = campusesByUser.get(member.userId) ?? [];

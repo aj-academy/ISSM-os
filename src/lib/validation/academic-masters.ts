@@ -26,26 +26,37 @@ export const programmeInputSchema = z.object({
   description: optionalTrimmed(500),
 });
 
-export const academicYearInputSchema = z
+const academicYearBaseSchema = z
   .object({
     code: trimmed(1, 32),
     name: trimmed(2, 120),
     startsOn: z.string().min(1, "Start date is required."),
     endsOn: z.string().min(1, "End date is required."),
-    /** Optional on create — links Programme via a hidden cohort/batch. */
-    programmeId: z
-      .string()
-      .optional()
-      .nullable()
-      .transform((value) => (value && value.length > 0 ? value : null))
-      .refine((value) => value === null || z.string().uuid().safeParse(value).success, {
-        message: "Select a valid programme.",
-      }),
   })
   .refine((data) => data.endsOn > data.startsOn, {
     message: "End date must be after start date.",
     path: ["endsOn"],
   });
+
+/** Update academic year metadata only — programme linking uses an explicit repair action. */
+export const academicYearInputSchema = academicYearBaseSchema;
+
+/**
+ * Create requires a programme so the campus cohort (batch) is always created.
+ * Optional programme on create previously left years with no enrolable cohort.
+ */
+export const academicYearCreateInputSchema = academicYearBaseSchema.and(
+  z.object({
+    programmeId: uuidField,
+  }),
+);
+
+/** Explicit operator confirmation to create or reactivate a missing programme–year cohort. */
+export const linkProgrammeAcademicYearSchema = z.object({
+  academicYearId: uuidField,
+  programmeId: uuidField,
+  confirm: z.literal("link-programme-cohort"),
+});
 
 export const batchInputSchema = z.object({
   programmeId: uuidField,

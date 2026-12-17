@@ -95,12 +95,6 @@ function marksStatusTone(status: AssessmentListItem["marksStatus"]): AdmissionsS
   }
 }
 
-function marksBasePath(role: AssessmentWorkspaceRole): string {
-  if (role === "ACADEMIC_ADMIN") return "/academics/admin/marks";
-  if (role === "FACULTY_COORDINATOR") return "/academics/coordinator/marks";
-  return "/academics/faculty/marks";
-}
-
 function classLabel(item: AssessmentListItem): string {
   return `${item.programmeLabel} · ${item.batchLabel} · ${item.semesterLabel} · Section ${item.sectionLabel}`;
 }
@@ -383,7 +377,6 @@ export function AcademicAssessmentCenterWorkspace({
       ? submitFacultyAssessmentFormAction
       : submitAcademicAssessmentFormAction;
 
-  const marksHref = marksBasePath(role);
   const reportsHref = assessmentReportsPath(role);
 
   return (
@@ -661,9 +654,6 @@ export function AcademicAssessmentCenterWorkspace({
                       </td>
                       <td>
                         <div className="flex flex-wrap gap-1.5">
-                          <Button asChild size="sm" variant="outline">
-                            <Link href={`${marksHref}/${item.id}`}>Manage Marks</Link>
-                          </Button>
                           <Button asChild size="sm" variant="outline">
                             <Link href={assessmentActionHref(basePath, item.id, "VIEW")}>
                               Details

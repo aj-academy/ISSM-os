@@ -11,10 +11,16 @@ const deploymentSurface =
   process.env.VERCEL_ENV ||
   (process.env.VERCEL === "1" ? "preview" : "local");
 
+const isolatedDistDir = String(process.env.ISSM_NEXT_DIST_DIR || "").trim();
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   allowedDevOrigins: ["127.0.0.1"],
+  // Isolated runtimes:
+  // - Owner acceptance :3016 → ISSM_NEXT_DIST_DIR=.next-owner + `next start` (no HMR)
+  // - QA Cursor/dev :3018 → ISSM_NEXT_DIST_DIR=.next-qa + `next dev`
+  ...(isolatedDistDir ? { distDir: isolatedDistDir } : {}),
   // Inline non-secret deployment surface + expected project ref for client isolation checks.
   // Values are project refs / env names only — never tokens.
   env: {
@@ -76,6 +82,17 @@ const nextConfig: NextConfig = {
       { source: "/coordinator", destination: "/academics/coordinator", permanent: false },
       { source: "/coordinator/:path*", destination: "/academics/coordinator/:path*", permanent: false },
       { source: "/faculty", destination: "/academics/faculty", permanent: false },
+      // Obsolete Classes workspace → Timetable (before generic /faculty/:path* rewrite target).
+      {
+        source: "/academics/faculty/classes",
+        destination: "/academics/faculty/timetable",
+        permanent: false,
+      },
+      {
+        source: "/academics/faculty/classes/:path*",
+        destination: "/academics/faculty/timetable",
+        permanent: false,
+      },
       { source: "/faculty/:path*", destination: "/academics/faculty/:path*", permanent: false },
       { source: "/student", destination: "/academics/student", permanent: false },
       { source: "/student/:path*", destination: "/academics/student/:path*", permanent: false },

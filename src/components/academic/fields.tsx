@@ -55,6 +55,7 @@ export function SelectField({
       <select
         id={name}
         name={name}
+        required={required}
         defaultValue={defaultValue ?? ""}
         onChange={onChange ? (event) => onChange(event.target.value) : undefined}
         className={cn(academicsControlClassName)}

@@ -55,7 +55,13 @@ describe("academic document compliance authz contracts", () => {
     expect(read("src/app/(protected)/student/documents/page.tsx")).toContain(
       "StudentComplianceWorkspace",
     );
-    expect(read("src/app/(protected)/faculty/documents/page.tsx")).toContain("DocumentsWorkspace");
+    expect(read("src/app/(protected)/faculty/teaching-materials/page.tsx")).toContain(
+      "FacultyTeachingMaterialsWorkspace",
+    );
+    expect(read("src/app/(protected)/faculty/teaching-materials/page.tsx")).not.toContain(
+      "ComplianceHub",
+    );
+    expect(read("src/app/(protected)/faculty/documents/page.tsx")).toContain("FacultyDocumentsHub");
     expect(read("src/app/(protected)/faculty/documents/page.tsx")).not.toContain("ComplianceHub");
 
     const requirements = read(

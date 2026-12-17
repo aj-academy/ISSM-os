@@ -45,7 +45,8 @@ function toHubSheetRows(rows: MarksReportSheetRow[]): MarksHubSheetRow[] {
     id: `${row.assessmentId}:${row.studentProfileId}`,
     studentName: row.studentName,
     registerNumber: row.registerNumber,
-    programmeLabel: "—",
+    programmeLabel: row.programmeLabel?.trim() || "—",
+    programmeCode: row.programmeCode?.trim() || undefined,
     sectionLabel: row.sectionLabel,
     subjectLabel: row.subjectLabel,
     assessmentTitle: row.assessmentTitle,
@@ -86,12 +87,10 @@ export async function loadMarksListPage(
 
   if (data.configured) {
     try {
-      const [items, sheetRows] = await Promise.all([
-        listEligibleMarksAssessments(),
-        listMarksReportSheetRows(),
-      ]);
-      data.items = items;
-      data.sheetRows = toHubSheetRows(sheetRows);
+      // Hub first paint: eligible assessments only. Sheet rows (up to 5k nested embeds)
+      // load via soft JSON after paint — see /api/academics/marks/hub/page.
+      data.items = await listEligibleMarksAssessments();
+      data.sheetRows = [];
     } catch (error) {
       const message = safeMessage(error, "Marks assessments could not be loaded.");
       if (!isLocalDemoPreviewEnabled()) {
@@ -102,11 +101,7 @@ export async function loadMarksListPage(
     }
   }
 
-  if (
-    !data.loadError &&
-    data.sheetRows.length === 0 &&
-    isLocalDemoPreviewEnabled()
-  ) {
+  if (!data.loadError && data.items.length === 0 && isLocalDemoPreviewEnabled()) {
     data.sheetRows = MARKS_DEMO_FIXTURES;
     data.items = buildMarksDemoEligibleAssessments();
     data.demoPreview = true;
@@ -114,6 +109,23 @@ export async function loadMarksListPage(
   }
 
   return data;
+}
+
+/** Soft-loaded marks hub sheet (nested embeds) — keep off the RSC critical path. */
+export async function loadMarksHubSheetRows(options?: {
+  assessmentId?: string;
+}): Promise<{ sheetRows: MarksHubSheetRow[]; loadError: string | null }> {
+  try {
+    const sheetRows = await listMarksReportSheetRows({
+      assessmentId: options?.assessmentId,
+    });
+    return { sheetRows: toHubSheetRows(sheetRows), loadError: null };
+  } catch (error) {
+    return {
+      sheetRows: [],
+      loadError: safeMessage(error, "Marks sheet rows could not be loaded."),
+    };
+  }
 }
 
 export type MarksDetailPageData = {

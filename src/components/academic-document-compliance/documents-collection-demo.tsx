@@ -127,7 +127,7 @@ export function DocumentsCollectionDemo() {
       </div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Documents</h1>
+          <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">Documents</h2>
           <p className="text-[13px] text-[var(--issm-muted)]">
             Request, collect and review academic documents from students and faculty.
           </p>

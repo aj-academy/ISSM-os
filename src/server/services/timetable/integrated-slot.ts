@@ -268,11 +268,17 @@ export async function saveTimetableSlotWithAssignment(input: unknown) {
 
   const resultPayload = (rpcData ?? {}) as {
     assignmentId?: string;
+    assignment_id?: string;
     reusedAssignment?: boolean;
+    reused_assignment?: boolean;
   };
+  const assignmentId = resultPayload.assignmentId ?? resultPayload.assignment_id;
+  const reusedAssignment = Boolean(
+    resultPayload.reusedAssignment ?? resultPayload.reused_assignment,
+  );
   return {
     saved: true as const,
-    reusedAssignment: Boolean(resultPayload.reusedAssignment),
-    assignmentId: resultPayload.assignmentId ? String(resultPayload.assignmentId) : undefined,
+    reusedAssignment,
+    assignmentId: assignmentId ? String(assignmentId) : undefined,
   };
 }

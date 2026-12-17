@@ -13,6 +13,7 @@ export default async function StudentAnnouncementsPage() {
   return (
     <AcademicsDeskPageChrome
       title="Announcements"
+      showBack={false}
       backFallbackHref={academicsPath("/academics/student")}
     >
       <AnnouncementsWorkspace {...data} />

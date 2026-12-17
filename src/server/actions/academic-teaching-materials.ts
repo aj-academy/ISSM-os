@@ -6,7 +6,16 @@ import {
   STUDENT_TEACHING_MATERIALS_PATH,
 } from "@/lib/academic/teaching-materials-ui";
 import { parseTeachingMaterialCategory } from "@/lib/validation/academic-teaching-materials";
+import { requireAcademicRole } from "@/server/authz/modules";
+import { requireActiveUser } from "@/server/authz/require-user";
 import { getAcademicTeachingMaterialsService } from "@/server/services/academic-teaching-materials/service";
+
+const FACULTY_MATERIAL_MUTATION_ROLES = [
+  "FACULTY",
+  "MODULE_ADMIN",
+  "SUPER_ADMIN",
+  "GLOBAL_SUPER_ADMIN",
+] as const;
 
 function revalidateTeachingMaterials() {
   for (const path of [
@@ -20,6 +29,7 @@ function revalidateTeachingMaterials() {
 }
 
 export async function publishAcademicTeachingMaterialAction(materialId: string) {
+  await requireAcademicRole([...FACULTY_MATERIAL_MUTATION_ROLES]);
   const service = getAcademicTeachingMaterialsService();
   const result = await service.publish(materialId);
   if (!result.ok) return { ok: false as const, message: result.message };
@@ -28,6 +38,7 @@ export async function publishAcademicTeachingMaterialAction(materialId: string) 
 }
 
 export async function unpublishAcademicTeachingMaterialAction(materialId: string) {
+  await requireAcademicRole([...FACULTY_MATERIAL_MUTATION_ROLES]);
   const service = getAcademicTeachingMaterialsService();
   const result = await service.unpublish(materialId);
   if (!result.ok) return { ok: false as const, message: result.message };
@@ -36,6 +47,7 @@ export async function unpublishAcademicTeachingMaterialAction(materialId: string
 }
 
 export async function archiveAcademicTeachingMaterialAction(materialId: string) {
+  await requireAcademicRole([...FACULTY_MATERIAL_MUTATION_ROLES]);
   const service = getAcademicTeachingMaterialsService();
   const result = await service.archive(materialId);
   if (!result.ok) return { ok: false as const, message: result.message };
@@ -44,6 +56,7 @@ export async function archiveAcademicTeachingMaterialAction(materialId: string) 
 }
 
 export async function updateAcademicTeachingMaterialDraftAction(formData: FormData) {
+  await requireAcademicRole([...FACULTY_MATERIAL_MUTATION_ROLES]);
   const materialId = String(formData.get("materialId") || "");
   const title = String(formData.get("title") || "");
   const description = String(formData.get("description") || "") || null;
@@ -76,6 +89,7 @@ export async function updateAcademicTeachingMaterialDraftAction(formData: FormDa
 }
 
 export async function getAcademicTeachingMaterialDownloadUrlAction(materialId: string) {
+  await requireActiveUser();
   const service = getAcademicTeachingMaterialsService();
   const result = await service.getDownloadUrl(materialId);
   if (!result.ok) return { ok: false as const, message: result.message };

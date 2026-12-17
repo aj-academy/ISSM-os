@@ -27,6 +27,7 @@ import {
 } from "@/server/authz/attendance-access";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { getFacultyAssignmentsFromSession } from "@/server/authz/academic-access";
 import { listOwnFacultyAssignmentsLabeled } from "@/server/services/academic-mapping/assignments";
 import { findCollegeLeaveForSection } from "@/server/services/attendance/conduct";
 import {
@@ -39,14 +40,14 @@ import {
 } from "@/server/services/attendance/sessions";
 import {
   assertStudentsEligibleForSession,
-  listSectionRosterForAttendance,
+  listAttendanceSessionRosterRows,
 } from "@/server/services/attendance/entries";
 import { resolveOwnFacultyWeek } from "@/server/services/timetable/resolve";
 import {
   isPeriodFinishedForAttendance,
   periodFinishBlockedReason,
 } from "@/lib/attendance/period-end-gate";
-import { clockHmInTimeZone } from "@/lib/timetable/day-of-week";
+import { addCivilDays, clockHmInTimeZone, mondayOfCivilWeek } from "@/lib/timetable/day-of-week";
 import { getInstitutionTimezone, institutionCivilToday } from "@/server/services/timetable/timezone";
 import type { AcademicAttendanceEntry, AcademicAttendanceSession } from "@/types/attendance";
 
@@ -221,6 +222,7 @@ export async function listFacultyPeriodClassesForDate(attendanceDate: string) {
         subjectName: row.subjectName,
         sectionName: row.sectionName,
         programmeName: row.programmeName,
+        batchName: row.batchName,
         semesterName: row.semesterName,
         room: row.room,
         sessionId: existing?.id ?? null,
@@ -242,6 +244,168 @@ export async function listFacultyPeriodClassesForDate(attendanceDate: string) {
       };
     })
     .sort((a, b) => a.startTime.localeCompare(b.startTime) || a.subjectName.localeCompare(b.subjectName));
+}
+
+/**
+ * One row per scheduled teaching occurrence across a civil date range.
+ * Future dates are listable (Upcoming) but open/create still enforces period-end gates.
+ */
+export async function listFacultyPeriodOccurrencesInRange(input: {
+  fromDate: string;
+  toDate: string;
+}): Promise<FacultyPeriodClassOption[]> {
+  requireConfigured();
+  const session = await requireRole(["FACULTY"]);
+  if (!isCivilDate(input.fromDate) || !isCivilDate(input.toDate)) {
+    throw new AppError("VALIDATION_ERROR", "Use YYYY-MM-DD civil dates.");
+  }
+  if (input.fromDate > input.toDate) {
+    throw new AppError("VALIDATION_ERROR", "Date range start must be on or before the end date.");
+  }
+  const today = await institutionCivilToday(session.user.institution_id);
+  if (!today) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Institution timezone is required to resolve attendance dates.",
+    );
+  }
+  const maxTo = addCivilDays(today, 14);
+  const minFrom = addCivilDays(today, -90);
+  if (input.toDate > maxTo) {
+    throw new AppError("VALIDATION_ERROR", "Attendance listing cannot look more than 14 days ahead.");
+  }
+  if (input.fromDate < minFrom) {
+    throw new AppError("VALIDATION_ERROR", "Attendance listing is limited to the last 90 days.");
+  }
+
+  const timezone = await getInstitutionTimezone(session.user.institution_id);
+  const nowClockHm = timezone ? clockHmInTimeZone(timezone) : null;
+  const assignments = await listOwnFacultyAssignmentsLabeled();
+  const assignmentById = new Map(
+    (assignments as Array<Record<string, unknown>>).map((row) => [String(row.id), row]),
+  );
+  const assignmentIds = new Set(assignmentById.keys());
+  if (assignmentIds.size === 0) return [];
+
+  const weekStarts: string[] = [];
+  let cursor = mondayOfCivilWeek(input.fromDate);
+  const lastMonday = mondayOfCivilWeek(input.toDate);
+  while (cursor <= lastMonday) {
+    weekStarts.push(cursor);
+    cursor = addCivilDays(cursor, 7);
+  }
+
+  const weeks = await Promise.all(weekStarts.map((weekStart) => resolveOwnFacultyWeek(weekStart)));
+  const dayRows = weeks
+    .flat()
+    .filter(
+      (row) =>
+        row.date >= input.fromDate &&
+        row.date <= input.toDate &&
+        row.status !== "CANCELLED" &&
+        assignmentIds.has(row.assignmentId),
+    );
+
+  const supabase = await createAuthenticatedServerClient();
+  const entryIds = [...new Set(dayRows.map((row) => row.entryId))];
+  const sectionIds = [
+    ...new Set(
+      dayRows
+        .map((row) => {
+          const assignment = assignmentById.get(row.assignmentId);
+          return assignment ? String(assignment.section_id ?? "") : "";
+        })
+        .filter(Boolean),
+    ),
+  ];
+  const dates = [...new Set(dayRows.map((row) => row.date))];
+
+  const sessionByKey = new Map<string, AcademicAttendanceSession>();
+  const sessionsPromise =
+    entryIds.length > 0 && dates.length > 0
+      ? supabase
+          .from("academic_attendance_sessions")
+          .select("id, status, conduct_status, timetable_entry_id, attendance_date")
+          .eq("institution_id", session.user.institution_id)
+          .eq("mode", "PERIOD_WISE")
+          .in("timetable_entry_id", entryIds)
+          .in("attendance_date", dates)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> });
+
+  // College leave is date+section keyed; load per distinct date in parallel (bounded range).
+  const [sessionsResult, ...leaveResults] = await Promise.all([
+    sessionsPromise,
+    ...dates.map((date) => loadCollegeLeaveSectionIds(session.user.institution_id, date, sectionIds)),
+  ]);
+  const leaveByDate = new Map<string, Set<string>>();
+  dates.forEach((date, index) => {
+    leaveByDate.set(date, leaveResults[index] ?? new Set());
+  });
+
+  for (const row of sessionsResult.data ?? []) {
+    const entryId = String(row.timetable_entry_id ?? "");
+    const attendanceDate = String(row.attendance_date ?? "");
+    if (!entryId || !attendanceDate) continue;
+    sessionByKey.set(`${entryId}:${attendanceDate}`, row as AcademicAttendanceSession);
+  }
+
+  return dayRows
+    .map((row): FacultyPeriodClassOption => {
+      const existing = sessionByKey.get(`${row.entryId}:${row.date}`) ?? null;
+      const assignment = assignmentById.get(row.assignmentId);
+      const programmeId = String(assignment?.programme_id ?? "");
+      const batchId = String(assignment?.batch_id ?? "");
+      const semesterId = String(assignment?.semester_id ?? "");
+      const sectionId = String(assignment?.section_id ?? "");
+      const subjectId = assignment?.subject_id ? String(assignment.subject_id) : null;
+      const leaveSections = leaveByDate.get(row.date) ?? new Set<string>();
+      const collegeLeave =
+        leaveSections.has(sectionId) || existing?.conduct_status === "COLLEGE_LEAVE";
+      const gateInput = {
+        attendanceDate: row.date,
+        endTime: row.endTime,
+        civilToday: today,
+        nowClockHm: nowClockHm ?? "00:00",
+      };
+      const periodEnded = Boolean(nowClockHm) && isPeriodFinishedForAttendance(gateInput);
+      const attendanceRecorded =
+        existing?.status === "SUBMITTED" || existing?.status === "LOCKED";
+      return {
+        timetableEntryId: row.entryId,
+        facultyAssignmentId: row.assignmentId,
+        attendanceDate: row.date,
+        startTime: row.startTime,
+        endTime: row.endTime,
+        subjectName: row.subjectName,
+        sectionName: row.sectionName,
+        programmeName: row.programmeName,
+        batchName: row.batchName,
+        semesterName: row.semesterName,
+        room: row.room,
+        sessionId: existing?.id ?? null,
+        sessionStatus: existing?.status ?? null,
+        conductStatus: existing?.conduct_status ?? null,
+        collegeLeave,
+        programmeId,
+        batchId,
+        semesterId,
+        sectionId,
+        subjectId,
+        periodEnded,
+        attendanceRecorded,
+        finishBlockedReason: periodEnded
+          ? null
+          : nowClockHm
+            ? periodFinishBlockedReason(gateInput)
+            : "Institution timezone is required to finish this class.",
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.attendanceDate.localeCompare(b.attendanceDate) ||
+        a.startTime.localeCompare(b.startTime) ||
+        a.subjectName.localeCompare(b.subjectName),
+    );
 }
 
 export async function findTwiceDailySession(input: {
@@ -375,6 +539,10 @@ export async function openOrCreateTwiceDailySession(input: {
           dailySlot: input.dailySlot,
         });
         if (raced) return raced;
+        throw new AppError(
+          "CONFLICT",
+          "A Morning/Afternoon attendance session already exists for this section and date but is not accessible under your current operational scope. Do not create a duplicate — contact Academics Admin for a scope repair.",
+        );
       }
       throw error;
     }
@@ -417,6 +585,11 @@ export async function openOrCreateTwiceDailySession(input: {
         dailySlot: input.dailySlot,
       });
       if (raced) return raced;
+      // Existing unique row is invisible under current scope (common REAL/TEST mismatch).
+      throw new AppError(
+        "CONFLICT",
+        "A Morning/Afternoon attendance session already exists for this section and date but is not accessible under your current operational scope. Do not create a duplicate — contact Academics Admin for a scope repair.",
+      );
     }
     throw error;
   }
@@ -507,12 +680,23 @@ export async function listAttendanceEntriesForSession(sessionId: string) {
   requireConfigured();
   await requireAttendanceMarker();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("academic_attendance_entries")
-    .select("*")
-    .eq("attendance_session_id", sessionId);
-  if (error) throw new AppError("INTERNAL_ERROR");
-  return (data ?? []) as AcademicAttendanceEntry[];
+  // PostgREST default row cap is often 1000; page explicitly for large TEST sections.
+  const pageSize = 1000;
+  const rows: AcademicAttendanceEntry[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const to = from + pageSize - 1;
+    const { data, error } = await supabase
+      .from("academic_attendance_entries")
+      .select("*")
+      .eq("attendance_session_id", sessionId)
+      .order("student_profile_id", { ascending: true })
+      .range(from, to);
+    if (error) throw new AppError("INTERNAL_ERROR");
+    const batch = (data ?? []) as AcademicAttendanceEntry[];
+    rows.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return rows;
 }
 
 export type AttendanceWorkspace = {
@@ -530,23 +714,10 @@ export type AttendanceWorkspace = {
   collegeLeave: boolean;
 };
 
-function profileFromEmbed(value: unknown): { register_number?: string; full_name?: string; status?: string } | null {
-  if (!value) return null;
-  if (Array.isArray(value)) return (value[0] as typeof value extends Array<infer T> ? T : never) ?? null;
-  return value as { register_number?: string; full_name?: string; status?: string };
-}
-
 export async function getAttendanceWorkspace(sessionId: string): Promise<AttendanceWorkspace> {
   requireConfigured();
   const session = await getAttendanceSession(sessionId);
-  const sectionOptions = await listFacultyAttendanceSectionOptions();
-  const matchingAssignment = sectionOptions.find(
-    (row) =>
-      row.programmeId === session.programme_id &&
-      row.batchId === session.batch_id &&
-      row.semesterId === session.semester_id &&
-      row.sectionId === session.section_id,
-  );
+  // Reuse session authorization ids — avoid a second full assignment listing on every open.
   await assertAttendanceSectionScope({
     programmeId: session.programme_id,
     batchId: session.batch_id,
@@ -554,31 +725,29 @@ export async function getAttendanceWorkspace(sessionId: string): Promise<Attenda
     sectionId: session.section_id,
     attendanceDate: session.attendance_date,
     mode: session.mode === "PERIOD_WISE" ? "PERIOD_WISE" : "TWICE_DAILY",
-    facultyAssignmentId: matchingAssignment?.facultyAssignmentId ?? session.faculty_assignment_id,
-    classTeacherAssignmentId:
-      matchingAssignment?.classTeacherAssignmentId ?? session.class_teacher_assignment_id,
+    facultyAssignmentId: session.faculty_assignment_id,
+    classTeacherAssignmentId: session.class_teacher_assignment_id,
   });
-  const collegeLeaveRow = await findCollegeLeaveForSection({
-    attendanceDate: session.attendance_date,
-    sectionId: session.section_id,
-  });
-  const collegeLeave = Boolean(collegeLeaveRow) || session.conduct_status === "COLLEGE_LEAVE";
-  const [rosterRows, entries] = await Promise.all([
-    listSectionRosterForAttendance(sessionId),
+  // Parallel roster + entries + leave — session already loaded/authorized above.
+  const [rosterRows, entries, collegeLeaveRow] = await Promise.all([
+    listAttendanceSessionRosterRows(sessionId),
     listAttendanceEntriesForSession(sessionId),
+    findCollegeLeaveForSection({
+      attendanceDate: session.attendance_date,
+      sectionId: session.section_id,
+    }),
   ]);
+  const collegeLeave = Boolean(collegeLeaveRow) || session.conduct_status === "COLLEGE_LEAVE";
   const byStudent = new Map(entries.map((e) => [e.student_profile_id, e]));
   const roster: AttendanceRosterStudent[] = [];
-  for (const row of rosterRows as Array<Record<string, unknown>>) {
-    const profile = profileFromEmbed(row.student_profiles);
-    if (!profile) continue;
+  for (const row of rosterRows) {
     const studentProfileId = String(row.student_profile_id);
     const entry = byStudent.get(studentProfileId) ?? null;
     roster.push({
-      enrolmentId: String(row.id),
+      enrolmentId: String(row.enrolment_id),
       studentProfileId,
-      registerNumber: String(profile.register_number ?? "—"),
-      fullName: String(profile.full_name ?? "—"),
+      registerNumber: String(row.register_number ?? "—"),
+      fullName: String(row.full_name ?? "—"),
       status: (entry?.status as AttendanceStatus | undefined) ?? null,
       entryId: entry?.id ?? null,
     });
@@ -659,30 +828,81 @@ export async function saveAttendanceDraftMarks(input: {
   const supabase = await createAuthenticatedServerClient();
 
   const nowIso = new Date().toISOString();
-  const payload = input.marks.map((mark) => ({
-    institution_id: actor.user.institution_id,
-    attendance_session_id: input.sessionId,
-    student_profile_id: mark.studentProfileId,
-    student_enrolment_id: mark.studentEnrolmentId,
-    status: mark.status,
-    marked_by: actor.user.id,
-    marked_at: nowIso,
-    updated_by: actor.user.id,
-  }));
+  const sessionScopeId = session.scope_id ? String(session.scope_id) : null;
+  const existing = await listAttendanceEntriesForSession(input.sessionId);
+  const existingByStudent = new Set(existing.map((row) => row.student_profile_id));
+  const toInsert = input.marks.filter((mark) => !existingByStudent.has(mark.studentProfileId));
+  const toUpdate = input.marks.filter((mark) => existingByStudent.has(mark.studentProfileId));
 
-  const { data: savedRows, error: upsertError } = await supabase
-    .from("academic_attendance_entries")
-    .upsert(payload, { onConflict: "attendance_session_id,student_profile_id" })
-    .select("*");
-  if (upsertError || !savedRows) {
-    if (upsertError?.message?.includes("ATTENDANCE_SESSION_LOCKED")) {
-      throw new AppError(
-        "CONFLICT",
-        "Submitted attendance cannot be edited directly. Request a correction instead.",
-      );
+  // Batch writes — single 1000-row posts routinely hit gateway timeouts on PERF fixtures.
+  // INSERT must carry session operational scope so students can read submitted marks.
+  // UPDATE must omit scope_id (trigger forbids client scope changes).
+  const CHUNK = 100;
+  const savedRows: AcademicAttendanceEntry[] = [];
+
+  for (let i = 0; i < toInsert.length; i += CHUNK) {
+    const chunk = toInsert.slice(i, i + CHUNK).map((mark) => ({
+      institution_id: actor.user.institution_id,
+      attendance_session_id: input.sessionId,
+      student_profile_id: mark.studentProfileId,
+      student_enrolment_id: mark.studentEnrolmentId,
+      status: mark.status,
+      marked_by: actor.user.id,
+      marked_at: nowIso,
+      updated_by: actor.user.id,
+      ...(sessionScopeId ? { scope_id: sessionScopeId } : {}),
+    }));
+    const { data, error: insertError } = await supabase
+      .from("academic_attendance_entries")
+      .insert(chunk)
+      .select("*");
+    if (insertError || !data) {
+      if (insertError?.message?.includes("ATTENDANCE_SESSION_LOCKED")) {
+        throw new AppError(
+          "CONFLICT",
+          "Submitted attendance cannot be edited directly. Request a correction instead.",
+        );
+      }
+      logger.error("Attendance draft batch insert failed", {
+        code: insertError?.code,
+        chunkStart: i,
+        chunkSize: chunk.length,
+      });
+      throw new AppError("INTERNAL_ERROR");
     }
-    logger.error("Attendance draft batch upsert failed", { code: upsertError?.code });
-    throw new AppError("INTERNAL_ERROR");
+    savedRows.push(...(data as AcademicAttendanceEntry[]));
+  }
+
+  for (let i = 0; i < toUpdate.length; i += CHUNK) {
+    const chunk = toUpdate.slice(i, i + CHUNK).map((mark) => ({
+      institution_id: actor.user.institution_id,
+      attendance_session_id: input.sessionId,
+      student_profile_id: mark.studentProfileId,
+      student_enrolment_id: mark.studentEnrolmentId,
+      status: mark.status,
+      marked_by: actor.user.id,
+      marked_at: nowIso,
+      updated_by: actor.user.id,
+    }));
+    const { data, error: upsertError } = await supabase
+      .from("academic_attendance_entries")
+      .upsert(chunk, { onConflict: "attendance_session_id,student_profile_id" })
+      .select("*");
+    if (upsertError || !data) {
+      if (upsertError?.message?.includes("ATTENDANCE_SESSION_LOCKED")) {
+        throw new AppError(
+          "CONFLICT",
+          "Submitted attendance cannot be edited directly. Request a correction instead.",
+        );
+      }
+      logger.error("Attendance draft batch update failed", {
+        code: upsertError?.code,
+        chunkStart: i,
+        chunkSize: chunk.length,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    savedRows.push(...(data as AcademicAttendanceEntry[]));
   }
 
   await writeAuditLog({
@@ -725,11 +945,15 @@ export async function resolveFacultyAttendanceToday() {
 export async function listFacultyTwiceDailySummaries(input: {
   attendanceDate: string;
   dailySlot: AttendanceDailySlot;
+  /** When true, only active class-teacher sections (My Class Students). */
+  classTeacherOnly?: boolean;
 }) {
   requireConfigured();
   const actor = await requireRole(["FACULTY"]);
   await assertAttendanceDateNotFuture(actor.user.institution_id, input.attendanceDate);
-  const sections = await listFacultyAttendanceSectionOptions();
+  const sections: FacultyAttendanceSectionOption[] = input.classTeacherOnly
+    ? []
+    : await listFacultyAttendanceSectionOptions();
   const supabase = await createAuthenticatedServerClient();
   const timeZone = await getInstitutionTimezone(actor.user.institution_id);
   if (timeZone) {
@@ -760,12 +984,19 @@ export async function listFacultyTwiceDailySummaries(input: {
         continue;
       }
       const sectionId = String(row.section_id);
-      if (seen.has(sectionId)) continue;
+      if (seen.has(sectionId) && !input.classTeacherOnly) continue;
       const section = Array.isArray(row.sections) ? row.sections[0] : row.sections;
       const batch = section && (Array.isArray(section.batches) ? section.batches[0] : section.batches);
       const programme = batch && (Array.isArray(batch.programmes) ? batch.programmes[0] : batch.programmes);
       const semester = section && (Array.isArray(section.semesters) ? section.semesters[0] : section.semesters);
       if (!section || !batch?.programme_id || !section.batch_id || !section.semester_id) continue;
+      // Class-teacher workspace always prefers the CT authorization path.
+      if (input.classTeacherOnly && seen.has(sectionId)) {
+        const existingIndex = sections.findIndex((item) => item.sectionId === sectionId);
+        if (existingIndex >= 0) sections.splice(existingIndex, 1);
+      } else if (seen.has(sectionId)) {
+        continue;
+      }
       seen.add(sectionId);
       sections.push({
         facultyAssignmentId: null,
@@ -779,6 +1010,12 @@ export async function listFacultyTwiceDailySummaries(input: {
         subjectName: "Class Teacher",
         label: [programme?.name, batch.name, semester?.name, section.name].filter(Boolean).join(" · ") || "Section",
       });
+    }
+  }
+  if (input.classTeacherOnly) {
+    // Drop any residual subject-faculty rows if classTeacherOnly was requested.
+    for (let i = sections.length - 1; i >= 0; i -= 1) {
+      if (sections[i]?.accessSource !== "CLASS_TEACHER") sections.splice(i, 1);
     }
   }
   const sectionIds = sections.map((s) => s.sectionId);
@@ -828,7 +1065,11 @@ export async function listFacultyTwiceDailySummaries(input: {
 }
 
 export type FacultyAttendanceSummary = {
+  /** Teaching assignment count (Faculty Attendance workspace — period-wise only). */
   assignedClasses: number;
+  teachingAssignmentCount: number;
+  /** Retained for callers; Faculty Attendance KPIs no longer surface CT eligibility. */
+  classTeacherSectionCount: number;
   sessionsConducted: number;
   sessionsSubmitted: number;
   sessionsDraft: number;
@@ -839,83 +1080,56 @@ export type FacultyAttendanceSummary = {
     submitted: number;
   }>;
 };
-/** Compact own-assignment summary for Faculty landing (not institution-wide). */
+/**
+ * Compact teaching-assignment summary for Faculty Attendance (PERIOD_WISE only).
+ * Class-teacher Morning/Afternoon counts belong on My Class Students.
+ */
 export async function getFacultyOwnAttendanceSummary(input: {
   fromDate: string;
   toDate: string;
 }): Promise<FacultyAttendanceSummary> {
   requireConfigured();
   const actor = await requireRole(["FACULTY"]);
-  const assignments = await listOwnFacultyAssignmentsLabeled();
-  const assignmentIds = (assignments as Array<Record<string, unknown>>).map((row) => String(row.id));
   const supabase = await createAuthenticatedServerClient();
-  const { data: classTeacherRows, error: classTeacherError } = await supabase
-    .from("section_class_teacher_assignments")
-    .select("id, section_id")
-    .eq("faculty_user_id", actor.user.id)
+  const assignments = await getFacultyAssignmentsFromSession();
+  const assignmentIds = assignments.map((row) => String(row.id));
+  const teachingAssignmentCount = assignmentIds.length;
+  const assignedClasses = teachingAssignmentCount;
+
+  if (assignmentIds.length === 0) {
+    return {
+      assignedClasses: 0,
+      teachingAssignmentCount: 0,
+      classTeacherSectionCount: 0,
+      sessionsConducted: 0,
+      sessionsSubmitted: 0,
+      sessionsDraft: 0,
+      bySubject: [],
+    };
+  }
+
+  const { data, error } = await supabase
+    .from("academic_attendance_sessions")
+    .select(
+      "id, status, conduct_status, faculty_assignment_id, class_teacher_assignment_id, subject_id, section_id, mode, subjects(name), sections(name)",
+    )
     .eq("institution_id", actor.user.institution_id)
-    .eq("status", "ACTIVE")
-    .limit(100);
-  if (classTeacherError) {
-    logger.error("Class teacher summary count failed", { code: classTeacherError.code });
-    throw new AppError("INTERNAL_ERROR");
-  }
-  const classTeacherAssignmentIds = (classTeacherRows ?? [])
-    .map((row) => String(row.id))
-    .filter(Boolean);
-  const classTeacherSectionIds = new Set(
-    (classTeacherRows ?? []).map((row) => String(row.section_id)).filter(Boolean),
-  );
-  const assignedClasses = new Set([
-    ...assignmentIds,
-    ...[...classTeacherSectionIds].map((sectionId) => `class-teacher:${sectionId}`),
-  ]).size;
-
-  const periodPromise =
-    assignmentIds.length > 0
-      ? supabase
-          .from("academic_attendance_sessions")
-          .select(
-            "id, status, conduct_status, faculty_assignment_id, class_teacher_assignment_id, subject_id, section_id, mode, subjects(name), sections(name)",
-          )
-          .eq("institution_id", actor.user.institution_id)
-          .eq("mode", "PERIOD_WISE")
-          .in("faculty_assignment_id", assignmentIds)
-          .gte("attendance_date", input.fromDate)
-          .lte("attendance_date", input.toDate)
-          .limit(2000)
-      : Promise.resolve({ data: [] as FacultySummarySessionRow[], error: null });
-
-  const twiceDailyPromise =
-    classTeacherAssignmentIds.length > 0
-      ? supabase
-          .from("academic_attendance_sessions")
-          .select(
-            "id, status, conduct_status, faculty_assignment_id, class_teacher_assignment_id, subject_id, section_id, mode, subjects(name), sections(name)",
-          )
-          .eq("institution_id", actor.user.institution_id)
-          .eq("mode", "TWICE_DAILY")
-          .in("class_teacher_assignment_id", classTeacherAssignmentIds)
-          .gte("attendance_date", input.fromDate)
-          .lte("attendance_date", input.toDate)
-          .limit(2000)
-      : Promise.resolve({ data: [] as FacultySummarySessionRow[], error: null });
-
-  const [periodResult, twiceDailyResult] = await Promise.all([periodPromise, twiceDailyPromise]);
-  if (periodResult.error || twiceDailyResult.error) {
-    logger.error("Faculty attendance summary load failed", {
-      code: periodResult.error?.code ?? twiceDailyResult.error?.code ?? null,
-    });
+    .eq("mode", "PERIOD_WISE")
+    .in("faculty_assignment_id", assignmentIds)
+    .gte("attendance_date", input.fromDate)
+    .lte("attendance_date", input.toDate)
+    .limit(2000);
+  if (error) {
+    logger.error("Faculty attendance summary load failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const totals = foldFacultyAttendanceSummaryRows([
-    ...((periodResult.data ?? []) as FacultySummarySessionRow[]),
-    ...((twiceDailyResult.data ?? []) as FacultySummarySessionRow[]),
-  ]);
+  const totals = foldFacultyAttendanceSummaryRows((data ?? []) as FacultySummarySessionRow[]);
 
   return {
     assignedClasses,
+    teachingAssignmentCount,
+    classTeacherSectionCount: 0,
     ...totals,
   };
 }

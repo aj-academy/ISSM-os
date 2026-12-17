@@ -18,7 +18,7 @@ describe("Batch 3 & 4: Notifications, Academics & Placements performance invaria
     expect(provider).toContain("fetchRealtimeTokenConfig");
     expect(provider).toContain("clearRealtimeTokenClientCache");
     expect(bell).toContain("BELL_COUNT_CACHE_TTL_MS");
-    expect(bell).toContain("view=count");
+    expect(bell).toContain("/api/academics/notifications/unread-count");
   });
 
   it("caches Placements campus scope lookups and paginates Academics report exports", () => {

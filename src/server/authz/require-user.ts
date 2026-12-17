@@ -182,6 +182,19 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
   const isExpiredJwtError = (err: { code?: string | null; message?: string | null } | null | undefined) =>
     Boolean(err && (err.code === "PGRST303" || /jwt expired/i.test(err.message ?? "")));
 
+  const isTransientDbFailure = (error: unknown) => {
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code?: unknown }).code ?? "")
+        : "";
+    const message = error instanceof Error ? error.message : String(error);
+    return (
+      code === "57014" ||
+      code === "25P02" ||
+      /timeout|fetch failed|ECONNRESET|503|502|429|aborted/i.test(`${code} ${message}`)
+    );
+  };
+
   const loadIdentityRecords = async (userId: string) => {
     const { withBoundedRetry } = await import("@/lib/network/bounded-retry");
     const { loadActiveCampusAccessRowsForUser } = await import(
@@ -200,12 +213,59 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
         return Promise.resolve(null);
       }
     };
+
+    type QueryError = { code?: string; message?: string } | null;
+    const retrySoftResult = <T,>(
+      label: string,
+      operation: () => Promise<{ data: T; error: QueryError }>,
+      options?: { allowMissingRelation?: boolean },
+    ) =>
+      withBoundedRetry(
+        async () => {
+          const result = await operation();
+          if (!result.error) return result;
+          if (isExpiredJwtError(result.error)) {
+            throw new AppError("UNAUTHENTICATED", undefined, { cause: result.error });
+          }
+          const code = result.error.code ?? "";
+          const message = result.error.message ?? "";
+          if (isTransientDbFailure(Object.assign(new Error(message || code), { code }))) {
+            throw Object.assign(new Error(message || code || `${label}_transient`), { code });
+          }
+          if (
+            options?.allowMissingRelation &&
+            (code === "42P01" || code === "PGRST205")
+          ) {
+            return result;
+          }
+          logger.error(`Failed to load ${label}`, { userId, code });
+          throw new AppError("INTERNAL_ERROR", undefined, { cause: result.error });
+        },
+        {
+          attempts: 4,
+          baseDelayMs: 400,
+          shouldRetry: isTransientDbFailure,
+        },
+      ).catch((error: unknown) => {
+        if (error instanceof AppError) throw error;
+        const code = error && typeof error === "object" && "code" in error ? error.code : "UNKNOWN";
+        logger.error(`Failed to load ${label}`, { code });
+        throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
+      });
+
     return Promise.all([
-      supabase.from("user_roles").select("status, roles!inner(code)").eq("user_id", userId),
-      supabase
-        .from("user_module_roles")
-        .select("status, modules!inner(code, status), roles!inner(code)")
-        .eq("user_id", userId),
+      retrySoftResult("user roles", async () =>
+        supabase.from("user_roles").select("status, roles!inner(code)").eq("user_id", userId),
+      ),
+      retrySoftResult(
+        "user module roles",
+        async () =>
+          supabase
+            .from("user_module_roles")
+            .select("status, modules!inner(code, status), roles!inner(code)")
+            .eq("user_id", userId),
+        { allowMissingRelation: true },
+      ),
       withBoundedRetry(
         async () => {
           const { data, error: userError } = await supabase
@@ -254,9 +314,39 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
   };
 
   type IdentityParts = Awaited<ReturnType<typeof loadIdentityRecords>>;
-  const getUserPromise = supabase.auth
-    .getUser()
-    .catch((error: unknown) => ({ data: { user: null }, error }));
+  const { withBoundedRetry: withAuthRetry } = await import("@/lib/network/bounded-retry");
+  const getUserPromise = withAuthRetry(
+    async () => {
+      const result = await supabase.auth
+        .getUser()
+        .catch((error: unknown) => ({ data: { user: null }, error }));
+      if (result.error) {
+        const status = classifySessionProbeError(result.error);
+        if (isTransientSessionFailure(status)) {
+          throw Object.assign(
+            new Error(
+              typeof result.error === "object" && result.error && "message" in result.error
+                ? String((result.error as { message?: unknown }).message ?? "auth_transient")
+                : "auth_transient",
+            ),
+            { code: "AUTH_TRANSIENT" },
+          );
+        }
+      }
+      return result;
+    },
+    {
+      attempts: 3,
+      baseDelayMs: 400,
+      shouldRetry: isTransientDbFailure,
+    },
+  ).catch(async (error: unknown) => {
+    // Exhausted transient retries — return the last shaped probe result for callers below.
+    if (error && typeof error === "object" && "code" in error && error.code === "AUTH_TRANSIENT") {
+      return supabase.auth.getUser().catch((err: unknown) => ({ data: { user: null }, error: err }));
+    }
+    return { data: { user: null }, error };
+  });
   const speculativePromise: Promise<
     { ok: true; value: IdentityParts } | { ok: false; error: unknown } | null
   > = speculativeUserId
@@ -309,6 +399,19 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     if (speculativeUserId && speculativeUserId === authUser.id && speculativeOutcome) {
       if (speculativeOutcome.ok) {
         return speculativeOutcome.value;
+      }
+      // Speculative overlap often races a heavy page query and lands 25P02/57014.
+      // Do not fail the request from that speculative miss — reload identity sequentially.
+      if (isTransientDbFailure(speculativeOutcome.error)) {
+        logger.warn("Speculative identity load missed transiently; retrying sequentially", {
+          code:
+            speculativeOutcome.error &&
+            typeof speculativeOutcome.error === "object" &&
+            "code" in speculativeOutcome.error
+              ? String((speculativeOutcome.error as { code?: unknown }).code ?? "")
+              : undefined,
+        });
+        return loadIdentityRecords(authUser.id);
       }
       throw speculativeOutcome.error;
     }

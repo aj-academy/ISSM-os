@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
 import { sanitizeSearchTerm } from "@/lib/search";
+import { validateProfilePhoneInput } from "@/lib/academic/profile-phone";
 import { studentInputSchema, studentStatusSchema, zodFieldErrors } from "@/lib/validation/people";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople, assertOwnsStudent } from "@/server/authz/people";
@@ -995,8 +996,16 @@ export async function updateOwnStudentProfile(input: { mobile?: string | null })
   if (!before) throw new AppError("NOT_FOUND", "Student profile was not found.");
   assertOwnsStudent(session.user.id, before.user_id);
 
-  const mobileRaw = input.mobile?.trim() ?? "";
-  const mobile = mobileRaw.length === 0 ? null : mobileRaw.slice(0, 20);
+  const mobileCheck = validateProfilePhoneInput(input.mobile, {
+    required: true,
+    fieldLabel: "Mobile number",
+  });
+  if (!mobileCheck.ok) {
+    throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+      fieldErrors: { mobile: mobileCheck.message },
+    });
+  }
+  const mobile = mobileCheck.value;
 
   const { data, error } = await supabase
     .from("student_profiles")

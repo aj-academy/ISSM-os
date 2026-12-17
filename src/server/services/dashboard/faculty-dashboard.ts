@@ -15,7 +15,10 @@ import {
   emptyAcademicOpsSnapshot,
   loadAcademicOpsSnapshot,
 } from "@/server/services/dashboard/academic-ops";
-import { emptyTodaysClasses, loadTodaysClassesMetric } from "@/server/services/dashboard/todays-classes";
+import {
+  emptyTodaysClasses,
+  loadOwnFacultyTodaysClassesMetric,
+} from "@/server/services/dashboard/todays-classes";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type { FacultyDashboardDto, FacultyInterviewAssignmentDto } from "@/types/dashboard";
 
@@ -128,7 +131,7 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
   if (campusId) {
     classesQuery = classesQuery.eq("sections.campus_id", campusId);
   }
-  const todaysClassesPromise = loadTodaysClassesMetric(session.user.institution_id, campusId);
+  const todaysClassesPromise = loadOwnFacultyTodaysClassesMetric(session.user.institution_id);
   const academicOpsPromise = loadAcademicOpsSnapshot(supabase, {
     userId: session.user.id,
     campusId,

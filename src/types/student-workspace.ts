@@ -207,6 +207,48 @@ export type StudentCompleteRecord = {
   mayTransfer: boolean;
 };
 
+export type StudentFacultyMentoringHouseOption = {
+  id: string;
+  label: string;
+  mentorName: string | null;
+  mentorUserId: string | null;
+  studentCount: number;
+  status: "ACTIVE" | "INACTIVE";
+};
+
+export type StudentFacultyMentoringFacultyOption = {
+  userId: string;
+  fullName: string;
+  employeeId: string | null;
+};
+
+export type StudentFacultyMentoringPreview = {
+  programmeId: string;
+  batchId: string;
+  semesterId: string;
+  sectionId: string;
+  sectionName: string | null;
+  sectionStudentCount: number;
+  subjectFaculty: StudentCourseSubject[];
+  classTeacherUserId: string | null;
+  classTeacherName: string | null;
+  classTeacherEffectiveFrom: string | null;
+  /** True when an ACTIVE section Class Teacher exists but is invisible to this session (e.g. null scope). */
+  classTeacherInaccessible: boolean;
+  facultyOptions: StudentFacultyMentoringFacultyOption[];
+  houses: StudentFacultyMentoringHouseOption[];
+  currentHouseId: string | null;
+  currentHouseName: string | null;
+  currentMentorUserId: string | null;
+  currentMentorName: string | null;
+  setupLinks: {
+    facultyAssignments: string;
+    sections: string;
+    houses: string;
+    mentors: string;
+  };
+};
+
 export type StudentEditContext = {
   student: StudentProfile & { current_campus_id?: string | null };
   institutionName: string;
@@ -222,4 +264,10 @@ export type StudentEditContext = {
   complianceSubmissions: StudentComplianceSubmissionSummary[];
   canUploadDocuments: boolean;
   canArchiveDocuments: boolean;
+  /** Campus houses for individual student house allocation (existing RPC). */
+  houseOptions: StudentFacultyMentoringHouseOption[];
+  currentHouseId: string | null;
+  currentHouseName: string | null;
+  currentMentorUserId: string | null;
+  currentMentorName: string | null;
 };

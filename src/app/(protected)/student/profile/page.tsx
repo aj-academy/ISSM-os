@@ -55,6 +55,7 @@ export default async function StudentOwnProfilePage() {
   return (
     <AcademicsDeskPageChrome
       title="Profile"
+      showBack={false}
       backFallbackHref={academicsPath("/academics/student")}
     >
       <div className="space-y-4">
@@ -70,7 +71,10 @@ export default async function StudentOwnProfilePage() {
             ) : (
               <p className="text-muted-foreground">Profile and documents look complete.</p>
             )}
-            <Link href="/student/documents" className="text-sm font-medium text-primary hover:underline">
+            <Link
+              href={academicsPath("/academics/student/documents")}
+              className="text-sm font-medium text-primary hover:underline"
+            >
               Open Documents
             </Link>
           </CardContent>
@@ -104,11 +108,6 @@ export default async function StudentOwnProfilePage() {
                 <span className="text-muted-foreground">Official email</span>
                 <br />
                 {profile.official_email}
-              </p>
-              <p>
-                <span className="text-muted-foreground">Mobile</span>
-                <br />
-                {profile.mobile ?? "—"}
               </p>
               <p>
                 <span className="text-muted-foreground">Status</span>

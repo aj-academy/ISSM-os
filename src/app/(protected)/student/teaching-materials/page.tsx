@@ -20,6 +20,7 @@ export default async function StudentTeachingMaterialsPage({
   return (
     <AcademicsDeskPageChrome
       title="Teaching Materials"
+      showBack={false}
       backFallbackHref={academicsPath("/academics/student")}
     >
       <StudentTeachingMaterialsWorkspace {...data} />

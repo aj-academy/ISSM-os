@@ -46,6 +46,7 @@ export default async function StudentTimetablePage({
   return (
     <AcademicsDeskPageChrome
       title="Timetable"
+      showBack={false}
       backFallbackHref={academicsPath("/academics/student")}
     >
       <Card>
@@ -57,7 +58,7 @@ export default async function StudentTimetablePage({
               week={week}
               weekStart={weekStart}
               selectedDate={selectedDate}
-              basePath="/student/timetable"
+              basePath="/academics/student/timetable"
               showFaculty={true}
             />
           ) : null}

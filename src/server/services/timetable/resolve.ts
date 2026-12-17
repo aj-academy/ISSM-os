@@ -9,7 +9,7 @@ import { resolveEffectiveOccurrences } from "@/lib/timetable/resolve";
 import { getActiveStudentEnrolment } from "@/server/authz/academic-access";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { listOwnFacultyAssignmentsLabeled } from "@/server/services/academic-mapping/assignments";
+import { getFacultyAssignmentsFromSession } from "@/server/authz/academic-access";
 import { getOwnStudentProfile } from "@/server/services/student-management/students";
 import { loadTimetableClassLabels } from "@/server/services/timetable/labels";
 import type { EffectiveOccurrence, IsoWeekday } from "@/types/timetable";
@@ -138,7 +138,13 @@ async function resolveWeekWindow(
     }));
   }
 
-  const labels = await loadTimetableClassLabels(ids);
+  const labels = await loadTimetableClassLabels(
+    ids,
+    mapped.map((row) => ({
+      entryId: row.id,
+      assignmentId: row.facultyAssignmentId,
+    })),
+  );
   return {
     occurrences: resolveEffectiveOccurrences({
       entries: mapped,
@@ -153,13 +159,14 @@ async function resolveWeekWindow(
 
 export async function resolveOwnFacultyWeek(weekStartOrDate: string) {
   await requireRole(["FACULTY"]);
-  const assignments = await listOwnFacultyAssignmentsLabeled();
-  const facultyAssignmentIds = (assignments as Array<{ id?: string }>).map((row) => String(row.id));
+  // Flat assignment IDs only — request-scoped cache; labels via RPC (+ assignment gap fill).
+  const assignments = await getFacultyAssignmentsFromSession();
+  const facultyAssignmentIds = assignments.map((row) => String(row.id));
   if (facultyAssignmentIds.length === 0) {
     return [];
   }
   // Faculty My Timetable shows own DRAFT (assigned, not yet published) and PUBLISHED classes.
-  // Students remain PUBLISHED-only. Assign Timetable does not auto-publish (avoids emails).
+  // Students remain PUBLISHED-only. Draft save does not auto-publish (avoids emails).
   return resolvePublishedWeek(weekStartOrDate, {
     facultyAssignmentIds,
     statuses: ["DRAFT", "PUBLISHED"],

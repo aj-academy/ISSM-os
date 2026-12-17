@@ -106,8 +106,8 @@ export async function maybeNotifyMarksPublished(input: {
     ...input,
     title: "Results published",
     bodyText: `${input.subjectLabel} · ${input.sectionLabel}: ${input.assessmentTitle} results are available.`,
-    ctaStudent: "/academics/student/results",
-    ctaFaculty: "/academics/faculty/marks",
+    ctaStudent: `/academics/student/results/${input.assessmentId}`,
+    ctaFaculty: `/academics/faculty/marks/${input.assessmentId}`,
   });
 }
 

@@ -199,13 +199,21 @@ export async function loadStudentTeachingMaterialsPage(
   }
 
   try {
-    const [list, institutionTimeZone] = await Promise.all([
+    const [list, allSubjectsList, institutionTimeZone] = await Promise.all([
       service.listForStudent({
         q: query.q,
         subjectId: query.subjectId,
         page: query.page,
         pageSize: query.pageSize,
       }),
+      query.subjectId
+        ? service.listForStudent({
+            q: "",
+            subjectId: "",
+            page: 1,
+            pageSize: 100,
+          })
+        : Promise.resolve(null),
       getInstitutionTimezone(session.user.institution_id).catch(() => null),
     ]);
 
@@ -215,7 +223,7 @@ export async function loadStudentTeachingMaterialsPage(
       items: list.items,
       total: list.total,
       message: list.message,
-      subjectFilterOptions: subjectOptionsFromItems(list.items),
+      subjectFilterOptions: subjectOptionsFromItems(allSubjectsList?.items ?? list.items),
       institutionTimeZone,
     };
   } catch (error) {

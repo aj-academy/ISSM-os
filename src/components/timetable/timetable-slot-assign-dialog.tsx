@@ -57,7 +57,8 @@ type Props = {
   eligibleFaculty?: Array<{ id: string; label: string }>;
   canCreateAssignment?: boolean;
   onClose: () => void;
-  onAdd: (row: TimetableSlotAssignmentInput) => string | null | void;
+  /** Persist an existing matched teaching assignment as a DRAFT period (not client-only pending). */
+  onAdd: (row: TimetableSlotAssignmentInput) => string | null | void | Promise<string | null | void>;
   onIntegratedSave?: (input: {
     subjectId: string;
     facultyProfileId: string;
@@ -245,25 +246,32 @@ export function TimetableSlotAssignDialog({
     }
 
     if (matchedAssignment) {
-      const rejection = onAdd({
-        clientKey:
-          initial?.clientKey ??
-          `${weekday}-${startTime.slice(0, 5)}-${String(Date.now()).slice(-8)}`.slice(0, 40),
-        facultyAssignmentId: matchedAssignment.id,
-        subjectId: matchedAssignment.subjectId ?? subjectId,
-        subjectName:
-          matchedAssignment.subjectName ??
-          subjects.find((s) => s.id === subjectId)?.label ??
-          subjectId,
-        facultyName: matchedAssignment.facultyName ?? "Faculty",
-        weekday,
-        date,
-        startTime,
-        endTime,
-        durationMinutes,
-      });
-      if (typeof rejection === "string" && rejection) {
-        setError(rejection);
+      setBusy(true);
+      try {
+        const rejection = await onAdd({
+          clientKey:
+            initial?.clientKey ??
+            `${weekday}-${startTime.slice(0, 5)}-${String(Date.now()).slice(-8)}`.slice(0, 40),
+          facultyAssignmentId: matchedAssignment.id,
+          subjectId: matchedAssignment.subjectId ?? subjectId,
+          subjectName:
+            matchedAssignment.subjectName ??
+            subjects.find((s) => s.id === subjectId)?.label ??
+            subjectId,
+          facultyName: matchedAssignment.facultyName ?? "Faculty",
+          weekday,
+          date,
+          startTime,
+          endTime,
+          durationMinutes,
+        });
+        if (typeof rejection === "string" && rejection) {
+          setError(rejection);
+          return;
+        }
+        onClose();
+      } finally {
+        setBusy(false);
       }
       return;
     }
@@ -349,7 +357,7 @@ export function TimetableSlotAssignDialog({
       }
       setShowCreateFirstFallback(false);
       setCreateAssignmentConfirmed(false);
-      setStatusMessage("Teaching assignment created. Click Add to Timetable to add the period.");
+      setStatusMessage("Teaching assignment created. Click Save Draft Period to persist the class.");
     } finally {
       setBusy(false);
     }
@@ -357,7 +365,7 @@ export function TimetableSlotAssignDialog({
 
   return (
     <AcademicDialog
-      title={initial ? "Edit pending allocation" : "Assign class"}
+      title={initial ? "Edit draft allocation" : "Assign class"}
       size="workspace"
       onClose={onClose}
       footer={
@@ -385,10 +393,10 @@ export function TimetableSlotAssignDialog({
             loadingLabel="Saving…"
           >
             {initial
-              ? "Update allocation"
+              ? "Update & Save Draft"
               : needsNewAssignment
-                ? "Create Assignment & Save Period"
-                : "Add to Timetable"}
+                ? "Create Assignment & Save Draft"
+                : "Save Draft Period"}
           </Button>
         </>
       }
@@ -402,8 +410,8 @@ export function TimetableSlotAssignDialog({
         <p className="text-[13px] text-[var(--issm-muted)]">
           {ISO_WEEKDAY_LABELS[weekday]} · {formatDisplayDate(date)} ·{" "}
           {needsNewAssignment
-            ? "integrated teaching assignment + period save"
-            : "pending until Assign Timetable"}
+            ? "creates teaching assignment and saves a Draft period (not published)"
+            : "saves a Draft period immediately — Publish separately when ready"}
         </p>
 
         {subjects.length === 0 ? (

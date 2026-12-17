@@ -9,6 +9,7 @@ export default async function FacultyNotificationsPage() {
   await guardRoleRoute(["FACULTY"]);
   return (
     <AcademicsDeskPageChrome
+      showBack={false}
       title="Notifications"
       backFallbackHref={academicsPath("/academics/faculty")}
     >

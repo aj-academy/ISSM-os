@@ -11,6 +11,7 @@ import {
   createSemester,
   createSpecialization,
   createSubject,
+  linkProgrammeToAcademicYear,
   setAcademicYearStatus,
   setBatchStatus,
   setProgrammeStatus,
@@ -88,6 +89,12 @@ export async function updateAcademicYearAction(formData: FormData) {
 
 export async function setAcademicYearStatusAction(formData: FormData) {
   return run("Academic year status updated.", () => setAcademicYearStatus(formObject(formData)));
+}
+
+export async function linkProgrammeAcademicYearAction(formData: FormData) {
+  return run("Programme linked to academic year cohort.", () =>
+    linkProgrammeToAcademicYear(formObject(formData)),
+  );
 }
 
 export async function createBatchAction(formData: FormData) {

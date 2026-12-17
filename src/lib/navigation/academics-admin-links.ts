@@ -73,7 +73,7 @@ export const academicsAdminNavLinks: NavLink[] = [
     group: "Academic Operations",
   },
   {
-    href: academicsPath("/academics/admin/assessments/reports"),
+    href: academicsPath("/academics/admin/reports"),
     label: "Reports",
     key: "reports",
     icon: "ChartNoAxesCombined",

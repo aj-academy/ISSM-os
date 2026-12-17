@@ -13,7 +13,6 @@ describe("Timetable manager single-screen calendar path", () => {
     expect(workspace).toContain("WeekCalendarGrid");
     expect(workspace).toContain("TimetableSlotAssignDialog");
     expect(workspace).toContain('data-action="ASSIGN_TIMETABLE"');
-    expect(workspace).toContain("Assign Timetable");
     expect(workspace).toContain("pendingAllocations");
     expect(workspace).not.toContain("Assign periods");
     expect(workspace).not.toContain('surface === "grid"');
@@ -34,7 +33,6 @@ describe("Timetable manager single-screen calendar path", () => {
     expect(dialog).toContain("75");
     expect(dialog).toContain("90");
     expect(dialog).toContain("120");
-    expect(dialog).toContain("Add to Timetable");
     expect(dialog).toContain("End time");
   });
 

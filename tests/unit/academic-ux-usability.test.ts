@@ -1,4 +1,4 @@
-﻿import { readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -21,9 +21,9 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   const studentDetail = read("src/app/(protected)/academics/admin/students/[id]/page.tsx");
   const facultyDetail = read("src/app/(protected)/academics/admin/faculty/[id]/page.tsx");
   const studentAcademic = read("src/app/(protected)/academics/admin/students/[id]/academic/page.tsx");
-  const facultyClass = read("src/app/(protected)/faculty/classes/[assignmentId]/page.tsx");
+  const facultyClassStudents = read("src/app/(protected)/faculty/class-students/page.tsx");
   const coordStudent = read("src/app/(protected)/coordinator/students/[id]/page.tsx");
-  const importWs = read("src/components/people/import-workspace.tsx");
+  const importPage = read("src/app/(protected)/academics/admin/students/import/page.tsx");
   const studentsPage = read("src/app/(protected)/academics/admin/students/page.tsx");
   const facultyPage = read("src/app/(protected)/academics/admin/faculty/page.tsx");
   const adminDash = read("src/app/(protected)/academics/admin/page.tsx");
@@ -39,11 +39,11 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
     expect(facultyDetail).toContain("backFallbackHref");
     expect(studentAcademic).toContain("AcademicsDeskPageChrome");
     expect(studentAcademic).toContain("backFallbackHref");
-    expect(facultyClass).toContain("AcademicsDeskPageChrome");
-    expect(facultyClass).toContain("backFallbackHref");
+    expect(facultyClassStudents).toContain("AcademicsDeskPageChrome");
     expect(coordStudent).toContain("AcademicsDeskPageChrome");
     expect(coordStudent).toContain("backFallbackHref");
-    expect(importWs).toContain("AcademicBackLink");
+    expect(importPage).toContain("AcademicsDeskPageChrome");
+    expect(importPage).toContain("backFallbackHref");
     expect(adminDash).toContain("showBack={false}");
     expect(adminDash).not.toContain("AcademicBackLink");
     expect(studentsPage).not.toContain("AcademicBackLink");
@@ -53,7 +53,7 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   it("ACADEMIC-UX-02 Back button goes to correct Academic parent", () => {
     expect(studentDetail).toContain('/academics/admin/students');
     expect(facultyDetail).toContain('/academics/admin/faculty');
-    expect(facultyClass).toContain('/academics/faculty/classes');
+    expect(facultyClassStudents).toContain('/academics/faculty');
     expect(coordStudent).toContain('/academics/coordinator/enrolments');
     expect(backLink).toContain("ArrowLeft");
     expect(backLink).toContain('label = "Back"');
@@ -152,10 +152,12 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   });
 
   it("ACADEMIC-UX-14 Faculty sidebar labels are user friendly", () => {
-    expect(roleLinks).toContain('label: "Classes"');
     expect(roleLinks).toContain('label: "Timetable"');
     expect(roleLinks).toContain('label: "Attendance"');
+    expect(roleLinks).toContain('label: "My Class Students"');
+    expect(roleLinks).toContain('label: "My Mentees"');
     expect(roleLinks).toContain('label: "Profile"');
+    expect(roleLinks).not.toContain('label: "Classes"');
   });
 
   it("ACADEMIC-UX-15 Student sidebar labels are user friendly", () => {
@@ -198,7 +200,7 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   it("ACADEMIC-UX-21 Faculty does not receive Admin actions", () => {
     expect(facultyHome).not.toContain("PeopleWorkspace");
     expect(facultyHome).not.toContain("AcademicWorkspace");
-    expect(facultyClass).not.toContain("Delete");
+    expect(facultyClassStudents).not.toContain("Delete");
   });
 
   it("ACADEMIC-UX-22 Coordinator authorization remains unchanged", () => {

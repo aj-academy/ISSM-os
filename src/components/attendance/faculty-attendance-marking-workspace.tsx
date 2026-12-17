@@ -172,7 +172,7 @@ export function FacultyAttendanceMarkingWorkspace({
       }
       setMessage("Attendance draft saved.");
       toast.success("Attendance draft saved.");
-      router.refresh();
+      // Keep local marks; avoid a full-page reload waterfall after a successful draft.
     });
   }
 

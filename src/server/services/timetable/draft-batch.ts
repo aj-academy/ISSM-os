@@ -55,23 +55,25 @@ async function loadBatchContext(sectionId: string, changes: WeeklyDraftChange[])
   const session = await requireTimetableManager();
   const institutionId = session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
-  const assignments: WeeklyDraftAssignment[] = [];
-
-  for (const change of changes) {
-    const assignment = await loadAssignableFacultyAssignment(change.facultyAssignmentId, institutionId);
-    await assertAssignmentManageable(assignment);
-    await assertAssignmentReadyForTimetable(assignment, institutionId);
-    if (assignment.section_id !== sectionId) {
-      throw new AppError("VALIDATION_ERROR", "Every period must belong to the selected section.");
-    }
-    assignments.push({
-      id: assignment.id,
-      sectionId: assignment.section_id,
-      facultyProfileId: assignment.faculty_profile_id,
-      subjectId: assignment.subject_id,
-      status: assignment.status,
-    });
-  }
+  const uniqueAssignmentIds = [...new Set(changes.map((change) => change.facultyAssignmentId))];
+  const loadedAssignments = await Promise.all(
+    uniqueAssignmentIds.map(async (facultyAssignmentId) => {
+      const assignment = await loadAssignableFacultyAssignment(facultyAssignmentId, institutionId);
+      await assertAssignmentManageable(assignment);
+      await assertAssignmentReadyForTimetable(assignment, institutionId);
+      if (assignment.section_id !== sectionId) {
+        throw new AppError("VALIDATION_ERROR", "Every period must belong to the selected section.");
+      }
+      return {
+        id: assignment.id,
+        sectionId: assignment.section_id,
+        facultyProfileId: assignment.faculty_profile_id,
+        subjectId: assignment.subject_id,
+        status: assignment.status,
+      } satisfies WeeklyDraftAssignment;
+    }),
+  );
+  const assignments: WeeklyDraftAssignment[] = loadedAssignments;
 
   const facultyIds = [...new Set(assignments.map((row) => row.facultyProfileId))];
   const { data: sectionAssignments, error: sectionError } = await supabase

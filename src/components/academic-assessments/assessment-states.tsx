@@ -95,16 +95,18 @@ export function AssessmentAccessNotice({
   );
 }
 
-export function AssessmentNotFoundState({ backHref }: { backHref: string }) {
+export function AssessmentNotFoundState({ backHref }: { backHref?: string }) {
   return (
     <div className="flex flex-col items-start gap-2 rounded-md border border-[var(--issm-line)] bg-white px-4 py-6">
       <p className="text-[14px] font-semibold text-[var(--issm-ink)]">Assessment not found.</p>
       <p className="text-[13px] text-[var(--issm-muted)]">
         It may not exist or may be outside your academic scope.
       </p>
-      <Button asChild size="compact" variant="outline">
-        <Link href={backHref}>Back to Assessments</Link>
-      </Button>
+      {backHref ? (
+        <Button asChild size="compact" variant="outline">
+          <Link href={backHref}>Back to Assessments</Link>
+        </Button>
+      ) : null}
     </div>
   );
 }
