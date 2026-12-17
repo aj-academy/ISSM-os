@@ -9,6 +9,7 @@ import {
 } from "@/lib/admissions/command-center-filters";
 import { ADMISSION_LEAD_SOURCE_LABELS, ADMISSION_LEAD_SOURCES } from "@/types/admissions";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { canViewAdmissionsDashboardApplicationMetrics } from "@/lib/admissions/access";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { getAdmissionsDashboardContext } from "@/server/services/admissions/memberships";
@@ -79,6 +80,7 @@ async function DashboardStream({
       filters={filters}
       filterOptions={EMPTY_FILTER_OPTIONS}
       roleLabel={roleLabel}
+      showApplicationMetrics={canViewAdmissionsDashboardApplicationMetrics(ctx.admissionsRole)}
       institutionName={context?.institutionName ?? "Current institution"}
       institutionShortName={context?.institutionShortName}
       canManageTeam={ctx.canManageTeam}

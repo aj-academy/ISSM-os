@@ -83,8 +83,10 @@ function SecondaryChartsFallback() {
 
 async function SecondaryChartsStreamed({
   filters,
+  showApplicationMetrics,
 }: {
   filters: CommandCenterFilters;
+  showApplicationMetrics: boolean;
 }) {
   let secondary: Awaited<ReturnType<typeof getCommandCenterSecondaryMetrics>> = null;
   let loadError: string | undefined;
@@ -103,13 +105,20 @@ async function SecondaryChartsStreamed({
     );
   }
   if (!secondary) return null;
-  return <CommandCenterSecondaryCharts secondary={secondary} filters={filters} />;
+  return (
+    <CommandCenterSecondaryCharts
+      secondary={secondary}
+      filters={filters}
+      showApplicationMetrics={showApplicationMetrics}
+    />
+  );
 }
 
 export async function DashboardMetricsPanel({
   filters,
   filterOptions,
   roleLabel,
+  showApplicationMetrics,
   institutionName,
   institutionShortName,
   canManageTeam,
@@ -121,6 +130,7 @@ export async function DashboardMetricsPanel({
   filters: CommandCenterFilters;
   filterOptions: CommandCenterFilterOptions;
   roleLabel: string;
+  showApplicationMetrics: boolean;
   institutionName: string;
   institutionShortName?: string | null;
   canManageTeam: boolean;
@@ -146,6 +156,7 @@ export async function DashboardMetricsPanel({
     <AdmissionsCommandCenter
       metrics={metrics}
       roleLabel={roleLabel}
+      showApplicationMetrics={showApplicationMetrics}
       institutionName={institutionName}
       institutionShortName={institutionShortName}
       canManageTeam={canManageTeam}
@@ -186,7 +197,7 @@ export async function DashboardMetricsPanel({
       secondarySlot={
         streamSecondary && !loadError ? (
           <Suspense fallback={<SecondaryChartsFallback />}>
-            <SecondaryChartsStreamed filters={filters} />
+            <SecondaryChartsStreamed filters={filters} showApplicationMetrics={showApplicationMetrics} />
           </Suspense>
         ) : null
       }
