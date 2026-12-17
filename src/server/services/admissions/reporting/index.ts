@@ -2165,7 +2165,7 @@ export async function getApplicationPipelineReport(
 
 const INTERVIEW_REPORT_SELECT = `
   id, status, scheduled_at, completed_at, final_score, final_recommendation, application_id,
-  admission_interview_rounds ( name, round_order, interview_type ),
+  admission_interview_rounds!admission_interviews_interview_round_id_fkey ( name, round_order, interview_type ),
   admission_applications!admission_interviews_application_id_fkey!inner (
     application_number,
     admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
@@ -2576,7 +2576,7 @@ export async function getFollowupReport(rawFilters: unknown = {}): Promise<Admis
     .from("admission_lead_followups")
     .select(
       `id, follow_up_type, status, due_at, completed_at, outcome, created_by, created_at,
-       admission_leads!inner ( lead_number, first_name, middle_name, last_name ),
+       admission_leads!admission_lead_followups_lead_id_fkey!inner ( lead_number, first_name, middle_name, last_name ),
        users!admission_lead_followups_created_by_fkey ( full_name )`,
       { count: "planned" },
     )
@@ -2659,14 +2659,11 @@ export async function getCallActivityReport(
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
+  // Load the indexed call rows first, then hydrate lead/staff labels in bounded
+  // batches. Avoids a wide RLS join over the call history.
   let query = supabase
     .from("admission_lead_calls")
-    .select(
-      `id, outcome, duration_seconds, remarks, called_at, staff_user_id,
-       admission_leads!inner ( lead_number, first_name, middle_name, last_name ),
-       users!admission_lead_calls_staff_user_id_fkey ( full_name )`,
-      { count: "planned" },
-    )
+    .select("id, lead_id, outcome, duration_seconds, called_at, staff_user_id", { count: "planned" })
     .eq("institution_id", institutionId)
     .gte("called_at", dateRange.fromIso)
     .lte("called_at", dateRange.toIso)
@@ -2677,11 +2674,28 @@ export async function getCallActivityReport(
   const { data, error, count } = await query;
   if (error) throwReportQueryError(error, "CALL", "rows");
 
-  const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
-    const lead = one(
-      row.admission_leads as Record<string, unknown> | Record<string, unknown>[] | null,
-    );
-    const staff = one(row.users as { full_name: string } | { full_name: string }[] | null);
+  const callRows = data ?? [];
+  const leadIds = [...new Set(callRows.map((row) => row.lead_id as string).filter(Boolean))];
+  const staffIds = [...new Set(callRows.map((row) => row.staff_user_id as string).filter(Boolean))];
+  const [leads, staff] = await Promise.all([
+    chunkInQuery<Record<string, unknown>>(leadIds, "CALL", "leads", (chunk) =>
+      supabase
+        .from("admission_leads")
+        .select("id, lead_number, first_name, middle_name, last_name")
+        .eq("institution_id", institutionId)
+        .is("deleted_at", null)
+        .in("id", chunk),
+    ),
+    chunkInQuery<{ id: string; full_name: string }>(staffIds, "CALL", "staff", (chunk) =>
+      supabase.from("users").select("id, full_name").in("id", chunk),
+    ),
+  ]);
+  const leadById = new Map(leads.map((lead) => [String(lead.id), lead]));
+  const staffById = new Map(staff.map((user) => [user.id, user]));
+
+  const rows: AdmissionsReportRow[] = callRows.map((row) => {
+    const lead = leadById.get(String(row.lead_id));
+    const user = staffById.get(String(row.staff_user_id));
     return {
       leadNumber: (lead?.lead_number as string) ?? "—",
       leadName: displayName(
@@ -2690,7 +2704,7 @@ export async function getCallActivityReport(
       outcome: row.outcome as string,
       durationSeconds: (row.duration_seconds as number | null) ?? "—",
       calledAt: row.called_at as string,
-      staff: staff?.full_name ?? "—",
+      staff: user?.full_name ?? "—",
     };
   });
 
@@ -2719,7 +2733,6 @@ export async function getCallActivityReport(
   };
 }
 
-// ---------------------------------------------------------------------------
 // 13. Task Report
 // ---------------------------------------------------------------------------
 
