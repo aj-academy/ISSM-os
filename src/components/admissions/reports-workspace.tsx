@@ -461,7 +461,7 @@ export function AdmissionsReportsWorkspace({
       {loadError ? (
         <AdmissionsErrorState
           title="Unable to load report"
-          description="Check filters and try again."
+          description={loadError}
           onRetry={() => router.refresh()}
         />
       ) : null}
