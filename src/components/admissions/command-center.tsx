@@ -945,14 +945,14 @@ export function AdmissionsCommandCenter({
             </AnalyticsCard>
 
             {showApplicationMetrics ? (
-            {deferSecondaryCharts && secondaryFunnelSlot ? (
-              secondaryFunnelSlot
-            ) : (
-              <AnalyticsCard title="Admissions Funnel">
-                <p className="sr-only">Five-round admissions funnel</p>
-                <AdmissionsFunnel funnel={displayFunnel} />
-              </AnalyticsCard>
-            )}
+              deferSecondaryCharts && secondaryFunnelSlot ? (
+                secondaryFunnelSlot
+              ) : (
+                <AnalyticsCard title="Admissions Funnel">
+                  <p className="sr-only">Five-round admissions funnel</p>
+                  <AdmissionsFunnel funnel={displayFunnel} />
+                </AnalyticsCard>
+              )
             ) : null}
           </div>
         </div>
