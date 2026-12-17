@@ -12,7 +12,6 @@ import {
 } from "@/lib/timetable/day-of-week";
 import { parseWeekStart } from "@/lib/timetable-query";
 import { guardRoleRoute } from "@/server/authz/guard-route";
-import { getOwnStudentProfile } from "@/server/services/student-management/own-student-profile";
 import { resolveOwnStudentWeek } from "@/server/services/timetable/resolve";
 import { institutionCivilToday } from "@/server/services/timetable/timezone";
 
