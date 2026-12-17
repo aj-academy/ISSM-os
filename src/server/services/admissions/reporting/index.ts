@@ -1930,8 +1930,8 @@ const APPLICATION_REPORT_SELECT = `
   id, application_number, status, submitted_at, created_at, admission_program_offering_id,
   admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
   admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
-    programmes!inner ( code, name ),
-    admission_intakes ( code, name )
+    programmes!admission_program_offerings_programme_id_fkey!inner ( code, name ),
+    admission_intakes!admission_program_offerings_admission_intake_id_fkey ( code, name )
   )
 `;
 
@@ -2169,7 +2169,7 @@ const INTERVIEW_REPORT_SELECT = `
   admission_applications!inner (
     application_number,
     admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
-    admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner ( programmes!inner ( code, name ) )
+    admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner ( programmes!admission_program_offerings_programme_id_fkey!inner ( code, name ) )
   )
 `;
 
@@ -2284,7 +2284,7 @@ const SELECTION_REPORT_SELECT = `
   admission_applications!inner (
     application_number,
     admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
-    admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner ( programmes!inner ( code, name ) )
+    admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner ( programmes!admission_program_offerings_programme_id_fkey!inner ( code, name ) )
   ),
   users!admission_selection_decisions_decided_by_fkey ( full_name )
 `;
