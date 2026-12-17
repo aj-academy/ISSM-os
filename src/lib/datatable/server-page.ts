@@ -89,3 +89,33 @@ export function issmServerPageOffset(query: Pick<IssmServerPageQuery, "page" | "
     status: "ALL",
   });
 }
+
+export function resolveIssmServerPaginationControls(input: {
+  safePage: number;
+  totalPages: number;
+  rowCount: number;
+  pageSize: number;
+  totalExact?: boolean;
+  loading?: boolean;
+}): {
+  serverHasMore: boolean;
+  canGoPrev: boolean;
+  canGoNext: boolean;
+  nextPageTarget: number;
+} {
+  const totalExact = input.totalExact !== false;
+  const loading = Boolean(input.loading);
+  const safeTotalPages = Math.max(1, Math.floor(input.totalPages) || 1);
+  const safePage = Math.min(Math.max(1, Math.floor(input.safePage) || 1), safeTotalPages);
+  const serverHasMore =
+    !totalExact &&
+    !loading &&
+    input.rowCount >= input.pageSize &&
+    safePage >= safeTotalPages;
+  const canGoPrev = !loading && safePage > 1;
+  const canGoNext = !loading && (safePage < safeTotalPages || serverHasMore);
+  const nextPageTarget = serverHasMore
+    ? safePage + 1
+    : Math.min(safeTotalPages, safePage + 1);
+  return { serverHasMore, canGoPrev, canGoNext, nextPageTarget };
+}
