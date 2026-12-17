@@ -419,6 +419,7 @@ export function AdmissionsReportsWorkspace({
                 <li key={id} className="list-none">
                   <Link
                     href={hrefFor({ report: id })}
+                    prefetch={false}
                     aria-current={active ? "page" : undefined}
                     onClick={() => setPickerOpen(false)}
                     className={cn(

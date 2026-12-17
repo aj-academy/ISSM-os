@@ -410,18 +410,12 @@ export async function getFunnelReport(rawFilters: unknown = {}): Promise<Admissi
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
-  const applicationIds = await resolveApplicationIdsForProgramme(
-    supabase,
-    institutionId,
-    resolveProgrammeFilterIds(filters),
-  );
+  const [applicationIds, cycleOfferingIds] = await Promise.all([
+    resolveApplicationIdsForProgramme(supabase, institutionId, resolveProgrammeFilterIds(filters)),
+    resolveOfferingIdsForCycle(supabase, institutionId, filters.cycleId),
+  ]);
   const noApplicationsForProgramme =
     resolveProgrammeFilterIds(filters).length > 0 && applicationIds?.length === 0;
-  const cycleOfferingIds = await resolveOfferingIdsForCycle(
-    supabase,
-    institutionId,
-    filters.cycleId,
-  );
   const noOfferingsForCycle = filters.cycleId !== null && cycleOfferingIds?.length === 0;
 
   let leadsQuery = supabase
