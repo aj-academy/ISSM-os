@@ -2663,7 +2663,7 @@ export async function getCallActivityReport(
   // batches. Avoids a wide RLS join over the call history.
   let query = supabase
     .from("admission_lead_calls")
-    .select("id, lead_id, outcome, duration_seconds, called_at, staff_user_id", { count: "planned" })
+    .select("id, lead_id, outcome, remarks, duration_seconds, called_at, staff_user_id", { count: "planned" })
     .eq("institution_id", institutionId)
     .gte("called_at", dateRange.fromIso)
     .lte("called_at", dateRange.toIso)
@@ -2702,6 +2702,7 @@ export async function getCallActivityReport(
         lead as { first_name: string; middle_name: string | null; last_name: string } | null,
       ),
       outcome: row.outcome as string,
+      notes: String(row.remarks ?? "").trim() || "—",
       durationSeconds: (row.duration_seconds as number | null) ?? "—",
       calledAt: row.called_at as string,
       staff: user?.full_name ?? "—",
@@ -2716,6 +2717,7 @@ export async function getCallActivityReport(
       { key: "leadNumber", label: "Lead ID" },
       { key: "leadName", label: "Lead" },
       { key: "outcome", label: "Outcome" },
+      { key: "notes", label: "Notes" },
       { key: "durationSeconds", label: "Duration (s)" },
       { key: "calledAt", label: "Called" },
       { key: "staff", label: "Staff" },
