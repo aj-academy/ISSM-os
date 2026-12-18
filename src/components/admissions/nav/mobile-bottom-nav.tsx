@@ -66,16 +66,6 @@ export function AdmissionsMobileBottomNav({
               <Link
                 href={item.link.href}
                 prefetch={false}
-                onMouseEnter={() =>
-                  prefetchAdmissionsHref((href) => {
-                    router.prefetch(href);
-                  }, item.link.href)
-                }
-                onFocus={() =>
-                  prefetchAdmissionsHref((href) => {
-                    router.prefetch(href);
-                  }, item.link.href)
-                }
                 onPointerDown={() =>
                   prefetchAdmissionsHref((href) => {
                     router.prefetch(href);

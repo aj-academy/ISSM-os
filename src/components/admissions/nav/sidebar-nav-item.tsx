@@ -64,8 +64,8 @@ export function AdmissionsSidebarNavItem({
       className={className}
       aria-current={active ? "page" : undefined}
       title={collapsed ? link.label : undefined}
-      onMouseEnter={warmRoute}
-      onFocus={warmRoute}
+      // Hover/focus can fire across many links while the sign-in layout settles.
+      // Pointer-down still warms the selected route immediately before navigation.
       onPointerDown={warmRoute}
       onClick={onNavigate}
     >
