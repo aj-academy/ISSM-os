@@ -39,6 +39,7 @@ import {
   getPlatformUserDetailAction,
   grantModuleAccessAction,
   revokeModuleAccessAction,
+  resendPlatformUserInvitationAction,
   setPlatformUserStatusAction,
   syncUserCampusMembershipsAction,
 } from "@/server/actions/super-admin-platform";
@@ -115,6 +116,7 @@ export function SuperAdminUsersWorkspace({
   const [confirmRevoke, setConfirmRevoke] = useState<OsModule | null>(null);
   const [editCampusIds, setEditCampusIds] = useState<string[]>([]);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [resendingId, setResendingId] = useState<string | null>(null);
   const [queryDraft, setQueryDraft] = useState<{ qs: string; base: string } | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const commitParamsRef = useRef<
@@ -334,6 +336,26 @@ export function SuperAdminUsersWorkspace({
     return Boolean(result?.ok);
   }
 
+  async function resendInvitation(userId: string) {
+    if (resendingId) return;
+    const accepted = await confirm({ action: "UPDATE" });
+    if (!accepted) return;
+    setResendingId(userId);
+    try {
+      const result = await resendPlatformUserInvitationAction(userId);
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success(result.data.message);
+      refresh();
+    } catch {
+      toast.error("Unable to resend the account setup email. Please try again.");
+    } finally {
+      setResendingId(null);
+    }
+  }
+
   function runStatus(status: "ACTIVE" | "INACTIVE") {
     if (!selectedId) return;
     startTransition(async () => {
@@ -551,6 +573,18 @@ export function SuperAdminUsersWorkspace({
                       icon="edit"
                       data-action="EDIT"
                       onClick={() => openPanel("edit", row.id)}
+                    />
+                  ) : null}
+                  {row.status === "ACTIVE" &&
+                    (row.invitation_status === "INVITATION_FAILED" ||
+                     row.invitation_status === "INVITATION_NOT_SENT" ||
+                     row.invitation_status === "INVITATION_PENDING") ? (
+                    <SuperAdminIconAction
+                      label="Resend invitation"
+                      icon="resend"
+                      data-action="RESEND_INVITATION"
+                      disabled={Boolean(resendingId)}
+                      onClick={() => void resendInvitation(row.id)}
                     />
                   ) : null}
                   <SuperAdminIconAction
