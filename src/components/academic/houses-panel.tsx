@@ -68,7 +68,8 @@ export function HousesPanel({
   return (
     <div className="space-y-3">
       <p className="text-[13px] text-[var(--issm-muted)]">
-        Houses on {campusName}. Codes stay fixed. Delete permanently removes an unused house.
+        Houses on {campusName}. Codes stay fixed. Delete removes an unused house from active use
+        (recoverable from Deleted Records).
       </p>
       <IssmDataTable
         tableId="academics-setup-houses"
@@ -369,7 +370,7 @@ function HouseDeleteConfirm({
   return (
     <AcademicConfirmDialog
       title={`Delete ${house.name}?`}
-      message="This permanently deletes the house from the database. This cannot be undone."
+      message="This deletes the house from active use. You can restore it later from Deleted Records."
       confirmLabel="Delete"
       destructive
       pending={pending}

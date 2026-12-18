@@ -112,6 +112,11 @@ export const archiveInputSchema = z.object({
 
 export const deleteMasterInputSchema = z.object({
   id: uuidField,
+  reason: optionalTrimmed(500),
+});
+
+export const restoreMasterInputSchema = z.object({
+  id: uuidField,
 });
 
 export function zodFieldErrors(error: z.ZodError) {

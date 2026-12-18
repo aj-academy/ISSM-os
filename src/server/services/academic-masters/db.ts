@@ -29,11 +29,47 @@ export function mapMasterWriteError(error: { code?: string; message?: string }) 
   if (message.includes("SETUP_DELETE_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "You do not have permission to manage this record.");
   }
+  if (message.includes("SETUP_DELETE_INSTITUTION_SCOPE_FORBIDDEN")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to manage this institution-wide Academic Setup record.",
+    );
+  }
   if (message.includes("SETUP_DELETE_NOT_FOUND")) {
     throw new AppError("NOT_FOUND", "That Academic Setup record was not found.");
   }
   if (message.includes("SETUP_DELETE_CAMPUS_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "This record belongs to another campus.");
+  }
+  if (message.includes("SETUP_RESTORE_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "You do not have permission to restore this record.");
+  }
+  if (message.includes("SETUP_RESTORE_INSTITUTION_SCOPE_FORBIDDEN")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to restore this institution-wide Academic Setup record.",
+    );
+  }
+  if (message.includes("SETUP_RESTORE_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "That deleted Academic Setup record was not found.");
+  }
+  if (message.includes("SETUP_RESTORE_CAMPUS_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "This record belongs to another campus.");
+  }
+  if (message.includes("SETUP_RESTORE_CONFLICT")) {
+    throw new AppError(
+      "CONFLICT",
+      "Cannot restore because an active record with the same code or name already exists.",
+    );
+  }
+  if (
+    message.includes("SETUP_RESTORE_PARENT_MISSING") ||
+    message.includes("SETUP_RESTORE_PARENT_DELETED")
+  ) {
+    throw new AppError(
+      "CONFLICT",
+      "Cannot restore because a required parent Academic Setup record is missing or still deleted.",
+    );
   }
   if (message.includes("SETUP_DELETE_HAS_ENROLMENTS") || message.includes("SETUP_DELETE_HAS_STUDENTS")) {
     throw new AppError(

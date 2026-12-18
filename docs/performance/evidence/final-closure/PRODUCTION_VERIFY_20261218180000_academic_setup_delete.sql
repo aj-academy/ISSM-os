@@ -3,21 +3,11 @@
 
 select
   (
-    exists (
-      select 1
-      from pg_proc p
-      join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public'
-        and p.proname = 'delete_academic_setup_record'
-        and pg_get_function_identity_arguments(p.oid) = 'text, uuid'
-    )
-    and exists (
-      select 1
-      from pg_proc p
-      join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public'
-        and p.proname = 'protect_academic_house'
-    )
+    to_regprocedure('public.soft_delete_academic_setup_record(text,uuid,text)') is not null
+    and to_regprocedure('public.restore_academic_setup_record(text,uuid)') is not null
+    and to_regprocedure('public.current_app_user_can_manage_institution_academic_masters()') is not null
+    and to_regprocedure('public.protect_academic_house()') is not null
+    and to_regprocedure('public.delete_academic_setup_record(text,uuid)') is null
     and exists (
       select 1 from pg_policies
       where schemaname = 'public'
@@ -36,6 +26,18 @@ select
         and tablename = 'sections'
         and policyname = 'sections_write_academic_admin_campus'
     )
+    and exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'programmes'
+        and column_name = 'deleted_at'
+    )
+    and exists (
+      select 1 from information_schema.columns
+      where table_schema = 'public'
+        and table_name = 'academic_houses'
+        and column_name = 'deleted_at'
+    )
     and not exists (
       select 1
       from information_schema.role_table_grants g
@@ -53,15 +55,21 @@ select
           'academic_houses'
         )
     )
-    and has_function_privilege('authenticated', 'public.delete_academic_setup_record(text, uuid)', 'EXECUTE')
+    and has_function_privilege(
+      'authenticated',
+      to_regprocedure('public.soft_delete_academic_setup_record(text,uuid,text)'),
+      'EXECUTE'
+    )
+    and has_function_privilege(
+      'authenticated',
+      to_regprocedure('public.restore_academic_setup_record(text,uuid)'),
+      'EXECUTE'
+    )
   ) as ready_for_ledger,
-  (
-    select count(*)::int
-    from pg_proc p
-    join pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public'
-      and p.proname = 'delete_academic_setup_record'
-  ) as delete_rpc_count,
+  (to_regprocedure('public.soft_delete_academic_setup_record(text,uuid,text)') is not null)::int as soft_delete_rpc_present,
+  (to_regprocedure('public.restore_academic_setup_record(text,uuid)') is not null)::int as restore_rpc_present,
+  (to_regprocedure('public.current_app_user_can_manage_institution_academic_masters()') is not null)::int as institution_scope_gate_present,
+  (to_regprocedure('public.delete_academic_setup_record(text,uuid)') is null)::int as permanent_delete_rpc_absent,
   (
     select count(*)::int
     from pg_policies

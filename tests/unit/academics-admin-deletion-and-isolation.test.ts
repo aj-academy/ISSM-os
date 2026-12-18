@@ -92,22 +92,36 @@ describe("Academic Setup institution-master write migration", () => {
     expect(allowlist).toContain("20261218180000_academic_setup_masters_admin_write.sql");
   });
 
-  it("wires permanent Delete via RPC with SoftDesk campus and Delete labels", () => {
-    expect(sql).toContain("create or replace function public.delete_academic_setup_record");
+  it("wires recoverable soft-delete via RPC with SoftDesk campus and Delete labels", () => {
+    expect(sql).toContain("create or replace function public.soft_delete_academic_setup_record");
+    expect(sql).toContain("create or replace function public.restore_academic_setup_record");
     expect(sql).toContain("raise exception 'SETUP_DELETE_FORBIDDEN'");
     expect(sql).toContain("raise exception 'SETUP_DELETE_HAS_ENROLMENTS'");
-    expect(sql).toContain("grant execute on function public.delete_academic_setup_record(text, uuid) to authenticated");
+    expect(sql).toContain(
+      "grant execute on function public.soft_delete_academic_setup_record(text, uuid, text) to authenticated",
+    );
+    expect(sql).toContain(
+      "grant execute on function public.restore_academic_setup_record(text, uuid) to authenticated",
+    );
+    expect(sql).toContain("deleted_at");
+    expect(sql).not.toMatch(
+      /grant execute on function public\.delete_academic_setup_record\(text, uuid\) to authenticated/i,
+    );
     expect(sql).not.toMatch(/grant\s+delete\s+on\s+table\s+public\.(programmes|batches|sections)/i);
     expect(workspace).toContain("formData.set(\"campusId\", campusId)");
     expect(workspace).toContain("deleteAcademicSetupMasterAction");
     expect(workspace).toContain("title={`Delete ${recordName}?`}");
     expect(workspace).toContain('confirmLabel="Delete"');
     expect(workspace).toContain('label="Delete"');
-    expect(workspace).toContain("permanently deletes");
+    expect(workspace).toContain("Deleted Records");
+    expect(workspace).toContain("deleted-records");
+    expect(workspace).toMatch(/restore|Deleted Records|active use/i);
+    expect(workspace).not.toContain("permanently deletes");
     expect(workspace).not.toContain('confirmLabel="Archive"');
     expect(housesPanel).toContain("deleteAcademicHouseAction");
     expect(housesPanel).toContain('confirmLabel="Delete"');
-    expect(housesPanel).toContain("permanently deletes the house");
+    expect(housesPanel).toContain("recoverable from Deleted Records");
+    expect(housesPanel).not.toContain("permanently deletes the house");
     expect(housesPanel).not.toContain("Deactivate a house instead of deleting it");
   });
 });
@@ -189,6 +203,71 @@ describe("Academic Setup & House error mapping (no generic swallowing)", () => {
     } catch (err) {
       expect((err as AppError).code).toBe("CONFLICT");
       expect((err as AppError).safeMessage).toMatch(/active mentor/i);
+    }
+  });
+
+  it("maps SETUP_RESTORE and institution-scope markers for masters and campus setup", () => {
+    try {
+      mapMasterWriteError({ message: "SETUP_RESTORE_FORBIDDEN" });
+      expect.unreachable("Expected FORBIDDEN error");
+    } catch (err) {
+      expect((err as AppError).code).toBe("FORBIDDEN");
+      expect((err as AppError).safeMessage).toMatch(/restore/i);
+    }
+
+    try {
+      mapMasterWriteError({ message: "SETUP_RESTORE_NOT_FOUND" });
+      expect.unreachable("Expected NOT_FOUND error");
+    } catch (err) {
+      expect((err as AppError).code).toBe("NOT_FOUND");
+    }
+
+    try {
+      mapMasterWriteError({ message: "SETUP_RESTORE_CAMPUS_FORBIDDEN" });
+      expect.unreachable("Expected FORBIDDEN error");
+    } catch (err) {
+      expect((err as AppError).code).toBe("FORBIDDEN");
+      expect((err as AppError).safeMessage).toMatch(/campus/i);
+    }
+
+    try {
+      mapMasterWriteError({ message: "SETUP_RESTORE_CONFLICT" });
+      expect.unreachable("Expected CONFLICT error");
+    } catch (err) {
+      expect((err as AppError).code).toBe("CONFLICT");
+      expect((err as AppError).safeMessage).toMatch(/restore|already exists/i);
+    }
+
+    try {
+      mapMasterWriteError({ message: "SETUP_RESTORE_PARENT_DELETED" });
+      expect.unreachable("Expected CONFLICT error");
+    } catch (err) {
+      expect((err as AppError).code).toBe("CONFLICT");
+      expect((err as AppError).safeMessage).toMatch(/parent/i);
+    }
+
+    try {
+      mapMasterWriteError({ message: "SETUP_DELETE_INSTITUTION_SCOPE_FORBIDDEN" });
+      expect.unreachable("Expected FORBIDDEN error");
+    } catch (err) {
+      expect((err as AppError).code).toBe("FORBIDDEN");
+      expect((err as AppError).safeMessage).toMatch(/institution/i);
+    }
+
+    try {
+      mapCampusSetupError({ message: "SETUP_RESTORE_INSTITUTION_SCOPE_FORBIDDEN" });
+      expect.unreachable("Expected FORBIDDEN error");
+    } catch (err) {
+      expect((err as AppError).code).toBe("FORBIDDEN");
+      expect((err as AppError).safeMessage).toMatch(/institution|restore/i);
+    }
+
+    try {
+      mapCampusSetupError({ message: "SETUP_RESTORE_PARENT_MISSING" });
+      expect.unreachable("Expected CONFLICT error");
+    } catch (err) {
+      expect((err as AppError).code).toBe("CONFLICT");
+      expect((err as AppError).safeMessage).toMatch(/parent/i);
     }
   });
 });

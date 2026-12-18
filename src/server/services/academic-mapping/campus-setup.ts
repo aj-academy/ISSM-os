@@ -105,11 +105,47 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
   if (message.includes("SETUP_DELETE_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "You do not have permission to manage this record.");
   }
+  if (message.includes("SETUP_DELETE_INSTITUTION_SCOPE_FORBIDDEN")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to manage this institution-wide Academic Setup record.",
+    );
+  }
   if (message.includes("SETUP_DELETE_NOT_FOUND")) {
     throw new AppError("NOT_FOUND", "That Academic Setup record was not found.");
   }
   if (message.includes("SETUP_DELETE_CAMPUS_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "This record belongs to another campus.");
+  }
+  if (message.includes("SETUP_RESTORE_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "You do not have permission to restore this record.");
+  }
+  if (message.includes("SETUP_RESTORE_INSTITUTION_SCOPE_FORBIDDEN")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to restore this institution-wide Academic Setup record.",
+    );
+  }
+  if (message.includes("SETUP_RESTORE_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "That deleted Academic Setup record was not found.");
+  }
+  if (message.includes("SETUP_RESTORE_CAMPUS_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "This record belongs to another campus.");
+  }
+  if (message.includes("SETUP_RESTORE_CONFLICT")) {
+    throw new AppError(
+      "CONFLICT",
+      "Cannot restore because an active record with the same code or name already exists.",
+    );
+  }
+  if (
+    message.includes("SETUP_RESTORE_PARENT_MISSING") ||
+    message.includes("SETUP_RESTORE_PARENT_DELETED")
+  ) {
+    throw new AppError(
+      "CONFLICT",
+      "Cannot restore because a required parent Academic Setup record is missing or still deleted.",
+    );
   }
   if (message.includes("SETUP_DELETE_HAS_STUDENTS")) {
     throw new AppError(
@@ -308,6 +344,7 @@ async function loadHouseRow(houseId: string, campusId: string) {
     .from("academic_houses")
     .select("id, campus_id, code, name, status, display_order")
     .eq("id", houseId)
+    .is("deleted_at", null)
     .maybeSingle();
   if (error) {
     logger.error("House lookup failed", { code: error.code });
@@ -325,6 +362,7 @@ async function loadSectionRow(sectionId: string, campusId: string) {
     .from("sections")
     .select("id, name, campus_id, batch_id, status")
     .eq("id", sectionId)
+    .is("deleted_at", null)
     .maybeSingle();
   if (error) {
     logger.error("Section lookup failed", { code: error.code });
@@ -363,6 +401,7 @@ export async function listAcademicHouses(): Promise<AcademicHouseRecord[]> {
     .from("academic_houses")
     .select("id, campus_id, code, name, status, display_order")
     .eq("campus_id", campus.id)
+    .is("deleted_at", null)
     .order("display_order", { ascending: true })
     .order("name", { ascending: true })
     .limit(200);
@@ -1008,12 +1047,14 @@ export async function scopeSetupMasterOptions(
       .select("id")
       .eq("institution_id", session.user.institution_id)
       .eq("campus_id", campus.id)
+      .is("deleted_at", null)
       .limit(500),
     supabase
       .from("sections")
       .select("id")
       .eq("institution_id", session.user.institution_id)
       .eq("campus_id", campus.id)
+      .is("deleted_at", null)
       .limit(500),
   ]);
   if (batches.error || sections.error) {
@@ -1066,6 +1107,7 @@ export async function listCampusSections(
     .select(SECTION_LIST_COLUMNS, { count: "exact" })
     .eq("institution_id", session.user.institution_id)
     .eq("campus_id", campus.id)
+    .is("deleted_at", null)
     .order("updated_at", { ascending: false })
     .range(from, to);
   if (query.status !== "ALL") {
@@ -1087,7 +1129,8 @@ export async function listCampusSections(
           .from("sections")
           .select("id", { count: "exact", head: true })
           .eq("institution_id", session.user.institution_id)
-          .eq("campus_id", campus.id);
+          .eq("campus_id", campus.id)
+          .is("deleted_at", null);
         if (query.status !== "ALL") recount = recount.eq("status", query.status);
         const { count: headCount } = await recount;
         totalOut = headCount ?? 0;

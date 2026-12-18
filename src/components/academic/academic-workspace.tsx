@@ -24,6 +24,7 @@ import { MasterForm } from "@/components/academic/master-forms";
 import { SectionFacultyAllocationFields } from "@/components/academic/section-faculty-allocation-fields";
 import { SubjectCreateWizard } from "@/components/academic/subject-create-wizard";
 import { SubjectSyllabusModal } from "@/components/academic/subject-syllabus-modal";
+import { DeletedRecordsPanel } from "@/components/academic/deleted-records-panel";
 import { HousesPanel } from "@/components/academic/houses-panel";
 import { MentorsPanel } from "@/components/academic/mentors-panel";
 import { SectionClassTeacherPanel } from "@/components/academic/section-class-teacher-panel";
@@ -93,12 +94,19 @@ import {
 import type { AcademicTab, MasterOption } from "@/types/academic-masters";
 import { SETUP_NAV_TABS } from "@/types/academic-masters";
 import type { AcademicHouseRecord, CampusFacultyOption } from "@/types/academic-campus-setup";
+import type { DeletedAcademicSetupRecord } from "@/types/academic-masters";
 
-export type AcademicSetupView = AcademicTab | "faculty-assignments" | "houses" | "mentors";
+export type AcademicSetupView =
+  | AcademicTab
+  | "faculty-assignments"
+  | "houses"
+  | "mentors"
+  | "deleted-records";
 
 const SETUP_EXTRA_TABS = [
   { id: "houses" as const, label: "Houses" },
   { id: "mentors" as const, label: "Mentors" },
+  { id: "deleted-records" as const, label: "Deleted Records" },
 ];
 
 const TAB_LABELS: Record<AcademicTab, string> = {
@@ -241,6 +249,7 @@ export function AcademicWorkspace({
   houses = [],
   faculty = [],
   sectionTeachers = {},
+  deletedRecords = [],
   deskAuthKey = "session",
   initialAssignments = [],
   initialAssignmentsTotal = 0,
@@ -261,6 +270,7 @@ export function AcademicWorkspace({
   houses?: AcademicHouseRecord[];
   faculty?: CampusFacultyOption[];
   sectionTeachers?: Record<string, { facultyName: string; effectiveFrom: string }>;
+  deletedRecords?: DeletedAcademicSetupRecord[];
   deskAuthKey?: string;
   initialAssignments?: TeachingAssignmentRow[];
   initialAssignmentsTotal?: number;
@@ -439,7 +449,8 @@ export function AcademicWorkspace({
     if (
       serverSnap.tab === "faculty-assignments" ||
       serverSnap.tab === "houses" ||
-      serverSnap.tab === "mentors"
+      serverSnap.tab === "mentors" ||
+      serverSnap.tab === "deleted-records"
     ) {
       return;
     }
@@ -677,7 +688,10 @@ export function AcademicWorkspace({
     });
   }
   const masterTab =
-    activeTab === "faculty-assignments" || activeTab === "houses" || activeTab === "mentors"
+    activeTab === "faculty-assignments" ||
+    activeTab === "houses" ||
+    activeTab === "mentors" ||
+    activeTab === "deleted-records"
       ? null
       : activeTab;
   const busy = navPending || jsonPending;
@@ -984,6 +998,10 @@ export function AcademicWorkspace({
       startNav(() => router.push(hrefFor({ ...next, tab: nextTab, page: next.page ?? 1 })));
       return;
     }
+    if (nextTab === "deleted-records") {
+      startNav(() => router.push(hrefFor({ ...next, tab: nextTab, page: next.page ?? 1 })));
+      return;
+    }
     void loadMasterJson({
       tab: nextTab,
       page: next.page,
@@ -1135,6 +1153,12 @@ export function AcademicWorkspace({
           faculty={faculty}
           campusName={campusName ?? "this campus"}
           openCreateSignal={mentorCreateSignal}
+        />
+      ) : null}
+      {activeTab === "deleted-records" ? (
+        <DeletedRecordsPanel
+          records={deletedRecords}
+          campusName={campusName ?? "this campus"}
         />
       ) : null}
 
@@ -1830,7 +1854,7 @@ function StatusButton({
       {confirmOpen ? (
         <AcademicConfirmDialog
           title={`Delete ${recordName}?`}
-          message="This permanently deletes the Academic Setup record from the database. This cannot be undone."
+          message="This deletes the Academic Setup record from active use. You can restore it later from Deleted Records."
           confirmLabel="Delete"
           destructive
           pending={pending}
