@@ -21,6 +21,10 @@ const MASTERS_WRITE_MIGRATION_PATH = resolve(
   process.cwd(),
   "supabase/migrations/20261218180000_academic_setup_masters_admin_write.sql",
 );
+const SINGLE_CAMPUS_DELETE_MIGRATION_PATH = resolve(
+  process.cwd(),
+  "supabase/migrations/20261218200000_academic_setup_single_campus_admin_soft_delete.sql",
+);
 const WORKSPACE_PATH = resolve(process.cwd(), "src/components/academic/academic-workspace.tsx");
 const HOUSES_PANEL_PATH = resolve(process.cwd(), "src/components/academic/houses-panel.tsx");
 const ALLOWLIST_PATH = resolve(process.cwd(), "scripts/production-migration-allowlist.txt");
@@ -160,6 +164,24 @@ describe("Academic Setup & House error mapping (no generic swallowing)", () => {
     ).toMatch(/Cannot delete because active faculty/i);
     expect(
       academicFeedbackMessage(
+        "Cannot delete because active students or enrolments are assigned.",
+        "You do not have permission to manage this record.",
+      ),
+    ).toMatch(/Cannot delete because active students/i);
+    expect(
+      academicFeedbackMessage(
+        "You do not have permission to manage this institution-wide Academic Setup record.",
+        "You do not have permission to manage this record.",
+      ),
+    ).toMatch(/institution-wide/i);
+    expect(
+      academicFeedbackMessage(
+        "Cannot restore because an active record with the same code or name already exists.",
+        "You do not have permission to manage this record.",
+      ),
+    ).toMatch(/Cannot restore/i);
+    expect(
+      academicFeedbackMessage(
         "This record belongs to another campus or could not be found in your current campus scope.",
         "Unable to delete this record. Please try again.",
       ),
@@ -269,6 +291,38 @@ describe("Academic Setup & House error mapping (no generic swallowing)", () => {
       expect((err as AppError).code).toBe("CONFLICT");
       expect((err as AppError).safeMessage).toMatch(/parent/i);
     }
+  });
+});
+
+describe("Single-campus Academics Admin institution-master soft-delete", () => {
+  const sql = readFileSync(SINGLE_CAMPUS_DELETE_MIGRATION_PATH, "utf8");
+  const prior = readFileSync(MASTERS_WRITE_MIGRATION_PATH, "utf8");
+  const allowlist = readFileSync(ALLOWLIST_PATH, "utf8");
+
+  it("lets an Academics Admin in one campus soft-delete and restore institution masters", () => {
+    expect(sql).toContain(
+      "create or replace function public.current_app_user_can_manage_institution_academic_masters()",
+    );
+    expect(sql).toContain("if not public.is_academic_admin() then");
+    expect(sql).toContain("return true;");
+    expect(sql).not.toContain("current_app_user_has_campus_access");
+    expect(sql).not.toMatch(/grant\s+delete\s+on\s+table/i);
+    expect(allowlist).toContain(
+      "20261218200000_academic_setup_single_campus_admin_soft_delete.sql",
+    );
+  });
+
+  it("keeps campus isolation and dependency blocks in the already-applied delete RPC", () => {
+    expect(prior).toContain("public.operational_row_campus_visible(v_campus_id)");
+    expect(prior).toContain("raise exception 'SETUP_DELETE_CAMPUS_FORBIDDEN'");
+    expect(prior).toContain("raise exception 'SETUP_DELETE_HAS_ENROLMENTS'");
+    expect(prior).toContain("raise exception 'SETUP_DELETE_HAS_ATTENDANCE'");
+    expect(prior).toContain("raise exception 'SETUP_DELETE_HAS_ASSESSMENTS'");
+    expect(prior).toContain("raise exception 'SETUP_DELETE_HAS_ADMISSIONS'");
+    expect(prior).toContain("raise exception 'SETUP_DELETE_FORBIDDEN'");
+    expect(prior).toContain("raise exception 'SETUP_RESTORE_CAMPUS_FORBIDDEN'");
+    expect(prior).toContain("raise exception 'SETUP_RESTORE_CONFLICT'");
+    expect(prior).not.toMatch(/grant\s+delete\s+on\s+table/i);
   });
 });
 

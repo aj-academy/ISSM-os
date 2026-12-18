@@ -102,14 +102,14 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
       "Cannot delete this house while protected house rules still apply.",
     );
   }
-  if (message.includes("SETUP_DELETE_FORBIDDEN")) {
-    throw new AppError("FORBIDDEN", "You do not have permission to manage this record.");
-  }
   if (message.includes("SETUP_DELETE_INSTITUTION_SCOPE_FORBIDDEN")) {
     throw new AppError(
       "FORBIDDEN",
       "You do not have permission to manage this institution-wide Academic Setup record.",
     );
+  }
+  if (message.includes("SETUP_DELETE_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "You do not have permission to manage this record.");
   }
   if (message.includes("SETUP_DELETE_NOT_FOUND")) {
     throw new AppError("NOT_FOUND", "That Academic Setup record was not found.");
@@ -117,14 +117,14 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
   if (message.includes("SETUP_DELETE_CAMPUS_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "This record belongs to another campus.");
   }
-  if (message.includes("SETUP_RESTORE_FORBIDDEN")) {
-    throw new AppError("FORBIDDEN", "You do not have permission to restore this record.");
-  }
   if (message.includes("SETUP_RESTORE_INSTITUTION_SCOPE_FORBIDDEN")) {
     throw new AppError(
       "FORBIDDEN",
       "You do not have permission to restore this institution-wide Academic Setup record.",
     );
+  }
+  if (message.includes("SETUP_RESTORE_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "You do not have permission to restore this record.");
   }
   if (message.includes("SETUP_RESTORE_NOT_FOUND")) {
     throw new AppError("NOT_FOUND", "That deleted Academic Setup record was not found.");

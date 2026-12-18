@@ -150,3 +150,7 @@
 # P0 Academic Setup institution-master write RLS for Academics Admin (programmes/years/semesters/subjects/specializations)
 # plus reasserted batches/sections campus write. Apply-one only after owner merge.
 20261218180000_academic_setup_masters_admin_write.sql
+
+# Hotfix: single-campus Academics Admin may soft-delete/restore institution-wide masters.
+# Do not re-apply 20261218180000. Apply-one only after owner merge.
+20261218200000_academic_setup_single_campus_admin_soft_delete.sql
