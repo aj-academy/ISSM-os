@@ -5,6 +5,7 @@ import {
   Ban,
   Eye,
   Pencil,
+  MailCheck,
   Power,
   Shield,
   ShieldCheck,
@@ -17,6 +18,7 @@ import { cn } from "@/lib/utils";
 const ICONS = {
   view: Eye,
   edit: Pencil,
+  resend: MailCheck,
   access: Shield,
   admin: ShieldCheck,
   manage: UserCog,

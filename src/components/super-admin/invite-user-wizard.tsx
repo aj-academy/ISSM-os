@@ -118,8 +118,14 @@ export function InviteUserWizard({
         return;
       }
       report(
-        { ok: true, message: result.data.message },
-        { partial: result.data.partial, success: "Invite sent." },
+        { ok: !result.data.partial, message: result.data.message },
+        {
+          partial: result.data.partial,
+          success: result.data.delivery === "INVITE_SENT"
+            ? "Account setup email requested."
+            : "Existing activated account linked; no email needed.",
+          error: "Account access saved but invitation delivery needs attention. Use Resend Invitation.",
+        },
       );
       setSuccess({
         message: result.data.message,
