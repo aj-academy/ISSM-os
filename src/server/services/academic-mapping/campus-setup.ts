@@ -99,6 +99,18 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
   if (message.includes("HOUSE_DELETE_FORBIDDEN")) {
     throw new AppError("VALIDATION_ERROR", "Houses are deactivated instead of deleted.");
   }
+  if (message.includes("HOUSE_HAS_ACTIVE_STUDENTS")) {
+    throw new AppError(
+      "CONFLICT",
+      "Cannot deactivate this house while active students are assigned to it. Reassign those students first.",
+    );
+  }
+  if (message.includes("HOUSE_HAS_ACTIVE_MENTORS")) {
+    throw new AppError(
+      "CONFLICT",
+      "Cannot deactivate this house while an active mentor is assigned to it.",
+    );
+  }
   if (message.includes("HOUSE_CODE_IMMUTABLE")) {
     throw new AppError("VALIDATION_ERROR", "House code cannot change.");
   }

@@ -67,6 +67,9 @@ export type AttendanceActionResult =
 
 
 const FACULTY_PATHS = [
+  "/faculty/attendance",
+  "/faculty/class-students",
+  "/faculty",
   "/academics/faculty/attendance",
   "/academics/faculty/class-students",
   "/academics/faculty",
@@ -74,9 +77,12 @@ const FACULTY_PATHS = [
 
 const BROAD_PATHS = [
   ...FACULTY_PATHS,
+  "/coordinator/attendance",
+  "/coordinator",
   "/academics/coordinator/attendance",
   "/academics/coordinator",
   "/academics/admin/attendance",
+  "/student/attendance",
   "/academics/student/attendance",
 ];
 
@@ -87,6 +93,7 @@ function revalidateAttendance(
   const paths = scope === "faculty" ? FACULTY_PATHS : BROAD_PATHS;
   for (const path of paths) revalidatePath(path);
   if (sessionId) {
+    revalidatePath(`/faculty/attendance/session/${sessionId}`);
     revalidatePath(`/academics/faculty/attendance/session/${sessionId}`);
   }
 }

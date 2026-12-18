@@ -722,6 +722,7 @@ export function PeopleWorkspace({
     status?: string;
     authOverride?: string;
     campusSwitch?: boolean;
+    forceRefresh?: boolean;
   }) {
     const useAuthKey = next.authOverride ?? effectiveAuthKey;
     const nextPage = next.page ?? page;
@@ -729,10 +730,17 @@ export function PeopleWorkspace({
     const nextSearch = (next.search ?? search).trim();
     const nextStatus = next.status ?? status;
     const filtersChanged =
-      Boolean(next.campusSwitch) || nextSearch !== search || nextStatus !== status || nextSize !== pageSize;
+      Boolean(next.forceRefresh) ||
+      Boolean(next.campusSwitch) ||
+      nextSearch !== search ||
+      nextStatus !== status ||
+      nextSize !== pageSize;
     const reuseExactTotal = !filtersChanged && totalExact && total >= 0;
     if (filtersChanged) {
       pageBoundaryByPageRef.current = new Map();
+    }
+    if (next.forceRefresh) {
+      pageCacheRef.current.clear();
     }
     softReplaceUrl(
       hrefFor({
@@ -952,7 +960,12 @@ export function PeopleWorkspace({
     view?: AcademicStaffView;
     authOverride?: string;
     campusSwitch?: boolean;
+    forceRefresh?: boolean;
   }) {
+    if (next.forceRefresh) {
+      pageCacheRef.current.clear();
+      staffCountsByCacheKeyRef.current.clear();
+    }
     const useAuthKey = next.authOverride ?? effectiveAuthKey;
     const nextPage = next.page ?? page;
     const nextSize = next.pageSize ?? pageSize;
@@ -1255,10 +1268,17 @@ export function PeopleWorkspace({
         { partial, error: "Unable to update the selected records. Please try again." },
       );
       setSelectedIds([]);
-      pageCacheRef.current.clear();
-      // setStudentStatusAction / setFacultyStatusAction already revalidatePath —
-      // avoid a second full RSC refresh (duplicate auth/list traffic).
+      refreshCurrentList();
     });
+  }
+
+  function refreshCurrentList() {
+    pageCacheRef.current.clear();
+    if (kind === "students") {
+      void loadStudentsJson({ page, pageSize, search, status, forceRefresh: true });
+    } else {
+      void loadFacultyJson({ page, pageSize, search, status, view: staffView, forceRefresh: true });
+    }
   }
 
   function closeForm() {
@@ -1551,7 +1571,12 @@ export function PeopleWorkspace({
             activatingPlacementsId={activatingPlacementsId}
             onDelete={(row) => setConfirmDelete(row)}
             renderInactiveAction={(row) => (
-              <StatusButton kind={kind} id={String(row.id)} current={String(row.status)} />
+              <StatusButton
+                kind={kind}
+                id={String(row.id)}
+                current={String(row.status)}
+                onDone={refreshCurrentList}
+              />
             )}
             toolbarEnd={
               <Button asChild size="compact" variant="outline" className="h-9 rounded-[2px]">
@@ -1795,9 +1820,8 @@ export function PeopleWorkspace({
                 kind={kind}
                 id={String(confirmDelete.id)}
                 onDone={() => {
-                  pageCacheRef.current.clear();
                   setConfirmDelete(null);
-                  // Status deactivate action already revalidatePath.
+                  refreshCurrentList();
                 }}
               />
             </>
@@ -2030,10 +2054,12 @@ function StatusButton({
   kind,
   id,
   current,
+  onDone,
 }: {
   kind: Kind;
   id: string;
   current: string;
+  onDone?: () => void;
 }) {
   const toast = useAcademicToast();
   const nextStatus = current === "ACTIVE" ? "INACTIVE" : "ACTIVE";
@@ -2051,6 +2077,7 @@ function StatusButton({
               ? "Faculty deactivated successfully."
               : "Faculty activated successfully.",
         );
+        onDone?.();
       } else {
         toast.error(academicFeedbackMessage(next.message, "Unable to update status. Please try again."));
       }

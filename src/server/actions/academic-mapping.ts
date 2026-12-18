@@ -271,7 +271,11 @@ export async function resendAcademicsStaffInvitationAction(input: {
   );
 }
 
-const SETUP_PATHS = ["/academics/admin/academic"];
+const SETUP_PATHS = [
+  "/academics/admin/academic",
+  "/academics/admin/houses",
+  "/academics/admin/mentors",
+];
 
 function fieldText(formData: FormData, key: string) {
   const value = formData.get(key);

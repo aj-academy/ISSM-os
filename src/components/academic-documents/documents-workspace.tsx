@@ -734,6 +734,8 @@ export function DocumentsWorkspace(
               setArchiveId(null);
               if (result.ok) {
                 toast.success("Document removed successfully.");
+                pageCacheRef.current.clear();
+                router.refresh();
               } else {
                 toast.error(
                   academicFeedbackMessage(result.message, "Unable to remove document. Please try again."),
