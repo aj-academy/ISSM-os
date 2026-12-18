@@ -104,7 +104,6 @@ function normalizeModuleRoles(
 
 function inviteSuccessMessage(
   delivery: AuthIdentityDelivery,
-  reused: boolean,
   modules: OsModule[],
   roles: ModuleRoleSelection,
   nextSteps: string[],
@@ -538,7 +537,6 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
   const partial = failedModules.length > 0 || Boolean(invitationError);
   const baseMessage = inviteSuccessMessage(
     delivery,
-    identity.reused,
     grantedModules,
     appliedRoles,
     nextSteps,
