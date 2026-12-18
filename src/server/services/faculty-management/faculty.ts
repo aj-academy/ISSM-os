@@ -753,16 +753,28 @@ export async function setFacultyStatus(input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .select("id, user_id, status")
     .single();
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) {
+    logger.error("Faculty status update failed", { code: error.code });
+    if (error.code === "42501" || error.code === "PGRST116") {
+      throw new AppError(
+        "FORBIDDEN",
+        "You do not have permission to update this faculty member in your current campus scope.",
+      );
+    }
+    throw new AppError("INTERNAL_ERROR", "Unable to update faculty status. Please try again.");
+  }
   await syncAppUserStatus({
     userId: data.user_id,
     institutionId: session.user.institution_id,
     status: userStatusForFaculty(parsed.data.status),
   });
+  const actorRole = session.roles.includes("GLOBAL_SUPER_ADMIN") || session.roles.includes("SUPER_ADMIN")
+    ? "SUPER_ADMIN"
+    : "MODULE_ADMIN";
   await writeAuditLog({
     institutionId: session.user.institution_id,
     actorUserId: session.user.id,
-    actorRole: "SUPER_ADMIN",
+    actorRole,
     action: "FACULTY_STATUS_CHANGED",
     entityType: "FACULTY_PROFILE",
     entityId: parsed.data.id,
@@ -772,7 +784,7 @@ export async function setFacultyStatus(input: unknown) {
   await writeAuditLog({
     institutionId: session.user.institution_id,
     actorUserId: session.user.id,
-    actorRole: "SUPER_ADMIN",
+    actorRole,
     action: "USER_STATUS_CHANGED",
     entityType: "USER",
     entityId: data.user_id,

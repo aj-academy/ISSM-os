@@ -186,6 +186,15 @@ async function loadMasterLookup(
     sectionsReq = sectionsReq.eq("campus_id", actorCampusId);
   }
 
+  let batchesReq = supabase
+    .from("batches")
+    .select("id, name, programme_id, academic_year_id")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE");
+  if (actorCampusId) {
+    batchesReq = batchesReq.eq("campus_id", actorCampusId);
+  }
+
   let campusesReq = supabase
     .from("campuses")
     .select("id, code, name")
@@ -210,7 +219,34 @@ async function loadMasterLookup(
     ),
   ];
 
-  const [programmes, years, batches, semesters, sections, specializations, campuses, existingRegRes, existingEmailRes] =
+  async function loadExistingStudentIdentifiers() {
+    const existingRegisters = new Set<string>();
+    const existingEmails = new Set<string>();
+    if (candidateRegisters.length === 0 && candidateEmails.length === 0) {
+      return { existingRegisters, existingEmails };
+    }
+    const candidateRegLower = new Set(candidateRegisters.map((r) => r.toLowerCase()));
+    const candidateEmailLower = new Set(candidateEmails.map((e) => e.toLowerCase()));
+    const PAGE = 1000;
+    for (let offset = 0; offset < 50_000; offset += PAGE) {
+      const { data: pageRows } = await supabase
+        .from("student_profiles")
+        .select("register_number, official_email")
+        .eq("institution_id", institutionId)
+        .range(offset, offset + PAGE - 1);
+      const batch = pageRows ?? [];
+      for (const row of batch) {
+        const reg = String(row.register_number ?? "").trim().toLowerCase();
+        const email = String(row.official_email ?? "").trim().toLowerCase();
+        if (reg && candidateRegLower.has(reg)) existingRegisters.add(reg);
+        if (email && candidateEmailLower.has(email)) existingEmails.add(email);
+      }
+      if (batch.length < PAGE) break;
+    }
+    return { existingRegisters, existingEmails };
+  }
+
+  const [programmes, years, batches, semesters, sections, specializations, campuses, existingIds] =
     await Promise.all([
       supabase
         .from("programmes")
@@ -222,11 +258,7 @@ async function loadMasterLookup(
         .select("id, code")
         .eq("institution_id", institutionId)
         .eq("status", "ACTIVE"),
-      supabase
-        .from("batches")
-        .select("id, name, programme_id, academic_year_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE"),
+      batchesReq,
       supabase
         .from("semesters")
         .select("id, name, programme_id")
@@ -239,20 +271,7 @@ async function loadMasterLookup(
         .eq("institution_id", institutionId)
         .eq("status", "ACTIVE"),
       campusesReq,
-      candidateRegisters.length > 0
-        ? supabase
-            .from("student_profiles")
-            .select("register_number")
-            .eq("institution_id", institutionId)
-            .in("register_number", candidateRegisters.slice(0, 500))
-        : Promise.resolve({ data: [] as Array<{ register_number: string }> }),
-      candidateEmails.length > 0
-        ? supabase
-            .from("student_profiles")
-            .select("official_email")
-            .eq("institution_id", institutionId)
-            .in("official_email", candidateEmails.slice(0, 500))
-        : Promise.resolve({ data: [] as Array<{ official_email: string }> }),
+      loadExistingStudentIdentifiers(),
     ]);
 
   const campusMap = new Map<string, { id: string; code: string; name: string }>();
@@ -307,12 +326,8 @@ async function loadMasterLookup(
     ),
     campuses: campusMap,
     actorCampusId,
-    existingRegisters: new Set(
-      (existingRegRes.data ?? []).map((r) => String(r.register_number).trim().toLowerCase()),
-    ),
-    existingEmails: new Set(
-      (existingEmailRes.data ?? []).map((r) => String(r.official_email).trim().toLowerCase()),
-    ),
+    existingRegisters: existingIds.existingRegisters,
+    existingEmails: existingIds.existingEmails,
   };
 }
 

@@ -246,5 +246,19 @@ function validateAcademicMapping(
     }
   }
 
+  // Prevent partial academic mappings from passing preview and being silently skipped at confirm time.
+  if (errors.length === 0) {
+    const missing: string[] = [];
+    if (!pending.programmeId) missing.push("programme");
+    if (!pending.batchId) missing.push("batch");
+    if (!pending.semesterId) missing.push("semester");
+    if (!pending.sectionId) missing.push("section");
+    if (missing.length > 0) {
+      errors.push(
+        `Incomplete academic mapping: provide ${missing.join(", ")} (or leave all academic mapping columns blank).`,
+      );
+    }
+  }
+
   return { errors, pending };
 }

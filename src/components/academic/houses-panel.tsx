@@ -666,23 +666,22 @@ function HouseStatusConfirm({
 
         formData.set("status", nextStatus);
 
-        void setAcademicHouseStatusAction(formData).then((result) => {
-
-          setPending(false);
-
-          if (result.ok) {
-
-            toast.success(nextStatus === "INACTIVE" ? "House deactivated." : "House activated.");
-
-            onSaved();
-
-          } else {
-
-            toast.error(academicFeedbackMessage(result.message, "Unable to update this house. Please try again."));
-
-          }
-
-        });
+        void setAcademicHouseStatusAction(formData)
+          .then((result) => {
+            setPending(false);
+            if (result.ok) {
+              toast.success(nextStatus === "INACTIVE" ? "House deactivated." : "House activated.");
+              onSaved();
+            } else {
+              toast.error(
+                academicFeedbackMessage(result.message, "Unable to update this house. Please try again."),
+              );
+            }
+          })
+          .catch(() => {
+            setPending(false);
+            toast.error("Unable to update this house. Please try again.");
+          });
 
       }}
 

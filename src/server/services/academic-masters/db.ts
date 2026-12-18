@@ -4,6 +4,27 @@ export function mapMasterWriteError(error: { code?: string; message?: string }) 
   if (error.code === "23505") {
     throw new AppError("CONFLICT", "A record with this code or name already exists.");
   }
+  if (error.code === "23503") {
+    throw new AppError(
+      "CONFLICT",
+      "This record is referenced by other academic records and cannot be modified.",
+    );
+  }
+  if (error.code === "23514") {
+    throw new AppError("VALIDATION_ERROR", "The submitted values do not satisfy academic rules.");
+  }
+  if (error.code === "42501") {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to modify this record in your current campus scope.",
+    );
+  }
+  if (error.code === "PGRST116") {
+    throw new AppError(
+      "NOT_FOUND",
+      "The record could not be found or is outside your current campus scope.",
+    );
+  }
   if (error.message?.includes("SECTION_HIERARCHY_MISMATCH")) {
     throw new AppError(
       "VALIDATION_ERROR",

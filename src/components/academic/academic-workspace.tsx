@@ -1263,6 +1263,11 @@ export function AcademicWorkspace({
                       tab={masterTab}
                       id={String(row.id)}
                       nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
+                      onDone={() => {
+                        loadedOptionTabsRef.current.clear();
+                        pageCacheRef.current.clear();
+                        void loadMasterJson({ tab: masterTab, page });
+                      }}
                     />
                   </AcademicIconActions>
                 )}
@@ -1324,6 +1329,9 @@ export function AcademicWorkspace({
           onClose={closeForm}
           onSuccess={() => {
             closeForm();
+            loadedOptionTabsRef.current.clear();
+            pageCacheRef.current.clear();
+            void loadMasterJson({ tab: masterTab, page });
           }}
         />
       ) : null}
@@ -1708,21 +1716,24 @@ function StatusButton({
   tab,
   id,
   nextStatus,
+  onDone,
 }: {
   tab: AcademicTab;
   id: string;
   nextStatus: "ACTIVE" | "ARCHIVED";
+  onDone?: () => void;
 }) {
   const toast = useAcademicToast();
   const { ask } = useGuardedMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [result, formAction, pending] = useActionState(
+  const [transitionPending, startActionTransition] = useTransition();
+  const [result, formAction, actionPending] = useActionState(
     async (_prev: MasterActionResult | null, formData: FormData) => {
       const next = await statusActions[tab](formData);
       if (next.ok) {
         toast.success(nextStatus === "ARCHIVED" ? SUCCESS_ARCHIVE[tab] : SUCCESS_ACTIVATE[tab]);
         setConfirmOpen(false);
-        // statusActions already revalidatePath — skip duplicate router.refresh.
+        onDone?.();
       } else {
         toast.error(
           academicFeedbackMessage(
@@ -1737,6 +1748,7 @@ function StatusButton({
     },
     null,
   );
+  const pending = actionPending || transitionPending;
   /** Soft delete — no hard DELETE handler exists for academic masters. */
   const label = nextStatus === "ARCHIVED" ? "Delete" : "Restore";
 
@@ -1762,7 +1774,9 @@ function StatusButton({
               const formData = new FormData();
               formData.set("id", id);
               formData.set("nextStatus", nextStatus);
-              void formAction(formData);
+              startActionTransition(() => {
+                formAction(formData);
+              });
             })();
           }
         }}
@@ -1779,7 +1793,9 @@ function StatusButton({
             const formData = new FormData();
             formData.set("id", id);
             formData.set("nextStatus", "ARCHIVED");
-            void formAction(formData);
+            startActionTransition(() => {
+              formAction(formData);
+            });
           }}
         />
       ) : null}
