@@ -181,7 +181,8 @@ async function loadMasterLookup(
     .from("sections")
     .select("id, name, batch_id, semester_id, campus_id")
     .eq("institution_id", institutionId)
-    .eq("status", "ACTIVE");
+    .eq("status", "ACTIVE")
+    .is("deleted_at", null);
   if (actorCampusId) {
     sectionsReq = sectionsReq.eq("campus_id", actorCampusId);
   }
@@ -190,7 +191,8 @@ async function loadMasterLookup(
     .from("batches")
     .select("id, name, programme_id, academic_year_id")
     .eq("institution_id", institutionId)
-    .eq("status", "ACTIVE");
+    .eq("status", "ACTIVE")
+    .is("deleted_at", null);
   if (actorCampusId) {
     batchesReq = batchesReq.eq("campus_id", actorCampusId);
   }
@@ -252,24 +254,28 @@ async function loadMasterLookup(
         .from("programmes")
         .select("id, code, name")
         .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE"),
+        .eq("status", "ACTIVE")
+        .is("deleted_at", null),
       supabase
         .from("academic_years")
         .select("id, code")
         .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE"),
+        .eq("status", "ACTIVE")
+        .is("deleted_at", null),
       batchesReq,
       supabase
         .from("semesters")
         .select("id, name, programme_id")
         .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE"),
+        .eq("status", "ACTIVE")
+        .is("deleted_at", null),
       sectionsReq,
       supabase
         .from("specializations")
         .select("id, name, programme_id")
         .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE"),
+        .eq("status", "ACTIVE")
+        .is("deleted_at", null),
       campusesReq,
       loadExistingStudentIdentifiers(),
     ]);

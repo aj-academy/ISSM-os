@@ -27,16 +27,16 @@ async function loadAcademicSelectOptionsInternal(
   const needSubjects = mode === "full";
   const [programmes, years, batches, semesters, sections, subjects, specializations, faculty] =
     await Promise.all([
-      supabase.from("programmes").select("id, name, code").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200),
-      supabase.from("academic_years").select("id, name, code").eq("institution_id", institutionId).eq("status", "ACTIVE").order("starts_on", { ascending: false }).limit(200),
-      supabase.from("batches").select("id, name, programme_id, academic_year_id, campus_id").eq("institution_id", institutionId).eq("campus_id", campusId).eq("status", "ACTIVE").order("name").limit(200),
-      supabase.from("semesters").select("id, name, programme_id, sequence_no").eq("institution_id", institutionId).eq("status", "ACTIVE").order("sequence_no").limit(200),
-      supabase.from("sections").select("id, name, batch_id, semester_id, campus_id").eq("institution_id", institutionId).eq("campus_id", campusId).eq("status", "ACTIVE").order("name").limit(400),
+      supabase.from("programmes").select("id, name, code").eq("institution_id", institutionId).eq("status", "ACTIVE").is("deleted_at", null).order("name").limit(200),
+      supabase.from("academic_years").select("id, name, code").eq("institution_id", institutionId).eq("status", "ACTIVE").is("deleted_at", null).order("starts_on", { ascending: false }).limit(200),
+      supabase.from("batches").select("id, name, programme_id, academic_year_id, campus_id").eq("institution_id", institutionId).eq("campus_id", campusId).eq("status", "ACTIVE").is("deleted_at", null).order("name").limit(200),
+      supabase.from("semesters").select("id, name, programme_id, sequence_no").eq("institution_id", institutionId).eq("status", "ACTIVE").is("deleted_at", null).order("sequence_no").limit(200),
+      supabase.from("sections").select("id, name, batch_id, semester_id, campus_id").eq("institution_id", institutionId).eq("campus_id", campusId).eq("status", "ACTIVE").is("deleted_at", null).order("name").limit(400),
       needSubjects
-        ? supabase.from("subjects").select("id, name, code, programme_id, semester_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(400)
+        ? supabase.from("subjects").select("id, name, code, programme_id, semester_id").eq("institution_id", institutionId).eq("status", "ACTIVE").is("deleted_at", null).order("name").limit(400)
         : Promise.resolve({ data: [] as Array<{ id: string; name: string; code: string; programme_id: string; semester_id: string | null }>, error: null }),
       needSubjects
-        ? supabase.from("specializations").select("id, name, programme_id").eq("institution_id", institutionId).eq("status", "ACTIVE").order("name").limit(200)
+        ? supabase.from("specializations").select("id, name, programme_id").eq("institution_id", institutionId).eq("status", "ACTIVE").is("deleted_at", null).order("name").limit(200)
         : Promise.resolve({ data: [] as Array<{ id: string; name: string; programme_id: string }>, error: null }),
       needSubjects ? listFacultyMappingOptions(campusId) : Promise.resolve([]),
     ]);
@@ -155,6 +155,7 @@ export async function listSubjectsForSchedulingClass(programmeId: string, semest
       .eq("institution_id", session.user.institution_id)
       .eq("programme_id", programmeId)
       .eq("status", "ACTIVE")
+      .is("deleted_at", null)
       .or(`semester_id.eq.${semesterId},semester_id.is.null`)
       .order("name", { ascending: true })
       .range(from, from + MAX_PAGE_SIZE - 1);

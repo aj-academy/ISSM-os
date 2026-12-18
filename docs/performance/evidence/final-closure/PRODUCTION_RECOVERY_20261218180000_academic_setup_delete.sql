@@ -1,11 +1,16 @@
--- RECOVERY ONLY — Academic Setup permanent delete (Production: ulfpefapjpglqrqbmgxp)
+-- RECOVERY ONLY — Academic Setup recoverable soft-delete (Production: ulfpefapjpglqrqbmgxp)
 -- Do NOT run during normal rollout. Use only if BLOCK 1 must be rolled back before client use.
--- Does not restore any permanently deleted rows (hard deletes are irreversible).
--- Removes delete RPC and restores house protect trigger to reject all DELETEs.
+-- Soft-deleted rows remain in the database (deleted_at set). This recovery does NOT wipe them.
+-- Removes soft-delete / restore RPCs. Does not drop deleted_* columns (safe to leave).
 
 begin;
 
+drop function if exists public.soft_delete_academic_setup_record(text, uuid, text);
+drop function if exists public.restore_academic_setup_record(text, uuid);
 drop function if exists public.delete_academic_setup_record(text, uuid);
+
+-- Keep institution-scope helper if other code may depend on it after partial apply.
+-- drop function if exists public.current_app_user_can_manage_institution_academic_masters();
 
 create or replace function public.protect_academic_house()
 returns trigger
@@ -36,3 +41,5 @@ commit;
 -- NOTE: Academics Admin write policies from this migration are intentionally retained on recovery
 -- because they also restore required INSERT/UPDATE authority. Drop them only with a
 -- separately authorized remediation if that write path must be reversed.
+-- NOTE: Soft-deleted Academic Setup rows (deleted_at IS NOT NULL) stay recoverable via SQL
+-- until restore RPC is re-applied: UPDATE ... SET deleted_at = NULL, deleted_by = NULL, deletion_reason = NULL.

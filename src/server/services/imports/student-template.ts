@@ -45,6 +45,7 @@ async function loadDynamicTemplateSetup(): Promise<DynamicTemplateSetup> {
     .select("id, name, batch_id, semester_id, campus_id")
     .eq("institution_id", institutionId)
     .eq("status", "ACTIVE")
+    .is("deleted_at", null)
     .order("name");
   if (actorCampusId) {
     sectionsQuery = sectionsQuery.eq("campus_id", actorCampusId);
@@ -68,24 +69,28 @@ async function loadDynamicTemplateSetup(): Promise<DynamicTemplateSetup> {
         .select("id, code")
         .eq("institution_id", institutionId)
         .eq("status", "ACTIVE")
+        .is("deleted_at", null)
         .order("code", { ascending: false }),
       supabase
         .from("programmes")
         .select("id, code, name")
         .eq("institution_id", institutionId)
         .eq("status", "ACTIVE")
+        .is("deleted_at", null)
         .order("code"),
       supabase
         .from("batches")
         .select("id, name, programme_id, academic_year_id")
         .eq("institution_id", institutionId)
         .eq("status", "ACTIVE")
+        .is("deleted_at", null)
         .order("name"),
       supabase
         .from("semesters")
         .select("id, name, programme_id")
         .eq("institution_id", institutionId)
         .eq("status", "ACTIVE")
+        .is("deleted_at", null)
         .order("name"),
       sectionsQuery,
       supabase
@@ -93,6 +98,7 @@ async function loadDynamicTemplateSetup(): Promise<DynamicTemplateSetup> {
         .select("id, name, programme_id")
         .eq("institution_id", institutionId)
         .eq("status", "ACTIVE")
+        .is("deleted_at", null)
         .order("name"),
     ]);
 

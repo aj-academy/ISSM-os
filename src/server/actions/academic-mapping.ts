@@ -36,7 +36,10 @@ import {
   setAcademicHouseStatus,
   updateAcademicHouse,
 } from "@/server/services/academic-mapping/campus-setup";
-import { deleteAcademicHouseRecord } from "@/server/services/academic-masters/write";
+import {
+  deleteAcademicHouseRecord,
+  restoreAcademicHouseRecord,
+} from "@/server/services/academic-masters/write";
 import {
   assignStudentsAcademicHouse,
   listOwnClassTeacherRosters,
@@ -329,6 +332,16 @@ export async function setAcademicHouseStatusAction(formData: FormData): Promise<
 export async function deleteAcademicHouseAction(formData: FormData): Promise<MappingActionResult> {
   return run("Record deleted successfully.", SETUP_PATHS, () =>
     deleteAcademicHouseRecord({
+      id: fieldText(formData, "houseId") || fieldText(formData, "id"),
+      reason: fieldText(formData, "reason") || null,
+      campusId: fieldText(formData, "campusId") || null,
+    }),
+  );
+}
+
+export async function restoreAcademicHouseAction(formData: FormData): Promise<MappingActionResult> {
+  return run("Record restored successfully.", SETUP_PATHS, () =>
+    restoreAcademicHouseRecord({
       id: fieldText(formData, "houseId") || fieldText(formData, "id"),
       campusId: fieldText(formData, "campusId") || null,
     }),

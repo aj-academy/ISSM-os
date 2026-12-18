@@ -8,6 +8,7 @@ import {
   listAcademicMasters,
   listSetupDisplayOptions,
 } from "@/server/services/academic-masters/list";
+import { listDeletedAcademicSetupRecords } from "@/server/services/academic-masters/write";
 import {
   listAcademicHouses,
   listCampusAcademicsFaculty,
@@ -17,7 +18,11 @@ import {
 } from "@/server/services/academic-mapping/campus-setup";
 import { listTeachingAssignments } from "@/server/services/academic-mapping/assignments";
 import { listAcademicSelectOptions } from "@/server/services/academic-mapping/options";
-import { ACADEMIC_TABS, type AcademicTab } from "@/types/academic-masters";
+import {
+  ACADEMIC_TABS,
+  type AcademicTab,
+  type DeletedAcademicSetupRecord,
+} from "@/types/academic-masters";
 import type { TeachingAssignmentRow } from "@/lib/teaching-assignments";
 import type { AcademicHouseRecord, CampusFacultyOption, SetupCampus } from "@/types/academic-campus-setup";
 
@@ -47,7 +52,10 @@ export default async function AcademicMastersPage({
   const campusQueryId = typeof campusQuery === "string" ? campusQuery : null;
   // Batch is preserved in the data model but removed as a client-facing Setup subsection.
   const tab: AcademicSetupView =
-    rawTab === "faculty-assignments" || rawTab === "houses" || rawTab === "mentors"
+    rawTab === "faculty-assignments" ||
+    rawTab === "houses" ||
+    rawTab === "mentors" ||
+    rawTab === "deleted-records"
       ? rawTab
       : rawTab === "batches"
         ? "academic-years"
@@ -97,6 +105,7 @@ export default async function AcademicMastersPage({
   let setupCampus: SetupCampus | null = null;
   let houses: AcademicHouseRecord[] = [];
   let faculty: CampusFacultyOption[] = [];
+  let deletedRecords: DeletedAcademicSetupRecord[] = [];
   let sectionTeachers: Record<string, { facultyName: string; effectiveFrom: string }> = {};
   let initialAssignments: TeachingAssignmentRow[] = [];
   let initialAssignmentsTotal = 0;
@@ -121,7 +130,12 @@ export default async function AcademicMastersPage({
   if (configured) {
     try {
       const masterTab =
-        tab === "faculty-assignments" || tab === "houses" || tab === "mentors" ? null : tab;
+        tab === "faculty-assignments" ||
+        tab === "houses" ||
+        tab === "mentors" ||
+        tab === "deleted-records"
+          ? null
+          : tab;
       // Tab-scoped display options + campus + list in parallel where independent.
       // Sections batches are campus-filtered inside listSetupDisplayOptions (no scope hop).
       const campusPromise = resolveSetupCampus()
@@ -206,6 +220,20 @@ export default async function AcademicMastersPage({
         }
         houses = houseRows;
         faculty = facultyRows;
+      } else if (tab === "deleted-records") {
+        const [campusResult, deletedRows] = await Promise.all([
+          campusPromise,
+          listDeletedAcademicSetupRecords(),
+        ]);
+        if (campusResult.error) {
+          loadError = safeLoadMessage(
+            campusResult.error,
+            "Select a campus before campus-sensitive changes.",
+          );
+        } else {
+          setupCampus = campusResult.campus;
+        }
+        deletedRecords = deletedRows;
       } else if (tab === "sections") {
         // Faculty options for class-teacher assign are loaded when the panel opens
         // (not on ordinary sections table navigation). Soft JSON path already omits faculty.
@@ -271,6 +299,7 @@ export default async function AcademicMastersPage({
       campusQueryId={campusQueryId}
       houses={houses}
       faculty={faculty}
+      deletedRecords={deletedRecords}
       sectionTeachers={sectionTeachers}
       deskAuthKey={deskAuth.authKey}
       initialAssignments={initialAssignments}

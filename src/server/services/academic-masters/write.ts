@@ -18,6 +18,7 @@ import {
   deleteMasterInputSchema,
   linkProgrammeAcademicYearSchema,
   programmeInputSchema,
+  restoreMasterInputSchema,
   sectionInputSchema,
   semesterInputSchema,
   specializationInputSchema,
@@ -28,7 +29,7 @@ import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManageAcademicMasters } from "@/server/authz/academic-masters";
 import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import type { MasterEntityType } from "@/types/academic-masters";
+import type { DeletedAcademicSetupRecord, MasterEntityType } from "@/types/academic-masters";
 import { masterStatusAuditAction } from "@/server/services/academic-masters/audit-actions";
 import { mapMasterWriteError } from "@/server/services/academic-masters/db";
 import {
@@ -1242,7 +1243,84 @@ const DELETE_ENTITY_BY_TAB = {
 
 export type DeletableAcademicTab = keyof typeof DELETE_ENTITY_BY_TAB;
 
-/** Permanent Academic Setup deletion via SECURITY DEFINER RPC (no table DELETE grant). */
+const TABLE_BY_DELETABLE_TAB: Record<DeletableAcademicTab, string> = {
+  programmes: "programmes",
+  "academic-years": "academic_years",
+  batches: "batches",
+  semesters: "semesters",
+  sections: "sections",
+  subjects: "subjects",
+  specializations: "specializations",
+};
+
+const DELETED_RECORD_SOURCES = [
+  {
+    table: "programmes",
+    entity: "PROGRAMME",
+    category: "Programme",
+    campusScoped: false,
+    select: "id, name, code, deleted_at, deleted_by, deletion_reason",
+  },
+  {
+    table: "academic_years",
+    entity: "ACADEMIC_YEAR",
+    category: "Academic Year",
+    campusScoped: false,
+    select: "id, name, code, deleted_at, deleted_by, deletion_reason",
+  },
+  {
+    table: "batches",
+    entity: "BATCH",
+    category: "Cohort",
+    campusScoped: true,
+    select: "id, name, code, campus_id, deleted_at, deleted_by, deletion_reason",
+  },
+  {
+    table: "semesters",
+    entity: "SEMESTER",
+    category: "Semester",
+    campusScoped: false,
+    select: "id, name, deleted_at, deleted_by, deletion_reason",
+  },
+  {
+    table: "sections",
+    entity: "SECTION",
+    category: "Section",
+    campusScoped: true,
+    select: "id, name, code, campus_id, deleted_at, deleted_by, deletion_reason",
+  },
+  {
+    table: "subjects",
+    entity: "SUBJECT",
+    category: "Subject",
+    campusScoped: false,
+    select: "id, name, code, deleted_at, deleted_by, deletion_reason",
+  },
+  {
+    table: "specializations",
+    entity: "SPECIALIZATION",
+    category: "Specialization",
+    campusScoped: false,
+    select: "id, name, code, deleted_at, deleted_by, deletion_reason",
+  },
+  {
+    table: "academic_houses",
+    entity: "HOUSE",
+    category: "House",
+    campusScoped: true,
+    select: "id, name, code, campus_id, deleted_at, deleted_by, deletion_reason",
+  },
+] as const;
+
+type SoftDeleteRpcPayload = {
+  ok?: boolean;
+  id?: string;
+  name?: string;
+  entity?: string;
+  deleted_at?: string;
+};
+
+/** Recoverable soft-delete via SECURITY DEFINER RPC (no table DELETE grant). */
 export async function deleteAcademicSetupMaster(
   tab: DeletableAcademicTab,
   input: unknown,
@@ -1254,7 +1332,118 @@ export async function deleteAcademicSetupMaster(
   }
   const entity = DELETE_ENTITY_BY_TAB[tab];
   const supabase = await createAuthenticatedServerClient();
-  const { data: rpcResult, error } = await supabase.rpc("delete_academic_setup_record", {
+  const { data: rpcResult, error } = await supabase.rpc("soft_delete_academic_setup_record", {
+    p_entity: entity,
+    p_id: data.id,
+    p_reason: data.reason ?? null,
+  });
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
+  const payload =
+    rpcResult && typeof rpcResult === "object" ? (rpcResult as SoftDeleteRpcPayload) : null;
+  if (!payload?.ok || payload.id !== data.id) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still be active.",
+    );
+  }
+
+  const table = TABLE_BY_DELETABLE_TAB[tab];
+  const { data: verified, error: verifyError } = await supabase
+    .from(table)
+    .select("id, deleted_at")
+    .eq("id", data.id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (verifyError) {
+    mapCampusSetupError(verifyError);
+    mapMasterWriteError(verifyError);
+  }
+  if (!verified || verified.deleted_at == null) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still be active.",
+    );
+  }
+
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: session.roles[0] ?? null,
+    action: "MASTER_DELETED",
+    entityType: entity,
+    entityId: data.id,
+    before: { id: data.id, name: payload.name ?? null },
+    after: { deleted_at: verified.deleted_at },
+  });
+
+  return { id: data.id, name: payload.name ?? null, entity };
+}
+
+export async function deleteAcademicHouseRecord(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(deleteMasterInputSchema, input);
+  await resolveSetupCampus(readClientCampusId(input));
+  const supabase = await createAuthenticatedServerClient();
+  const { data: rpcResult, error } = await supabase.rpc("soft_delete_academic_setup_record", {
+    p_entity: "HOUSE",
+    p_id: data.id,
+    p_reason: data.reason ?? null,
+  });
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
+  const payload =
+    rpcResult && typeof rpcResult === "object" ? (rpcResult as SoftDeleteRpcPayload) : null;
+  if (!payload?.ok || payload.id !== data.id) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still be active.",
+    );
+  }
+  const { data: verified, error: verifyError } = await supabase
+    .from("academic_houses")
+    .select("id, deleted_at")
+    .eq("id", data.id)
+    .maybeSingle();
+  if (verifyError) {
+    mapCampusSetupError(verifyError);
+    mapMasterWriteError(verifyError);
+  }
+  if (!verified || verified.deleted_at == null) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still be active.",
+    );
+  }
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: session.roles[0] ?? null,
+    action: "MASTER_DELETED",
+    entityType: "HOUSE",
+    entityId: data.id,
+    before: { id: data.id, name: payload.name ?? null },
+    after: { deleted_at: verified.deleted_at },
+  });
+  return { id: data.id, name: payload.name ?? null };
+}
+
+export async function restoreAcademicSetupMaster(
+  tab: DeletableAcademicTab,
+  input: unknown,
+) {
+  const session = await requireManager();
+  const data = parseOrThrow(restoreMasterInputSchema, input);
+  if (tab === "batches" || tab === "sections") {
+    await resolveSetupCampus(readClientCampusId(input));
+  }
+  const entity = DELETE_ENTITY_BY_TAB[tab];
+  const supabase = await createAuthenticatedServerClient();
+  const { data: rpcResult, error } = await supabase.rpc("restore_academic_setup_record", {
     p_entity: entity,
     p_id: data.id,
   });
@@ -1269,20 +1458,14 @@ export async function deleteAcademicSetupMaster(
   if (!payload?.ok || payload.id !== data.id) {
     throw new AppError(
       "INTERNAL_ERROR",
-      "Deletion did not complete. The record may still exist.",
+      "Restore did not complete. The record may still be deleted.",
     );
   }
 
-  // Confirm the row is gone before returning success to the UI.
-  const table =
-    tab === "academic-years"
-      ? "academic_years"
-      : tab === "specializations"
-        ? "specializations"
-        : tab;
-  const { data: stillThere, error: verifyError } = await supabase
+  const table = TABLE_BY_DELETABLE_TAB[tab];
+  const { data: verified, error: verifyError } = await supabase
     .from(table)
-    .select("id")
+    .select("id, deleted_at")
     .eq("id", data.id)
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
@@ -1290,10 +1473,10 @@ export async function deleteAcademicSetupMaster(
     mapCampusSetupError(verifyError);
     mapMasterWriteError(verifyError);
   }
-  if (stillThere) {
+  if (!verified || verified.deleted_at != null) {
     throw new AppError(
       "INTERNAL_ERROR",
-      "Deletion did not complete. The record may still exist.",
+      "Restore did not complete. The record may still be deleted.",
     );
   }
 
@@ -1301,22 +1484,22 @@ export async function deleteAcademicSetupMaster(
     institutionId: session.user.institution_id,
     actorUserId: session.user.id,
     actorRole: session.roles[0] ?? null,
-    action: "MASTER_DELETED",
+    action: "MASTER_RESTORED",
     entityType: entity,
     entityId: data.id,
-    before: { id: data.id, name: payload.name ?? null },
-    after: null,
+    before: { id: data.id, name: payload.name ?? null, deleted_at: true },
+    after: { deleted_at: null },
   });
 
   return { id: data.id, name: payload.name ?? null, entity };
 }
 
-export async function deleteAcademicHouseRecord(input: unknown) {
+export async function restoreAcademicHouseRecord(input: unknown) {
   const session = await requireManager();
-  const data = parseOrThrow(deleteMasterInputSchema, input);
+  const data = parseOrThrow(restoreMasterInputSchema, input);
   await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
-  const { data: rpcResult, error } = await supabase.rpc("delete_academic_setup_record", {
+  const { data: rpcResult, error } = await supabase.rpc("restore_academic_setup_record", {
     p_entity: "HOUSE",
     p_id: data.id,
   });
@@ -1331,33 +1514,150 @@ export async function deleteAcademicHouseRecord(input: unknown) {
   if (!payload?.ok || payload.id !== data.id) {
     throw new AppError(
       "INTERNAL_ERROR",
-      "Deletion did not complete. The record may still exist.",
+      "Restore did not complete. The record may still be deleted.",
     );
   }
-  const { data: stillThere, error: verifyError } = await supabase
+  const { data: verified, error: verifyError } = await supabase
     .from("academic_houses")
-    .select("id")
+    .select("id, deleted_at")
     .eq("id", data.id)
     .maybeSingle();
   if (verifyError) {
     mapCampusSetupError(verifyError);
     mapMasterWriteError(verifyError);
   }
-  if (stillThere) {
+  if (!verified || verified.deleted_at != null) {
     throw new AppError(
       "INTERNAL_ERROR",
-      "Deletion did not complete. The record may still exist.",
+      "Restore did not complete. The record may still be deleted.",
     );
   }
   await writeAuditLog({
     institutionId: session.user.institution_id,
     actorUserId: session.user.id,
     actorRole: session.roles[0] ?? null,
-    action: "MASTER_DELETED",
+    action: "MASTER_RESTORED",
     entityType: "HOUSE",
     entityId: data.id,
-    before: { id: data.id, name: payload.name ?? null },
-    after: null,
+    before: { id: data.id, name: payload.name ?? null, deleted_at: true },
+    after: { deleted_at: null },
   });
   return { id: data.id, name: payload.name ?? null };
+}
+
+export async function listDeletedAcademicSetupRecords(): Promise<DeletedAcademicSetupRecord[]> {
+  const session = await requireManager();
+  const campus = await resolveSetupCampus();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+
+  const queries = DELETED_RECORD_SOURCES.map((source) => {
+    let request = supabase
+      .from(source.table)
+      .select(source.select as string)
+      .eq("institution_id", institutionId)
+      .not("deleted_at", "is", null)
+      .limit(500);
+    if (source.campusScoped) {
+      request = request.eq("campus_id", campus.id);
+    }
+    return request.then((result) => ({
+      source,
+      data: ((result.data ?? []) as unknown) as Array<Record<string, unknown>>,
+      error: result.error,
+    }));
+  });
+
+  const results = await Promise.all(queries);
+  for (const result of results) {
+    if (result.error) {
+      logger.error("Deleted Academic Setup list failed", {
+        table: result.source.table,
+        code: result.error.code,
+      });
+      mapCampusSetupError(result.error);
+      mapMasterWriteError(result.error);
+      throw new AppError("INTERNAL_ERROR", "Deleted Academic Setup records could not be loaded.");
+    }
+  }
+
+  const rows: Array<{
+    id: string;
+    entity: string;
+    category: string;
+    name: string;
+    code: string | null;
+    campusId: string | null;
+    deletedAt: string;
+    deletedBy: string | null;
+    deletionReason: string | null;
+  }> = [];
+
+  for (const result of results) {
+    for (const record of result.data) {
+      const deletedAt = record.deleted_at;
+      if (typeof deletedAt !== "string" || !deletedAt) continue;
+      const campusId =
+        typeof record.campus_id === "string" && record.campus_id.length > 0
+          ? record.campus_id
+          : null;
+      if (result.source.campusScoped && !visibleInNormalSetupList(campusId, campus.id)) {
+        continue;
+      }
+      rows.push({
+        id: String(record.id),
+        entity: result.source.entity,
+        category: result.source.category,
+        name: String(record.name ?? "—"),
+        code: typeof record.code === "string" ? record.code : null,
+        campusId,
+        deletedAt,
+        deletedBy: typeof record.deleted_by === "string" ? record.deleted_by : null,
+        deletionReason:
+          typeof record.deletion_reason === "string" ? record.deletion_reason : null,
+      });
+    }
+  }
+
+  const userIds = [...new Set(rows.map((row) => row.deletedBy).filter(Boolean))] as string[];
+  const campusIds = [...new Set(rows.map((row) => row.campusId).filter(Boolean))] as string[];
+  const [usersResult, campusesResult] = await Promise.all([
+    userIds.length > 0
+      ? supabase.from("users").select("id, full_name, email").in("id", userIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; full_name: string | null; email: string | null }>, error: null }),
+    campusIds.length > 0
+      ? supabase.from("campuses").select("id, name").in("id", campusIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string | null }>, error: null }),
+  ]);
+
+  const deletedByNames = new Map<string, string>();
+  for (const user of usersResult.data ?? []) {
+    const label =
+      (typeof user.full_name === "string" && user.full_name.trim()) ||
+      (typeof user.email === "string" && user.email.trim()) ||
+      "Unknown";
+    deletedByNames.set(user.id, label);
+  }
+  const campusNames = new Map<string, string>();
+  for (const campusRow of campusesResult.data ?? []) {
+    campusNames.set(campusRow.id, String(campusRow.name ?? "Campus"));
+  }
+  // Always include the actor campus name for campus-scoped rows.
+  campusNames.set(campus.id, campus.name);
+
+  return rows
+    .map((row) => ({
+      id: row.id,
+      entity: row.entity,
+      category: row.category,
+      name: row.name,
+      code: row.code,
+      campusId: row.campusId,
+      campusName: row.campusId ? (campusNames.get(row.campusId) ?? null) : null,
+      deletedAt: row.deletedAt,
+      deletedBy: row.deletedBy,
+      deletedByName: row.deletedBy ? (deletedByNames.get(row.deletedBy) ?? null) : null,
+      deletionReason: row.deletionReason,
+    }))
+    .sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
 }

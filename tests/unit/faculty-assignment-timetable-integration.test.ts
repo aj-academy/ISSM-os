@@ -109,6 +109,8 @@ function makeChain(result: unknown) {
     "update",
     "eq",
     "in",
+    "is",
+    "not",
     "order",
     "limit",
     "range",

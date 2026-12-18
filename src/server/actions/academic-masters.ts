@@ -13,6 +13,7 @@ import {
   createSubject,
   deleteAcademicSetupMaster,
   linkProgrammeToAcademicYear,
+  restoreAcademicSetupMaster,
   setAcademicYearStatus,
   setBatchStatus,
   setProgrammeStatus,
@@ -195,6 +196,25 @@ export async function deleteAcademicSetupMasterAction(formData: FormData) {
   }
   return run("Record deleted successfully.", () =>
     deleteAcademicSetupMaster(tab, formObject(formData)),
+  );
+}
+
+export async function restoreAcademicSetupMasterAction(formData: FormData) {
+  const tab = String(formData.get("tab") ?? "") as DeletableAcademicTab;
+  const allowed: DeletableAcademicTab[] = [
+    "programmes",
+    "academic-years",
+    "batches",
+    "semesters",
+    "sections",
+    "subjects",
+    "specializations",
+  ];
+  if (!allowed.includes(tab)) {
+    return { ok: false as const, message: "Unsupported Academic Setup restore target." };
+  }
+  return run("Record restored successfully.", () =>
+    restoreAcademicSetupMaster(tab, formObject(formData)),
   );
 }
 

@@ -80,6 +80,7 @@ export async function listAcademicMasters<T>(
     .from(table)
     .select("*", { count: "exact" })
     .eq("institution_id", session.user.institution_id)
+    .is("deleted_at", null)
     .order("updated_at", { ascending: false })
     .range(from, to);
 
@@ -106,7 +107,8 @@ export async function listAcademicMasters<T>(
         let recount = supabase
           .from(table)
           .select("id", { count: "exact", head: true })
-          .eq("institution_id", session.user.institution_id);
+          .eq("institution_id", session.user.institution_id)
+          .is("deleted_at", null);
         if (masterCampusId) recount = recount.eq("campus_id", masterCampusId);
         if (query.status !== "ALL") recount = recount.eq("status", query.status);
         const { count: headCount } = await recount;
@@ -194,6 +196,7 @@ export async function listMasterOptions(
       .select("id, name, code")
       .eq("institution_id", institutionId)
       .eq("status", "ACTIVE")
+      .is("deleted_at", null)
       .order("name")
       .limit(200),
     supabase
@@ -201,6 +204,7 @@ export async function listMasterOptions(
       .select("id, name, code, starts_on, ends_on")
       .eq("institution_id", institutionId)
       .eq("status", "ACTIVE")
+      .is("deleted_at", null)
       .order("starts_on", { ascending: false })
       .limit(200),
     supabase
@@ -208,6 +212,7 @@ export async function listMasterOptions(
       .select("id, name, code, programme_id, academic_year_id")
       .eq("institution_id", institutionId)
       .eq("status", "ACTIVE")
+      .is("deleted_at", null)
       .order("name")
       .limit(200),
     supabase
@@ -215,6 +220,7 @@ export async function listMasterOptions(
       .select("id, name, programme_id, sequence_no")
       .eq("institution_id", institutionId)
       .eq("status", "ACTIVE")
+      .is("deleted_at", null)
       .order("sequence_no")
       .limit(200),
     supabase
@@ -222,12 +228,14 @@ export async function listMasterOptions(
       .select("id, name, batch_id, semester_id")
       .eq("institution_id", institutionId)
       .eq("status", "ACTIVE")
+      .is("deleted_at", null)
       .limit(500),
     supabase
       .from("specializations")
       .select("id, name, code, programme_id")
       .eq("institution_id", institutionId)
       .eq("status", "ACTIVE")
+      .is("deleted_at", null)
       .limit(200),
     includeSectionEnrolmentCounts
       ? supabase
@@ -353,6 +361,7 @@ export async function listSetupDisplayOptions(
           .select("id, name, code")
           .eq("institution_id", institutionId)
           .eq("status", "ACTIVE")
+          .is("deleted_at", null)
           .order("name")
           .limit(200)
       : Promise.resolve({ data: [], error: null }),
@@ -362,6 +371,7 @@ export async function listSetupDisplayOptions(
           .select("id, name, code, starts_on, ends_on")
           .eq("institution_id", institutionId)
           .eq("status", "ACTIVE")
+          .is("deleted_at", null)
           .order("starts_on", { ascending: false })
           .limit(200)
       : Promise.resolve({ data: [], error: null }),
@@ -372,6 +382,7 @@ export async function listSetupDisplayOptions(
             .select("id, name, code, programme_id, academic_year_id")
             .eq("institution_id", institutionId)
             .eq("status", "ACTIVE")
+            .is("deleted_at", null)
             .order("name")
             .limit(200);
           if (actorCampusId) request = request.eq("campus_id", actorCampusId);
@@ -384,6 +395,7 @@ export async function listSetupDisplayOptions(
           .select("id, name, programme_id, sequence_no")
           .eq("institution_id", institutionId)
           .eq("status", "ACTIVE")
+          .is("deleted_at", null)
           .order("sequence_no")
           .limit(200)
       : Promise.resolve({ data: [], error: null }),
@@ -393,6 +405,7 @@ export async function listSetupDisplayOptions(
           .select("id, name, code, programme_id")
           .eq("institution_id", institutionId)
           .eq("status", "ACTIVE")
+          .is("deleted_at", null)
           .limit(200)
       : Promise.resolve({ data: [], error: null }),
     needSyllabus

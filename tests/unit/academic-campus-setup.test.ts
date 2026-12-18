@@ -79,7 +79,7 @@ function builder(table: string) {
   const state = tables.get(table) ?? { row: null, rows: [], error: null };
   const api: Record<string, unknown> = {};
   const chain = () => api;
-  for (const method of ["select", "eq", "in", "order", "limit", "neq", "range"]) {
+  for (const method of ["select", "eq", "in", "order", "limit", "neq", "range", "is", "not"]) {
     api[method] = vi.fn(chain);
   }
   api.or = vi.fn(chain);
