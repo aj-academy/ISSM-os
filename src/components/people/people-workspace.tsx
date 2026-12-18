@@ -1807,7 +1807,7 @@ export function PeopleWorkspace({
 
       {confirmDelete ? (
         <AcademicDialog
-          title={`Delete ${kind === "students" ? "student" : "faculty"}?`}
+          title={`Deactivate ${kind === "students" ? "student" : "faculty"}?`}
           description="This record will be deactivated and kept in history. It will no longer be available for active Academic operations."
           size="sm"
           onClose={() => setConfirmDelete(null)}
@@ -2043,7 +2043,7 @@ function DeleteConfirmButton({
         disabled={pending}
         className="bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
        loading={pending} loadingLabel="Working...">
-        Delete
+        Deactivate
       </Button>
       {result && !result.ok ? <p className="mt-2 text-xs text-destructive">{result.message}</p> : null}
     </form>

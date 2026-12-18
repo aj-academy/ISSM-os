@@ -110,6 +110,10 @@ export const archiveInputSchema = z.object({
   nextStatus: z.enum(["ACTIVE", "ARCHIVED"]),
 });
 
+export const deleteMasterInputSchema = z.object({
+  id: uuidField,
+});
+
 export function zodFieldErrors(error: z.ZodError) {
   const fieldErrors: Record<string, string> = {};
   for (const issue of error.issues) {

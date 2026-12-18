@@ -62,7 +62,7 @@ describe("academics action feedback", () => {
       "Unable to save.",
     );
     expect(academicFeedbackMessage("permission denied for table subjects", "Unable to save.")).toBe(
-      "You do not have permission to perform this action.",
+      "You do not have permission to manage this record.",
     );
     expect(academicFeedbackMessage("duplicate key value violates unique constraint", "Unable to save.")).toBe(
       "This record already exists.",

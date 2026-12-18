@@ -15,6 +15,7 @@ import {
   academicYearInputSchema,
   archiveInputSchema,
   batchInputSchema,
+  deleteMasterInputSchema,
   linkProgrammeAcademicYearSchema,
   programmeInputSchema,
   sectionInputSchema,
@@ -85,6 +86,19 @@ async function audit(
   });
 }
 
+function throwArchiveDependencyError(
+  table: string,
+  error: { code?: string; message?: string },
+): never {
+  logger.error("Archive dependency check failed", { table, code: error.code });
+  mapCampusSetupError(error);
+  mapMasterWriteError(error);
+  throw new AppError(
+    "FORBIDDEN",
+    "You do not have permission to inspect dependent academic records for this archive.",
+  );
+}
+
 async function countActive(
   supabase: Client,
   table: string,
@@ -97,8 +111,7 @@ async function countActive(
     .eq(column, id)
     .eq("status", "ACTIVE");
   if (error) {
-    logger.error("Archive dependency check failed", { table, code: error.code });
-    throw new AppError("INTERNAL_ERROR");
+    throwArchiveDependencyError(table, error);
   }
   return count ?? 0;
 }
@@ -123,8 +136,7 @@ async function countByValuesAndStatus(
   }
   const { count, error } = await query;
   if (error) {
-    logger.error("Archive dependency check failed", { table, code: error.code });
-    throw new AppError("INTERNAL_ERROR");
+    throwArchiveDependencyError(table, error);
   }
   return count ?? 0;
 }
@@ -135,6 +147,7 @@ async function archiveUnusedLinkedBatches(
   filterColumn: "academic_year_id" | "programme_id",
   parentId: string,
   parentLabel: string,
+  options?: { dryRun?: boolean },
 ) {
   const { data: activeBatches, error } = await supabase
     .from("batches")
@@ -144,7 +157,12 @@ async function archiveUnusedLinkedBatches(
     .eq("status", "ACTIVE");
   if (error) {
     logger.error("Linked batch lookup failed during archive", { filterColumn, code: error.code });
-    throw new AppError("INTERNAL_ERROR");
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to inspect linked programme cohorts for this archive.",
+    );
   }
   const batchIds = (activeBatches ?? []).map((row) => String(row.id));
   if (batchIds.length === 0) return;
@@ -173,6 +191,8 @@ async function archiveUnusedLinkedBatches(
       `Cannot archive this ${parentLabel} while ${activeAssignments} active faculty assignment${activeAssignments === 1 ? "" : "s"} still reference it.`,
     );
   }
+
+  if (options?.dryRun) return;
 
   const { error: batchArchiveError } = await supabase
     .from("batches")
@@ -257,7 +277,13 @@ export async function setProgrammeStatus(input: unknown) {
         "Cannot archive this programme while active semesters, subjects, or specializations exist. Archive them first.",
       );
     }
+    // Validate linked cohorts first; archive the programme, then unused cohorts.
+    await archiveUnusedLinkedBatches(session, supabase, "programme_id", data.id, "programme", {
+      dryRun: true,
+    });
+    const row = await setStatus(session, supabase, "programmes", "PROGRAMME", data.id, data.nextStatus);
     await archiveUnusedLinkedBatches(session, supabase, "programme_id", data.id, "programme");
+    return row;
   }
   return setStatus(session, supabase, "programmes", "PROGRAMME", data.id, data.nextStatus);
 }
@@ -601,7 +627,24 @@ export async function setAcademicYearStatus(input: unknown) {
       "academic_year_id",
       data.id,
       "academic year",
+      { dryRun: true },
     );
+    const row = await setStatus(
+      session,
+      supabase,
+      "academic_years",
+      "ACADEMIC_YEAR",
+      data.id,
+      data.nextStatus,
+    );
+    await archiveUnusedLinkedBatches(
+      session,
+      supabase,
+      "academic_year_id",
+      data.id,
+      "academic year",
+    );
+    return row;
   }
   return setStatus(session, supabase, "academic_years", "ACADEMIC_YEAR", data.id, data.nextStatus);
 }
@@ -1185,4 +1228,136 @@ async function setStatus(
     row ?? undefined,
   );
   return row;
+}
+
+const DELETE_ENTITY_BY_TAB = {
+  programmes: "PROGRAMME",
+  "academic-years": "ACADEMIC_YEAR",
+  batches: "BATCH",
+  semesters: "SEMESTER",
+  sections: "SECTION",
+  subjects: "SUBJECT",
+  specializations: "SPECIALIZATION",
+} as const;
+
+export type DeletableAcademicTab = keyof typeof DELETE_ENTITY_BY_TAB;
+
+/** Permanent Academic Setup deletion via SECURITY DEFINER RPC (no table DELETE grant). */
+export async function deleteAcademicSetupMaster(
+  tab: DeletableAcademicTab,
+  input: unknown,
+) {
+  const session = await requireManager();
+  const data = parseOrThrow(deleteMasterInputSchema, input);
+  if (tab === "batches" || tab === "sections") {
+    await resolveSetupCampus(readClientCampusId(input));
+  }
+  const entity = DELETE_ENTITY_BY_TAB[tab];
+  const supabase = await createAuthenticatedServerClient();
+  const { data: rpcResult, error } = await supabase.rpc("delete_academic_setup_record", {
+    p_entity: entity,
+    p_id: data.id,
+  });
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
+  const payload =
+    rpcResult && typeof rpcResult === "object"
+      ? (rpcResult as { ok?: boolean; id?: string; name?: string; entity?: string })
+      : null;
+  if (!payload?.ok || payload.id !== data.id) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still exist.",
+    );
+  }
+
+  // Confirm the row is gone before returning success to the UI.
+  const table =
+    tab === "academic-years"
+      ? "academic_years"
+      : tab === "specializations"
+        ? "specializations"
+        : tab;
+  const { data: stillThere, error: verifyError } = await supabase
+    .from(table)
+    .select("id")
+    .eq("id", data.id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (verifyError) {
+    mapCampusSetupError(verifyError);
+    mapMasterWriteError(verifyError);
+  }
+  if (stillThere) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still exist.",
+    );
+  }
+
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: session.roles[0] ?? null,
+    action: "MASTER_DELETED",
+    entityType: entity,
+    entityId: data.id,
+    before: { id: data.id, name: payload.name ?? null },
+    after: null,
+  });
+
+  return { id: data.id, name: payload.name ?? null, entity };
+}
+
+export async function deleteAcademicHouseRecord(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(deleteMasterInputSchema, input);
+  await resolveSetupCampus(readClientCampusId(input));
+  const supabase = await createAuthenticatedServerClient();
+  const { data: rpcResult, error } = await supabase.rpc("delete_academic_setup_record", {
+    p_entity: "HOUSE",
+    p_id: data.id,
+  });
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
+  const payload =
+    rpcResult && typeof rpcResult === "object"
+      ? (rpcResult as { ok?: boolean; id?: string; name?: string })
+      : null;
+  if (!payload?.ok || payload.id !== data.id) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still exist.",
+    );
+  }
+  const { data: stillThere, error: verifyError } = await supabase
+    .from("academic_houses")
+    .select("id")
+    .eq("id", data.id)
+    .maybeSingle();
+  if (verifyError) {
+    mapCampusSetupError(verifyError);
+    mapMasterWriteError(verifyError);
+  }
+  if (stillThere) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still exist.",
+    );
+  }
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: session.roles[0] ?? null,
+    action: "MASTER_DELETED",
+    entityType: "HOUSE",
+    entityId: data.id,
+    before: { id: data.id, name: payload.name ?? null },
+    after: null,
+  });
+  return { id: data.id, name: payload.name ?? null };
 }

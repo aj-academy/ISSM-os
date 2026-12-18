@@ -97,7 +97,31 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
     );
   }
   if (message.includes("HOUSE_DELETE_FORBIDDEN")) {
-    throw new AppError("VALIDATION_ERROR", "Houses are deactivated instead of deleted.");
+    throw new AppError(
+      "CONFLICT",
+      "Cannot delete this house while protected house rules still apply.",
+    );
+  }
+  if (message.includes("SETUP_DELETE_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "You do not have permission to manage this record.");
+  }
+  if (message.includes("SETUP_DELETE_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "That Academic Setup record was not found.");
+  }
+  if (message.includes("SETUP_DELETE_CAMPUS_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "This record belongs to another campus.");
+  }
+  if (message.includes("SETUP_DELETE_HAS_STUDENTS")) {
+    throw new AppError(
+      "CONFLICT",
+      "Cannot delete because active students are assigned to this house. Reassign those students first.",
+    );
+  }
+  if (message.includes("SETUP_DELETE_HAS_MENTORS")) {
+    throw new AppError(
+      "CONFLICT",
+      "Cannot delete because an active mentor is assigned to this house. Close that assignment first.",
+    );
   }
   if (message.includes("HOUSE_HAS_ACTIVE_STUDENTS")) {
     throw new AppError(

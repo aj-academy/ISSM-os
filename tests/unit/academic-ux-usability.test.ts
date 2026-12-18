@@ -107,7 +107,9 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
 
   it("ACADEMIC-UX-09 Delete requires confirmation", () => {
     expect(people).toContain("confirmDelete");
-    expect(people).toContain("Delete ${kind === \"students\" ? \"student\" : \"faculty\"}?");
+    expect(people).toContain("Deactivate ${kind === \"students\" ? \"student\" : \"faculty\"}?");
+    expect(masters).toContain("title={`Delete ${recordName}?`}");
+    expect(masters).toContain("AcademicConfirmDialog");
     expect(endBtn).toContain("AcademicConfirmDialog");
     expect(endBtn).not.toContain("window.confirm");
   });
