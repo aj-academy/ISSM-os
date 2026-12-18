@@ -3,6 +3,7 @@ import "server-only";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { AppError } from "@/lib/errors/app-error";
 import { isServiceRoleConfigured } from "@/lib/env/server";
+import { authInviteRedirectTo } from "@/lib/env/app-url";
 import {
   dataClassColumnMissing,
   isSyntheticIdentityEmail,
@@ -124,10 +125,10 @@ function inviteSuccessMessage(
   const next =
     nextSteps.length > 0 ? ` Still required: ${nextSteps.join(" ")}` : "";
 
-  if (reused || delivery === "REUSED") {
-    return `User linked successfully. ${accessLine}${roleLine}${next}`;
+  if (delivery === "INVITE_SENT") {
+    return `Account access saved. Account setup email requested successfully. ${accessLine}${roleLine}${next}`;
   }
-  return `User created successfully. Invite sent so they can set their password. ${accessLine}${roleLine}${next}`;
+  return `Existing activated user linked successfully; no new invitation was needed. ${accessLine}${roleLine}${next}`;
 }
 
 export type PlatformInviteClassificationPlan = InvitedUserClassificationPlan;
@@ -261,6 +262,89 @@ async function assignOnboardingRole(input: {
       module: input.module,
     });
   }
+}
+
+/** Auth accounts can predate a new module grant. Reusing an unactivated account
+ * must NOT be presented as a successfully delivered invitation. This uses
+ * Supabase Auth's password-setup/recovery mail, not the CRM email queue. */
+async function dispatchExistingPlatformSetupEmail(input: {
+  userId: string;
+  email: string;
+  module: OsModule;
+}): Promise<"INVITE_SENT" | "REUSED"> {
+  const service = createServiceRoleClient();
+  const { data, error: lookupError } = await service.auth.admin.getUserById(input.userId);
+  if (lookupError || !data?.user || data.user.email?.trim().toLowerCase() !== input.email.trim().toLowerCase()) {
+    throw new AppError("INTERNAL_ERROR", "Unable to verify this user's Auth identity. No email was sent.");
+  }
+  if (data.user.last_sign_in_at) return "REUSED";
+  const { error } = await service.auth.resetPasswordForEmail(input.email, {
+    redirectTo: authInviteRedirectTo(input.module),
+  });
+  if (error) {
+    logger.error("GSA existing-account setup email failed", { code: error.code ?? "auth_email" });
+    throw new AppError("INTERNAL_ERROR", "Account setup email could not be sent. Check Supabase Auth SMTP and use Resend Invitation.");
+  }
+  return "INVITE_SENT";
+}
+
+/** Resend only for an active, same-institution, not-yet-activated account.
+ * Never changes access, passwords, role, status or data classification. */
+export async function resendPlatformUserInvitation(userId: string): Promise<{ message: string }> {
+  const session = await requireGlobalSuperAdmin();
+  const service = createServiceRoleClient();
+  const { data: user, error: userError } = await service.from("users")
+    .select("id, email, institution_id, status, full_name")
+    .eq("id", userId).maybeSingle();
+  if (userError || !user || user.institution_id !== session.user.institution_id) {
+    throw new AppError("NOT_FOUND", "User not found in your institution.");
+  }
+  if (user.status !== "ACTIVE") {
+    throw new AppError("VALIDATION_ERROR", "Activate this account before resending an invitation.");
+  }
+  const { data: grants, error: grantsError } = await service.from("user_module_access")
+    .select("module").eq("institution_id", session.user.institution_id)
+    .eq("user_id", userId).eq("status", "ACTIVE").limit(10);
+  if (grantsError || !grants?.length) {
+    throw new AppError("VALIDATION_ERROR", "This user has no active module access.");
+  }
+  const module = grants.map((grant) => grant.module).find(isOsModule);
+  if (!module) throw new AppError("VALIDATION_ERROR", "No eligible module found for invitation.");
+  const { data: latest, error: latestError } = await service.from("audit_logs")
+    .select("created_at, after_json").eq("institution_id", session.user.institution_id)
+    .eq("entity_id", userId).eq("action", "PLATFORM_USER_INVITATION_RESENT")
+    .order("created_at", { ascending: false }).limit(1);
+  if (latestError) throw new AppError("INTERNAL_ERROR", "Unable to verify invitation cooldown.");
+  const previous = latest?.[0];
+  if (previous?.after_json && (previous.after_json as { delivery?: string }).delivery === "INVITE_SENT" &&
+      Date.now() - Date.parse(previous.created_at) < 5 * 60 * 1000) {
+    throw new AppError("VALIDATION_ERROR", "An account setup email was requested recently. Please wait five minutes before resending.");
+  }
+  let delivery: "INVITE_SENT" | "REUSED" | "FAILED" = "FAILED";
+  try {
+    delivery = await dispatchExistingPlatformSetupEmail({
+      userId, email: user.email, module,
+    });
+  } catch (error) {
+    await writeAuditLog({
+      institutionId: session.user.institution_id,
+      actorUserId: session.user.id,
+      actorRole: "GLOBAL_SUPER_ADMIN" as RoleCode,
+      action: "PLATFORM_USER_INVITATION_RESENT",
+      entityType: "USER", entityId: userId,
+      after: { email: user.email, delivery: "FAILED" },
+    });
+    throw error;
+  }
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: "GLOBAL_SUPER_ADMIN" as RoleCode,
+    action: "PLATFORM_USER_INVITATION_RESENT",
+    entityType: "USER", entityId: userId,
+    after: { email: user.email, delivery },
+  });
+  return { message: delivery === "REUSED" ? "User has already signed in. No invitation was needed." : "Account setup email requested. Please ask the user to check their inbox and spam folder." };
 }
 
 /**
@@ -438,10 +522,22 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
     }
   }
 
+  let delivery: AuthIdentityDelivery = identity.delivery;
+  let invitationError: string | null = null;
+  if (identity.delivery === "REUSED" && grantedModules.length > 0) {
+    try {
+      delivery = await dispatchExistingPlatformSetupEmail({
+        userId: identity.id, email, module: grantedModules[0],
+      });
+    } catch (error) {
+      invitationError = error instanceof AppError ? error.safeMessage : "Account setup email could not be sent. Use Resend Invitation.";
+    }
+  }
+
   const nextSteps = buildInviteNextSteps({ modules: grantedModules, roles: appliedRoles });
-  const partial = failedModules.length > 0;
+  const partial = failedModules.length > 0 || Boolean(invitationError);
   const baseMessage = inviteSuccessMessage(
-    identity.delivery,
+    delivery,
     identity.reused,
     grantedModules,
     appliedRoles,
@@ -451,7 +547,7 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
     ? `${baseMessage} Partial failure: ${failedModules
         .map((item) => `${moduleAccessLabel(item.module)} (${item.stage}) — ${item.message}`)
         .join("; ")}.`
-    : baseMessage;
+    : invitationError ? `${baseMessage} Email problem: ${invitationError}` : baseMessage;
 
   await writeAuditLog({
     institutionId: session.user.institution_id,
@@ -465,7 +561,7 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
       modules: grantedModules,
       module_roles: appliedRoles,
       campus_ids: requestedCampusIds,
-      delivery: identity.delivery,
+      delivery: invitationError ? "FAILED" : delivery,
       reused: identity.reused,
       provisioned: identity.provisioned,
       partial,
@@ -481,7 +577,7 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
   return {
     userId: identity.id,
     email: identity.email,
-    delivery: identity.delivery,
+    delivery,
     reused: identity.reused,
     provisioned: identity.provisioned,
     modules: grantedModules,
