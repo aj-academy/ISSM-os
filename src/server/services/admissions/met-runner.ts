@@ -398,6 +398,7 @@ export async function createMetAttemptAndInvite(
           channel: "EMAIL",
           recipientType: "APPLICANT",
           applicationId: input.applicationId,
+          idempotencyKey: `met-invitation:${attempt.id}`,
           variableOverrides: {
             assessment_url: metUrl,
           },

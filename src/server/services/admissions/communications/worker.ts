@@ -746,6 +746,7 @@ async function jobDeliveryDecision(
     leadId: job.lead_id,
     applicationId: job.application_id,
     triggerSource: job.trigger_source,
+    jobScopeId: (job as { scope_id?: string | null }).scope_id ?? null,
   });
 }
 

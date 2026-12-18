@@ -7,9 +7,42 @@ import {
   liveDeliveryDecision,
   type StoredClassRead,
 } from "@/lib/identity/live-delivery";
+import { isTrustedExternalRealLeadOrigin } from "@/server/services/notifications/lead-operational-notifications";
 import type { createServiceRoleClient } from "@/server/db/service-role-client";
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
+
+const PUBLIC_APPLICATION_CHANNELS = new Set(["WEBSITE", "ONLINE", "STUDENT_PORTAL"]);
+
+async function readDataScopeKind(
+  service: ServiceClient,
+  scopeId: string | null | undefined,
+): Promise<"REAL" | "TEST" | null> {
+  if (!scopeId) return null;
+  const scope = await service.from("data_scopes").select("kind").eq("id", scopeId).maybeSingle();
+  if (scope.error || !scope.data) return null;
+  const kind = String((scope.data as { kind?: string | null }).kind ?? "")
+    .trim()
+    .toUpperCase();
+  return kind === "REAL" || kind === "TEST" ? kind : null;
+}
+
+async function readUserDataClass(
+  service: ServiceClient,
+  userId: string | null | undefined,
+): Promise<string | null> {
+  if (!userId) return null;
+  const { data, error } = await service
+    .from("users")
+    .select("data_class")
+    .eq("id", userId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const value = String((data as { data_class?: string | null }).data_class ?? "")
+    .trim()
+    .toUpperCase();
+  return value || null;
+}
 
 export async function readParentScope(
   service: ServiceClient,
@@ -17,7 +50,11 @@ export async function readParentScope(
   id: string | null,
 ): Promise<StoredClassRead | null> {
   if (!id) return null;
-  const row = await service.from(table).select("scope_id").eq("id", id).maybeSingle();
+  const selectColumns =
+    table === "admission_leads"
+      ? "scope_id, created_by, source"
+      : "scope_id, created_by, application_channel";
+  const row = await service.from(table).select(selectColumns).eq("id", id).maybeSingle();
   if (
     dataClassColumnMissing(row.error) ||
     row.error?.code === "42703" ||
@@ -26,14 +63,43 @@ export async function readParentScope(
     return { readable: false, dataClass: null };
   }
   if (row.error || !row.data) return { readable: true, dataClass: null };
-  const scopeId = (row.data as { scope_id?: string | null }).scope_id;
-  if (!scopeId) return { readable: true, dataClass: null };
-  const scope = await service.from("data_scopes").select("kind").eq("id", scopeId).maybeSingle();
-  if (scope.error || !scope.data) return { readable: true, dataClass: null };
-  const kind = String((scope.data as { kind?: string | null }).kind ?? "")
-    .trim()
-    .toUpperCase();
-  if (kind === "REAL" || kind === "TEST") return { readable: true, dataClass: kind };
+  const record = row.data as {
+    scope_id?: string | null;
+    created_by?: string | null;
+    source?: string | null;
+    application_channel?: string | null;
+  };
+  if (record.scope_id) {
+    const kind = await readDataScopeKind(service, record.scope_id);
+    return { readable: true, dataClass: kind };
+  }
+  // Unscoped legacy or service-role row: verify provenance without guessing.
+  if (record.created_by) {
+    const creatorClass = await readUserDataClass(service, record.created_by);
+    if (creatorClass === "TEST" || creatorClass === "REAL") {
+      return { readable: true, dataClass: creatorClass };
+    }
+    return { readable: true, dataClass: null };
+  }
+  if (table === "admission_applications") {
+    const channel = String(record.application_channel ?? "").trim().toUpperCase();
+    if (PUBLIC_APPLICATION_CHANNELS.has(channel)) {
+      return { readable: true, dataClass: "REAL" };
+    }
+    return { readable: true, dataClass: null };
+  }
+  if (isTrustedExternalRealLeadOrigin({ source: record.source ?? null, createdBy: null })) {
+    const { data: testIntake } = await service
+      .from("admission_integration_intake_events")
+      .select("id")
+      .eq("lead_id", id)
+      .eq("is_test", true)
+      .limit(1);
+    if (Array.isArray(testIntake) && testIntake.length > 0) {
+      return { readable: true, dataClass: "TEST" };
+    }
+    return { readable: true, dataClass: "REAL" };
+  }
   return { readable: true, dataClass: null };
 }
 
@@ -44,16 +110,20 @@ export async function communicationDeliveryDecision(
     leadId: string | null;
     applicationId: string | null;
     triggerSource: string | null;
+    jobScopeId?: string | null;
   },
 ) {
-  const parent = combineParentReads([
-    await readParentScope(service, "admission_leads", input.leadId),
-    await readParentScope(service, "admission_applications", input.applicationId),
+  const [leadScope, appScope, jobScopeKind] = await Promise.all([
+    readParentScope(service, "admission_leads", input.leadId),
+    readParentScope(service, "admission_applications", input.applicationId),
+    readDataScopeKind(service, input.jobScopeId ?? null),
   ]);
+  const parent = combineParentReads([leadScope, appScope]);
   if (!input.creatorUserId) {
     return liveDeliveryDecision({
       creator: null,
       recipient: null,
+      recordClass: jobScopeKind,
       parent,
       triggerSource: input.triggerSource,
     });
@@ -72,6 +142,7 @@ export async function communicationDeliveryDecision(
         error || !data ? null : ((data as { data_class?: string | null }).data_class ?? null),
     },
     recipient: null,
+    recordClass: jobScopeKind,
     parent,
     triggerSource: input.triggerSource,
   });

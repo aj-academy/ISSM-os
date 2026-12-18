@@ -405,6 +405,54 @@ describe("P0 — manual jobs derive recipients from institution-verified records
       createManualJob({ templateId: TPL_A, channel: "EMAIL", recipientType: "CUSTOM_EMAIL", leadId: LEAD_A, customEmail: "bad@" }),
     ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
   });
+
+  it("manual MET invitation degrades cleanly when created_by_user_id/manual_stage columns lag in schema cache", async () => {
+    const origFrom = h.client.from.bind(h.client);
+    let firstInsert = true;
+    const spy = vi.spyOn(h.client, "from").mockImplementation((table: string) => {
+      const builder = origFrom(table);
+      if (table !== "admission_communication_jobs") return builder;
+      const origInsert = builder.insert.bind(builder);
+      builder.insert = ((row: Record<string, unknown>) => {
+        if (firstInsert && ("created_by_user_id" in row || "manual_stage" in row)) {
+          firstInsert = false;
+          return {
+            select: () => ({
+              single: async () => ({
+                data: null,
+                error: {
+                  code: "PGRST204",
+                  message: "Could not find the 'created_by_user_id' column of 'admission_communication_jobs' in the schema cache",
+                },
+              }),
+            }),
+          } as never;
+        }
+        return origInsert(row);
+      }) as typeof builder.insert;
+      return builder;
+    });
+
+    try {
+      const { createManualJob } = await import("@/server/services/admissions/communications/jobs");
+      const created = await createManualJob({
+        templateId: TPL_A,
+        channel: "EMAIL",
+        recipientType: "APPLICANT",
+        applicationId: APP_A,
+        idempotencyKey: "met-invitation:attempt-1",
+        variableOverrides: { assessment_url: "https://issm.example/met/secret-token" },
+      });
+      expect(created).toMatchObject({
+        institution_id: INST_A,
+        application_id: APP_A,
+        idempotency_key: "met-invitation:attempt-1",
+        trigger_source: "MANUAL",
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("P1 — manual retry re-queues the same job without erasing history", () => {
@@ -446,5 +494,109 @@ describe("P1 — manual retry re-queues the same job without erasing history", (
     const { retryCommunicationJob } = await import("@/server/services/admissions/communications/jobs");
     await expect(retryCommunicationJob("job-retry")).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(h.client.db.tables.admission_communication_jobs![0]!.status).toBe("FAILED");
+  });
+});
+
+describe("P0 — automated delivery REAL/TEST scope verification", () => {
+  const REAL_SCOPE_A = "aaaaaaaa-9999-4000-8000-000000000001";
+  const TEST_SCOPE_A = "aaaaaaaa-9999-4000-8000-000000000002";
+
+  beforeEach(() => {
+    h.client.db.tables.data_scopes = [
+      { id: REAL_SCOPE_A, institution_id: INST_A, kind: "REAL" },
+      { id: TEST_SCOPE_A, institution_id: INST_A, kind: "TEST" },
+    ];
+    h.client.db.tables.admission_integration_intake_events = [];
+  });
+
+  it("delivers automated email for a website application even when scope_id is null", async () => {
+    h.client.db.tables.admission_applications![0]!.scope_id = null;
+    h.client.db.tables.admission_applications![0]!.created_by = null;
+    h.client.db.tables.admission_applications![0]!.application_channel = "WEBSITE";
+
+    const summary = await runWorkerWith(
+      job({
+        created_by_user_id: null,
+        lead_id: null,
+        application_id: APP_A,
+        recipient_type: "APPLICANT",
+        recipient_key: `applicant:${APPLICANT_A}:email`,
+        trigger_source: "AUTOMATION",
+      }),
+    );
+    expect(summary.sent).toBe(1);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("delivers automated email for a converted application when lead.scope_id is null and application is REAL", async () => {
+    h.client.db.tables.admission_leads![0]!.scope_id = null;
+    h.client.db.tables.admission_applications![0]!.scope_id = REAL_SCOPE_A;
+
+    const summary = await runWorkerWith(
+      job({
+        created_by_user_id: null,
+        lead_id: LEAD_A,
+        application_id: APP_A,
+        recipient_type: "APPLICANT",
+        recipient_key: `applicant:${APPLICANT_A}:email`,
+        trigger_source: "AUTOMATION",
+      }),
+    );
+    expect(summary.sent).toBe(1);
+    expect(h.sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed for TEST-scoped applications or TEST-scoped leads", async () => {
+    h.client.db.tables.admission_applications![0]!.scope_id = TEST_SCOPE_A;
+    const appSummary = await runWorkerWith(
+      job({
+        created_by_user_id: null,
+        lead_id: null,
+        application_id: APP_A,
+        recipient_type: "APPLICANT",
+        recipient_key: `applicant:${APPLICANT_A}:email`,
+        trigger_source: "AUTOMATION",
+      }),
+    );
+    expect(appSummary.sent).toBe(0);
+    expect(appSummary.failed).toBe(1);
+    expect(h.failed[0]!.p_error_message).toBe("TEST scope cannot send live messages.");
+
+    h.failed = [];
+    h.client.db.tables.admission_leads![0]!.scope_id = TEST_SCOPE_A;
+    h.client.db.tables.admission_applications![0]!.scope_id = REAL_SCOPE_A;
+    const leadTestSummary = await runWorkerWith(
+      job({
+        created_by_user_id: null,
+        lead_id: LEAD_A,
+        application_id: APP_A,
+        recipient_type: "APPLICANT",
+        recipient_key: `applicant:${APPLICANT_A}:email`,
+        trigger_source: "AUTOMATION",
+      }),
+    );
+    expect(leadTestSummary.sent).toBe(0);
+    expect(leadTestSummary.failed).toBe(1);
+    expect(h.failed[0]!.p_error_message).toBe("TEST scope cannot send live messages.");
+  });
+
+  it("fails closed when neither scope nor trusted provenance can verify REAL", async () => {
+    h.client.db.tables.admission_applications![0]!.scope_id = null;
+    h.client.db.tables.admission_applications![0]!.created_by = null;
+    h.client.db.tables.admission_applications![0]!.application_channel = null;
+
+    const summary = await runWorkerWith(
+      job({
+        created_by_user_id: null,
+        lead_id: null,
+        application_id: APP_A,
+        recipient_type: "APPLICANT",
+        recipient_key: `applicant:${APPLICANT_A}:email`,
+        trigger_source: "AUTOMATION",
+      }),
+    );
+    expect(summary.sent).toBe(0);
+    expect(summary.failed).toBe(1);
+    expect(h.failed[0]!.p_error_message).toBe("Message scope is not verified.");
   });
 });

@@ -118,7 +118,7 @@ describe("admissions lead and conversion email policy", () => {
     },
   );
 
-  it("queues one acknowledgement for a conversion across retries, rule changes and later stages", async () => {
+  it("queues one idempotent submission confirmation for converted-lead and website applications across retries and rule changes", async () => {
     const created = event("APPLICATION_CREATED", { lead_id: leadId, converted_from_lead: true });
     h.db.db.tables.admission_domain_events.push(created);
     expect((await processDomainEvent(created)).jobsCreated).toBe(1);
@@ -126,13 +126,30 @@ describe("admissions lead and conversion email policy", () => {
     h.db.db.tables.admission_automation_rules.find((row) => row.id === "conversion")!.id = "replacement";
     expect((await processDomainEvent(created)).jobsDuplicate).toBe(1);
     expect((await processDomainEvent(event("APPLICATION_STARTED", {}))).jobsCreated).toBe(0);
-    expect((await processDomainEvent(event("APPLICATION_SUBMITTED", {}))).jobsCreated).toBe(0);
-    expect(jobs()).toEqual([expect.objectContaining({
-      rule_id: "conversion",
-      application_id: applicationId,
-      lead_id: leadId,
-      recipient_key: "applicant:applicant:email",
-    })]);
+
+    // Converted-lead application submission still sends one transactional confirmation,
+    // idempotent per application across retries and rule changes.
+    const submitted = event("APPLICATION_SUBMITTED", { lead_id: leadId });
+    expect((await processDomainEvent(submitted)).jobsCreated).toBe(1);
+    expect((await processDomainEvent(submitted)).jobsDuplicate).toBe(1);
+    h.db.db.tables.admission_automation_rules.find((row) => row.id === "submit")!.id = "submit-v2";
+    expect((await processDomainEvent(submitted)).jobsDuplicate).toBe(1);
+
+    expect(jobs()).toEqual([
+      expect.objectContaining({
+        rule_id: "conversion",
+        application_id: applicationId,
+        lead_id: leadId,
+        recipient_key: "applicant:applicant:email",
+      }),
+      expect.objectContaining({
+        rule_id: "submit",
+        application_id: applicationId,
+        lead_id: leadId,
+        recipient_key: "applicant:applicant:email",
+        idempotency_key: `application-submitted-confirmation:${applicationId}`,
+      }),
+    ]);
     expect(h.consent).toHaveBeenCalledWith(expect.objectContaining({
       applicationId,
       leadId,
