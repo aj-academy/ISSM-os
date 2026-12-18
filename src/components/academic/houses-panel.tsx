@@ -666,11 +666,17 @@ function HouseStatusConfirm({
 
         formData.set("status", nextStatus);
 
+        if (house.campusId) formData.set("campusId", String(house.campusId));
+
         void setAcademicHouseStatusAction(formData)
           .then((result) => {
             setPending(false);
             if (result.ok) {
-              toast.success(nextStatus === "INACTIVE" ? "House deactivated." : "House activated.");
+              toast.success(
+                nextStatus === "INACTIVE"
+                  ? "House deactivated successfully."
+                  : "House activated successfully.",
+              );
               onSaved();
             } else {
               toast.error(

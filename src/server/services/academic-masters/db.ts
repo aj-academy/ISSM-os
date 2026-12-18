@@ -16,13 +16,13 @@ export function mapMasterWriteError(error: { code?: string; message?: string }) 
   if (error.code === "42501") {
     throw new AppError(
       "FORBIDDEN",
-      "You do not have permission to modify this record in your current campus scope.",
+      "You do not have permission to manage this record. It may belong to another campus or outside your Academics Admin scope.",
     );
   }
   if (error.code === "PGRST116") {
     throw new AppError(
       "NOT_FOUND",
-      "The record could not be found or is outside your current campus scope.",
+      "This record belongs to another campus or could not be found in your current campus scope.",
     );
   }
   if (error.message?.includes("SECTION_HIERARCHY_MISMATCH")) {

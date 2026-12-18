@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { academicFeedbackMessage } from "@/components/academic/academic-toast";
 import { AppError } from "@/lib/errors/app-error";
 import { mapMasterWriteError } from "@/server/services/academic-masters/db";
 import { mapCampusSetupError } from "@/server/services/academic-mapping/campus-setup";
@@ -16,6 +17,12 @@ const MIGRATION_PATH = resolve(
   process.cwd(),
   "supabase/migrations/20261218140000_academics_admin_write_rls_and_isolation.sql",
 );
+const MASTERS_WRITE_MIGRATION_PATH = resolve(
+  process.cwd(),
+  "supabase/migrations/20261218180000_academic_setup_masters_admin_write.sql",
+);
+const WORKSPACE_PATH = resolve(process.cwd(), "src/components/academic/academic-workspace.tsx");
+const ALLOWLIST_PATH = resolve(process.cwd(), "scripts/production-migration-allowlist.txt");
 
 describe("Academics Admin deletion RLS, dual-campus & TEST/REAL isolation migration", () => {
   const sql = readFileSync(MIGRATION_PATH, "utf8");
@@ -57,6 +64,40 @@ describe("Academics Admin deletion RLS, dual-campus & TEST/REAL isolation migrat
   });
 });
 
+describe("Academic Setup institution-master write migration", () => {
+  const sql = readFileSync(MASTERS_WRITE_MIGRATION_PATH, "utf8");
+  const allowlist = readFileSync(ALLOWLIST_PATH, "utf8");
+  const workspace = readFileSync(WORKSPACE_PATH, "utf8");
+
+  it("grants explicit Academics Admin write on programmes, years, semesters, subjects, specializations", () => {
+    for (const policy of [
+      "programmes_write_academic_admin",
+      "academic_years_write_academic_admin",
+      "semesters_write_academic_admin",
+      "subjects_write_academic_admin",
+      "specializations_write_academic_admin",
+    ]) {
+      expect(sql).toContain(`create policy ${policy}`);
+    }
+    expect(sql).toContain("public.is_academic_admin()");
+    expect(sql).toContain("not (select public.is_global_super_admin())");
+    expect(sql).toContain("public.is_global_super_admin()");
+  });
+
+  it("reasserts campus-scoped batches/sections write and is allowlisted", () => {
+    expect(sql).toContain("create policy batches_write_academic_admin_campus");
+    expect(sql).toContain("create policy sections_write_academic_admin_campus");
+    expect(allowlist).toContain("20261218180000_academic_setup_masters_admin_write.sql");
+  });
+
+  it("passes SoftDesk campus into archive FormData and labels Archive accurately", () => {
+    expect(workspace).toContain("formData.set(\"campusId\", campusId)");
+    expect(workspace).toContain('title="Archive this record?"');
+    expect(workspace).toContain('confirmLabel="Archive"');
+    expect(workspace).toContain('data-action={nextStatus === "ARCHIVED" ? "ARCHIVE" : "REACTIVATE"}');
+  });
+});
+
 describe("Academic Setup & House error mapping (no generic swallowing)", () => {
   it("maps RLS 42501, FK 23503, check 23514, and PGRST116 to specific AppErrors", () => {
     expect(() => mapMasterWriteError({ code: "42501" })).toThrowError(AppError);
@@ -64,7 +105,7 @@ describe("Academic Setup & House error mapping (no generic swallowing)", () => {
       mapMasterWriteError({ code: "42501" });
     } catch (err) {
       expect((err as AppError).code).toBe("FORBIDDEN");
-      expect((err as AppError).safeMessage).toMatch(/permission/i);
+      expect((err as AppError).safeMessage).toMatch(/permission|manage this record|campus/i);
     }
 
     try {
@@ -78,8 +119,29 @@ describe("Academic Setup & House error mapping (no generic swallowing)", () => {
       mapMasterWriteError({ code: "PGRST116" });
     } catch (err) {
       expect((err as AppError).code).toBe("NOT_FOUND");
-      expect((err as AppError).safeMessage).toMatch(/campus scope/i);
+      expect((err as AppError).safeMessage).toMatch(/campus/i);
     }
+  });
+
+  it("preserves specific archive and campus messages in academicFeedbackMessage", () => {
+    expect(
+      academicFeedbackMessage(
+        "Cannot archive this section while 2 active faculty assignments exist. End them first.",
+        "Unable to archive this record. Please try again.",
+      ),
+    ).toMatch(/Cannot archive this section/i);
+    expect(
+      academicFeedbackMessage(
+        "This record belongs to another campus or could not be found in your current campus scope.",
+        "Unable to archive this record. Please try again.",
+      ),
+    ).toMatch(/another campus/i);
+    expect(
+      academicFeedbackMessage(
+        "You do not have permission to manage this record. It may belong to another campus or outside your Academics Admin scope.",
+        "fallback",
+      ),
+    ).toMatch(/manage this record/i);
   });
 
   it("maps HOUSE_HAS_ACTIVE_STUDENTS and HOUSE_HAS_ACTIVE_MENTORS to CONFLICT", () => {

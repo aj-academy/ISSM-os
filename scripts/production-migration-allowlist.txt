@@ -143,3 +143,10 @@
 # Apply-one only, in this order, after ledger reconcile. Do not reapply atomic timetable or class labels.
 20261215210000_academic_teaching_materials.sql
 20261215220000_academics_notification_event_keys.sql
+
+# PR #457 Academics Admin campus write RLS (already applied on Production — keep listed for audit).
+20261218140000_academics_admin_write_rls_and_isolation.sql
+
+# P0 Academic Setup institution-master write RLS for Academics Admin (programmes/years/semesters/subjects/specializations)
+# plus reasserted batches/sections campus write. Apply-one only after owner merge.
+20261218180000_academic_setup_masters_admin_write.sql

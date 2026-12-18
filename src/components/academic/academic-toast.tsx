@@ -185,19 +185,39 @@ export function academicFeedbackMessage(
   const raw = (message ?? "").trim();
   if (!raw) return fallback;
   const lower = raw.toLowerCase();
+  // Preserve specific Academic Setup archive / campus / dependency guidance.
+  if (
+    lower.includes("cannot archive") ||
+    lower.includes("cannot deactivate") ||
+    lower.includes("cannot delete") ||
+    lower.includes("archive ") ||
+    lower.includes("archived successfully") ||
+    lower.includes("another campus") ||
+    lower.includes("campus scope") ||
+    lower.includes("active student") ||
+    lower.includes("active faculty") ||
+    lower.includes("active mentor") ||
+    lower.includes("class teacher") ||
+    lower.includes("timetable") ||
+    lower.includes("dependent") ||
+    lower.includes("referenced by other academic") ||
+    lower.includes("manage this record")
+  ) {
+    return raw.length <= 240 ? raw : `${raw.slice(0, 237)}...`;
+  }
   if (
     lower.includes("permission") ||
     lower.includes("forbidden") ||
     lower.includes("unauthorized") ||
     lower.includes("not allowed")
   ) {
-    return "You do not have permission to perform this action.";
+    return "You do not have permission to manage this record.";
   }
   if (lower.includes("duplicate") || lower.includes("already exists") || lower.includes("unique")) {
     return "This record already exists.";
   }
   if (lower.includes("conflict") || lower.includes("overlap")) {
-    return raw.length <= 120 ? raw : "This change conflicts with an existing record.";
+    return raw.length <= 180 ? raw : "This change conflicts with an existing record.";
   }
   if (
     lower.includes("supabase") ||
@@ -209,5 +229,5 @@ export function academicFeedbackMessage(
   ) {
     return fallback;
   }
-  return raw.length <= 160 ? raw : fallback;
+  return raw.length <= 200 ? raw : fallback;
 }
