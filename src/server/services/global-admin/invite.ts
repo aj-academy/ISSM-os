@@ -307,8 +307,8 @@ export async function resendPlatformUserInvitation(userId: string): Promise<{ me
   if (grantsError || !grants?.length) {
     throw new AppError("VALIDATION_ERROR", "This user has no active module access.");
   }
-  const module = grants.map((grant) => grant.module).find(isOsModule);
-  if (!module) throw new AppError("VALIDATION_ERROR", "No eligible module found for invitation.");
+  const inviteModule = grants.map((grant) => grant.module).find(isOsModule);
+  if (!inviteModule) throw new AppError("VALIDATION_ERROR", "No eligible module found for invitation.");
   const { data: latest, error: latestError } = await service.from("audit_logs")
     .select("created_at, after_json").eq("institution_id", session.user.institution_id)
     .eq("entity_id", userId).eq("action", "PLATFORM_USER_INVITATION_RESENT")
@@ -322,7 +322,7 @@ export async function resendPlatformUserInvitation(userId: string): Promise<{ me
   let delivery: "INVITE_SENT" | "REUSED" | "FAILED" = "FAILED";
   try {
     delivery = await dispatchExistingPlatformSetupEmail({
-      userId, email: user.email, module,
+      userId, email: user.email, module: inviteModule,
     });
   } catch (error) {
     await writeAuditLog({
