@@ -190,6 +190,7 @@ export function academicFeedbackMessage(
     lower.includes("cannot archive") ||
     lower.includes("cannot deactivate") ||
     lower.includes("cannot delete") ||
+    lower.includes("deleted successfully") ||
     lower.includes("archive ") ||
     lower.includes("archived successfully") ||
     lower.includes("another campus") ||

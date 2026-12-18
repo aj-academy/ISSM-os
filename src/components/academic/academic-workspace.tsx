@@ -73,6 +73,7 @@ import {
   createSpecializationAction,
   createSubjectAction,
   linkProgrammeAcademicYearAction,
+  deleteAcademicSetupMasterAction,
   setAcademicYearStatusAction,
   setBatchStatusAction,
   setProgrammeStatusAction,
@@ -162,14 +163,14 @@ const SUCCESS_UPDATE: Record<AcademicTab, string> = {
   specializations: "Specialization updated successfully.",
 };
 
-const SUCCESS_ARCHIVE: Record<AcademicTab, string> = {
-  programmes: "Academic programme archived successfully.",
-  "academic-years": "Academic year archived successfully.",
-  batches: "Cohort archived successfully.",
-  semesters: "Semester archived successfully.",
-  sections: "Section archived successfully.",
-  subjects: "Subject archived successfully.",
-  specializations: "Specialization archived successfully.",
+const SUCCESS_DELETE: Record<AcademicTab, string> = {
+  programmes: "Programme deleted successfully.",
+  "academic-years": "Academic year deleted successfully.",
+  batches: "Cohort deleted successfully.",
+  semesters: "Semester deleted successfully.",
+  sections: "Section deleted successfully.",
+  subjects: "Subject deleted successfully.",
+  specializations: "Specialization deleted successfully.",
 };
 
 const SUCCESS_ACTIVATE: Record<AcademicTab, string> = {
@@ -210,6 +211,16 @@ const statusActions = {
   sections: setSectionStatusAction,
   subjects: setSubjectStatusAction,
   specializations: setSpecializationStatusAction,
+};
+
+const deleteActions = {
+  programmes: deleteAcademicSetupMasterAction,
+  "academic-years": deleteAcademicSetupMasterAction,
+  batches: deleteAcademicSetupMasterAction,
+  semesters: deleteAcademicSetupMasterAction,
+  sections: deleteAcademicSetupMasterAction,
+  subjects: deleteAcademicSetupMasterAction,
+  specializations: deleteAcademicSetupMasterAction,
 };
 
 type Row = Record<string, string | number | null>;
@@ -1262,10 +1273,11 @@ export function AcademicWorkspace({
                     <StatusButton
                       tab={masterTab}
                       id={String(row.id)}
+                      recordName={String(row.name ?? row.code ?? "this record")}
                       campusId={
                         parseCampusIdFromSoftDeskAuthKey(effectiveAuthKey) ?? campusQueryId
                       }
-                      nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
+                      currentStatus={String(row.status ?? "ACTIVE")}
                       onDone={() => {
                         loadedOptionTabsRef.current.clear();
                         pageCacheRef.current.clear();
@@ -1718,14 +1730,16 @@ function MasterFormDialog({
 function StatusButton({
   tab,
   id,
+  recordName,
   campusId,
-  nextStatus,
+  currentStatus,
   onDone,
 }: {
   tab: AcademicTab;
   id: string;
+  recordName: string;
   campusId?: string | null;
-  nextStatus: "ACTIVE" | "ARCHIVED";
+  currentStatus: string;
   onDone?: () => void;
 }) {
   const toast = useAcademicToast();
@@ -1734,18 +1748,22 @@ function StatusButton({
   const [transitionPending, startActionTransition] = useTransition();
   const [result, formAction, actionPending] = useActionState(
     async (_prev: MasterActionResult | null, formData: FormData) => {
-      const next = await statusActions[tab](formData);
+      const mode = String(formData.get("mode") ?? "DELETE");
+      const next =
+        mode === "RESTORE"
+          ? await statusActions[tab](formData)
+          : await deleteActions[tab](formData);
       if (next.ok) {
-        toast.success(nextStatus === "ARCHIVED" ? SUCCESS_ARCHIVE[tab] : SUCCESS_ACTIVATE[tab]);
+        toast.success(mode === "RESTORE" ? SUCCESS_ACTIVATE[tab] : SUCCESS_DELETE[tab]);
         setConfirmOpen(false);
         onDone?.();
       } else {
         toast.error(
           academicFeedbackMessage(
             next.message,
-            nextStatus === "ARCHIVED"
-              ? "Unable to archive this record. Please try again."
-              : "Unable to activate this record. Please try again.",
+            mode === "RESTORE"
+              ? "Unable to activate this record. Please try again."
+              : "Unable to delete this record. Please try again.",
           ),
         );
       }
@@ -1754,28 +1772,36 @@ function StatusButton({
     null,
   );
   const pending = actionPending || transitionPending;
-  /** Soft archive — no hard DELETE handler exists for academic masters. */
-  const label = nextStatus === "ARCHIVED" ? "Archive" : "Restore";
+  const isArchived = currentStatus === "ARCHIVED";
 
-  function buildStatusFormData(status: "ACTIVE" | "ARCHIVED") {
+  function buildDeleteFormData() {
     const formData = new FormData();
+    formData.set("mode", "DELETE");
+    formData.set("tab", tab);
     formData.set("id", id);
-    formData.set("nextStatus", status);
+    if (campusId) formData.set("campusId", campusId);
+    return formData;
+  }
+
+  function buildRestoreFormData() {
+    const formData = new FormData();
+    formData.set("mode", "RESTORE");
+    formData.set("id", id);
+    formData.set("nextStatus", "ACTIVE");
     if (campusId) formData.set("campusId", campusId);
     return formData;
   }
 
   return (
     <>
-      <AcademicIconAction
-        label={label}
-        icon={nextStatus === "ARCHIVED" ? "delete" : "restore"}
-        data-action={nextStatus === "ARCHIVED" ? "ARCHIVE" : "REACTIVATE"}
-        data-record-id={id}
-        disabled={pending}
-        onClick={() => {
-          if (nextStatus === "ARCHIVED") setConfirmOpen(true);
-          else {
+      {isArchived ? (
+        <AcademicIconAction
+          label="Restore"
+          icon="restore"
+          data-action="REACTIVATE"
+          data-record-id={id}
+          disabled={pending}
+          onClick={() => {
             void (async () => {
               if (pending) return;
               const accepted = await ask("UPDATE", {
@@ -1785,30 +1811,43 @@ function StatusButton({
               });
               if (!accepted) return;
               startActionTransition(() => {
-                formAction(buildStatusFormData(nextStatus));
+                formAction(buildRestoreFormData());
               });
             })();
-          }
+          }}
+        />
+      ) : null}
+      <AcademicIconAction
+        label="Delete"
+        icon="delete"
+        data-action="DELETE"
+        data-record-id={id}
+        disabled={pending}
+        onClick={() => {
+          if (!pending) setConfirmOpen(true);
         }}
       />
       {confirmOpen ? (
         <AcademicConfirmDialog
-          title="Archive this record?"
-          message="This archives the record for Academic Setup. It stays in history and can be restored later. Hard deletion is not supported."
-          confirmLabel="Archive"
+          title={`Delete ${recordName}?`}
+          message="This permanently deletes the Academic Setup record from the database. This cannot be undone."
+          confirmLabel="Delete"
           destructive
           pending={pending}
-          onClose={() => setConfirmOpen(false)}
+          onClose={() => {
+            if (!pending) setConfirmOpen(false);
+          }}
           onConfirm={() => {
+            if (pending) return;
             startActionTransition(() => {
-              formAction(buildStatusFormData("ARCHIVED"));
+              formAction(buildDeleteFormData());
             });
           }}
         />
       ) : null}
       {result && !result.ok ? (
         <p className="mt-1 text-xs text-destructive">
-          {academicFeedbackMessage(result.message, "Unable to update this record.")}
+          {academicFeedbackMessage(result.message, "Unable to delete this record.")}
         </p>
       ) : null}
     </>

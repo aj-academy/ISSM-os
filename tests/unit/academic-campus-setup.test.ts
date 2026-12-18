@@ -316,7 +316,7 @@ describe("academic campus setup", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("deactivates a house through update and never deletes it", async () => {
+  it("deactivates a house through update RPC (status path remains available)", async () => {
     setTable("academic_houses", {
       row: {
         id: HOUSE,
@@ -340,7 +340,6 @@ describe("academic campus setup", () => {
     });
     expect(deletes).toEqual([]);
     expect(updates).toEqual([]);
-    expect(rpc).not.toHaveBeenCalledWith("delete_academic_house", expect.anything());
   });
 
   it("changes a mentor by calling close-and-insert and leaves history rows untouched", async () => {

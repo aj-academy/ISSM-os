@@ -15,6 +15,7 @@ import {
   academicYearInputSchema,
   archiveInputSchema,
   batchInputSchema,
+  deleteMasterInputSchema,
   linkProgrammeAcademicYearSchema,
   programmeInputSchema,
   sectionInputSchema,
@@ -1227,4 +1228,136 @@ async function setStatus(
     row ?? undefined,
   );
   return row;
+}
+
+const DELETE_ENTITY_BY_TAB = {
+  programmes: "PROGRAMME",
+  "academic-years": "ACADEMIC_YEAR",
+  batches: "BATCH",
+  semesters: "SEMESTER",
+  sections: "SECTION",
+  subjects: "SUBJECT",
+  specializations: "SPECIALIZATION",
+} as const;
+
+export type DeletableAcademicTab = keyof typeof DELETE_ENTITY_BY_TAB;
+
+/** Permanent Academic Setup deletion via SECURITY DEFINER RPC (no table DELETE grant). */
+export async function deleteAcademicSetupMaster(
+  tab: DeletableAcademicTab,
+  input: unknown,
+) {
+  const session = await requireManager();
+  const data = parseOrThrow(deleteMasterInputSchema, input);
+  if (tab === "batches" || tab === "sections") {
+    await resolveSetupCampus(readClientCampusId(input));
+  }
+  const entity = DELETE_ENTITY_BY_TAB[tab];
+  const supabase = await createAuthenticatedServerClient();
+  const { data: rpcResult, error } = await supabase.rpc("delete_academic_setup_record", {
+    p_entity: entity,
+    p_id: data.id,
+  });
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
+  const payload =
+    rpcResult && typeof rpcResult === "object"
+      ? (rpcResult as { ok?: boolean; id?: string; name?: string; entity?: string })
+      : null;
+  if (!payload?.ok || payload.id !== data.id) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still exist.",
+    );
+  }
+
+  // Confirm the row is gone before returning success to the UI.
+  const table =
+    tab === "academic-years"
+      ? "academic_years"
+      : tab === "specializations"
+        ? "specializations"
+        : tab;
+  const { data: stillThere, error: verifyError } = await supabase
+    .from(table)
+    .select("id")
+    .eq("id", data.id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (verifyError) {
+    mapCampusSetupError(verifyError);
+    mapMasterWriteError(verifyError);
+  }
+  if (stillThere) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still exist.",
+    );
+  }
+
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: session.roles[0] ?? null,
+    action: "MASTER_DELETED",
+    entityType: entity,
+    entityId: data.id,
+    before: { id: data.id, name: payload.name ?? null },
+    after: null,
+  });
+
+  return { id: data.id, name: payload.name ?? null, entity };
+}
+
+export async function deleteAcademicHouseRecord(input: unknown) {
+  const session = await requireManager();
+  const data = parseOrThrow(deleteMasterInputSchema, input);
+  await resolveSetupCampus(readClientCampusId(input));
+  const supabase = await createAuthenticatedServerClient();
+  const { data: rpcResult, error } = await supabase.rpc("delete_academic_setup_record", {
+    p_entity: "HOUSE",
+    p_id: data.id,
+  });
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+  }
+  const payload =
+    rpcResult && typeof rpcResult === "object"
+      ? (rpcResult as { ok?: boolean; id?: string; name?: string })
+      : null;
+  if (!payload?.ok || payload.id !== data.id) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still exist.",
+    );
+  }
+  const { data: stillThere, error: verifyError } = await supabase
+    .from("academic_houses")
+    .select("id")
+    .eq("id", data.id)
+    .maybeSingle();
+  if (verifyError) {
+    mapCampusSetupError(verifyError);
+    mapMasterWriteError(verifyError);
+  }
+  if (stillThere) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still exist.",
+    );
+  }
+  await writeAuditLog({
+    institutionId: session.user.institution_id,
+    actorUserId: session.user.id,
+    actorRole: session.roles[0] ?? null,
+    action: "MASTER_DELETED",
+    entityType: "HOUSE",
+    entityId: data.id,
+    before: { id: data.id, name: payload.name ?? null },
+    after: null,
+  });
+  return { id: data.id, name: payload.name ?? null };
 }

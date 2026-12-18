@@ -11,6 +11,7 @@ import {
   createSemester,
   createSpecialization,
   createSubject,
+  deleteAcademicSetupMaster,
   linkProgrammeToAcademicYear,
   setAcademicYearStatus,
   setBatchStatus,
@@ -26,6 +27,7 @@ import {
   updateSemester,
   updateSpecialization,
   updateSubject,
+  type DeletableAcademicTab,
 } from "@/server/services/academic-masters/write";
 import { archiveProvenDummyProgrammes } from "@/server/services/academic-masters/client-programme-cleanup";
 
@@ -174,6 +176,25 @@ export async function updateSpecializationAction(formData: FormData) {
 export async function setSpecializationStatusAction(formData: FormData) {
   return run("Specialization status updated.", () =>
     setSpecializationStatus(formObject(formData)),
+  );
+}
+
+export async function deleteAcademicSetupMasterAction(formData: FormData) {
+  const tab = String(formData.get("tab") ?? "") as DeletableAcademicTab;
+  const allowed: DeletableAcademicTab[] = [
+    "programmes",
+    "academic-years",
+    "batches",
+    "semesters",
+    "sections",
+    "subjects",
+    "specializations",
+  ];
+  if (!allowed.includes(tab)) {
+    return { ok: false as const, message: "Unsupported Academic Setup delete target." };
+  }
+  return run("Record deleted successfully.", () =>
+    deleteAcademicSetupMaster(tab, formObject(formData)),
   );
 }
 
