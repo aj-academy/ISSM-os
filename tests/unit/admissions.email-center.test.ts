@@ -174,7 +174,7 @@ describe("Email Center Production query regression", () => {
     expect(migration).toContain("where channel = 'EMAIL'");
 
     const rlsMigration = read(
-      "supabase/migrations/20261218140000_admissions_email_center_rls_initplan.sql",
+      "supabase/migrations/20261218143000_admissions_email_center_rls_initplan.sql",
     );
     expect(rlsMigration).toContain("(select public.current_app_user_institution_id())");
     expect(rlsMigration).toContain("(select public.is_admissions_lead_ops_manager())");
