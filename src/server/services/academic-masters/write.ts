@@ -103,6 +103,88 @@ async function countActive(
   return count ?? 0;
 }
 
+async function countByValuesAndStatus(
+  supabase: Client,
+  table: string,
+  column: string,
+  values: string[],
+  statusFilter: { eq?: string; neq?: string },
+) {
+  if (values.length === 0) return 0;
+  let query = supabase
+    .from(table)
+    .select("id", { count: "exact", head: true })
+    .in(column, values);
+  if (statusFilter.eq) {
+    query = query.eq("status", statusFilter.eq);
+  }
+  if (statusFilter.neq) {
+    query = query.neq("status", statusFilter.neq);
+  }
+  const { count, error } = await query;
+  if (error) {
+    logger.error("Archive dependency check failed", { table, code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return count ?? 0;
+}
+
+async function archiveUnusedLinkedBatches(
+  session: SessionUser,
+  supabase: Client,
+  filterColumn: "academic_year_id" | "programme_id",
+  parentId: string,
+  parentLabel: string,
+) {
+  const { data: activeBatches, error } = await supabase
+    .from("batches")
+    .select("id")
+    .eq("institution_id", session.user.institution_id)
+    .eq(filterColumn, parentId)
+    .eq("status", "ACTIVE");
+  if (error) {
+    logger.error("Linked batch lookup failed during archive", { filterColumn, code: error.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const batchIds = (activeBatches ?? []).map((row) => String(row.id));
+  if (batchIds.length === 0) return;
+
+  const [activeSections, activeEnrolments, activeAssignments] = await Promise.all([
+    countByValuesAndStatus(supabase, "sections", "batch_id", batchIds, { eq: "ACTIVE" }),
+    countByValuesAndStatus(supabase, "student_academic_enrolments", "batch_id", batchIds, { eq: "ACTIVE" }),
+    countByValuesAndStatus(supabase, "faculty_assignments", "batch_id", batchIds, { eq: "ACTIVE" }),
+  ]);
+
+  if (activeSections > 0) {
+    throw new AppError(
+      "CONFLICT",
+      `Cannot archive this ${parentLabel} while ${activeSections} active section${activeSections === 1 ? "" : "s"} still exist. Archive those sections first.`,
+    );
+  }
+  if (activeEnrolments > 0) {
+    throw new AppError(
+      "CONFLICT",
+      `Cannot archive this ${parentLabel} while ${activeEnrolments} active student enrolment${activeEnrolments === 1 ? "" : "s"} still reference it.`,
+    );
+  }
+  if (activeAssignments > 0) {
+    throw new AppError(
+      "CONFLICT",
+      `Cannot archive this ${parentLabel} while ${activeAssignments} active faculty assignment${activeAssignments === 1 ? "" : "s"} still reference it.`,
+    );
+  }
+
+  const { error: batchArchiveError } = await supabase
+    .from("batches")
+    .update({ status: "ARCHIVED", updated_by: session.user.id })
+    .in("id", batchIds)
+    .eq("institution_id", session.user.institution_id);
+  if (batchArchiveError) {
+    mapCampusSetupError(batchArchiveError);
+    mapMasterWriteError(batchArchiveError);
+  }
+}
+
 export async function createProgramme(input: unknown, requestedInstitutionId?: string) {
   const session = await requireManager();
   const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
@@ -164,17 +246,18 @@ export async function setProgrammeStatus(input: unknown) {
   const data = parseOrThrow(archiveInputSchema, input);
   const supabase = await createAuthenticatedServerClient();
   if (data.nextStatus === "ARCHIVED") {
-    const dependents =
-      (await countActive(supabase, "batches", "programme_id", data.id)) +
-      (await countActive(supabase, "semesters", "programme_id", data.id)) +
-      (await countActive(supabase, "subjects", "programme_id", data.id)) +
-      (await countActive(supabase, "specializations", "programme_id", data.id));
-    if (dependents > 0) {
+    const [semesters, subjects, specializations] = await Promise.all([
+      countActive(supabase, "semesters", "programme_id", data.id),
+      countActive(supabase, "subjects", "programme_id", data.id),
+      countActive(supabase, "specializations", "programme_id", data.id),
+    ]);
+    if (semesters > 0 || subjects > 0 || specializations > 0) {
       throw new AppError(
-        "VALIDATION_ERROR",
-        "Archive active batches, semesters, subjects, and specializations first.",
+        "CONFLICT",
+        "Cannot archive this programme while active semesters, subjects, or specializations exist. Archive them first.",
       );
     }
+    await archiveUnusedLinkedBatches(session, supabase, "programme_id", data.id, "programme");
   }
   return setStatus(session, supabase, "programmes", "PROGRAMME", data.id, data.nextStatus);
 }
@@ -512,10 +595,13 @@ export async function setAcademicYearStatus(input: unknown) {
   const data = parseOrThrow(archiveInputSchema, input);
   const supabase = await createAuthenticatedServerClient();
   if (data.nextStatus === "ARCHIVED") {
-    const dependents = await countActive(supabase, "batches", "academic_year_id", data.id);
-    if (dependents > 0) {
-      throw new AppError("VALIDATION_ERROR", "Archive active batches that use this academic year first.");
-    }
+    await archiveUnusedLinkedBatches(
+      session,
+      supabase,
+      "academic_year_id",
+      data.id,
+      "academic year",
+    );
   }
   return setStatus(session, supabase, "academic_years", "ACADEMIC_YEAR", data.id, data.nextStatus);
 }
@@ -609,11 +695,32 @@ export async function updateBatch(id: string, input: unknown) {
 export async function setBatchStatus(input: unknown) {
   const session = await requireManager();
   const data = parseOrThrow(archiveInputSchema, input);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("batches")
+    .select("id, campus_id, status")
+    .eq("id", data.id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND", "That cohort was not found.");
+  if (!visibleInNormalSetupList(before.campus_id, setupCampus.id)) {
+    throw new AppError("FORBIDDEN", "That cohort belongs to another campus.");
+  }
   if (data.nextStatus === "ARCHIVED") {
-    const dependents = await countActive(supabase, "sections", "batch_id", data.id);
-    if (dependents > 0) {
-      throw new AppError("VALIDATION_ERROR", "Archive active sections in this batch first.");
+    const [sections, enrolments, assignments] = await Promise.all([
+      countActive(supabase, "sections", "batch_id", data.id),
+      countActive(supabase, "student_academic_enrolments", "batch_id", data.id),
+      countActive(supabase, "faculty_assignments", "batch_id", data.id),
+    ]);
+    if (sections > 0) {
+      throw new AppError("CONFLICT", "Archive active sections in this batch first.");
+    }
+    if (enrolments > 0) {
+      throw new AppError("CONFLICT", "Cannot archive this batch while active student enrolments exist.");
+    }
+    if (assignments > 0) {
+      throw new AppError("CONFLICT", "Cannot archive this batch while active faculty assignments exist.");
     }
   }
   return setStatus(session, supabase, "batches", "BATCH", data.id, data.nextStatus);
@@ -798,7 +905,52 @@ export async function updateSection(id: string, input: unknown) {
 export async function setSectionStatus(input: unknown) {
   const session = await requireManager();
   const data = parseOrThrow(archiveInputSchema, input);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
+  const { data: before } = await supabase
+    .from("sections")
+    .select("id, campus_id, status")
+    .eq("id", data.id)
+    .eq("institution_id", session.user.institution_id)
+    .maybeSingle();
+  if (!before) throw new AppError("NOT_FOUND", "That section was not found.");
+  if (!visibleInNormalSetupList(before.campus_id, setupCampus.id)) {
+    throw new AppError("FORBIDDEN", "That section belongs to another campus.");
+  }
+  if (data.nextStatus === "ARCHIVED") {
+    const [enrolments, assignments, classTeachers, timetableEntries] = await Promise.all([
+      countActive(supabase, "student_academic_enrolments", "section_id", data.id),
+      countActive(supabase, "faculty_assignments", "section_id", data.id),
+      countActive(supabase, "section_class_teacher_assignments", "section_id", data.id),
+      countByValuesAndStatus(supabase, "timetable_entries", "section_id", [data.id], {
+        neq: "ARCHIVED",
+      }),
+    ]);
+    if (enrolments > 0) {
+      throw new AppError(
+        "CONFLICT",
+        `Cannot archive this section while ${enrolments} active student enrolment${enrolments === 1 ? "" : "s"} exist. Move or close them first.`,
+      );
+    }
+    if (assignments > 0) {
+      throw new AppError(
+        "CONFLICT",
+        `Cannot archive this section while ${assignments} active faculty assignment${assignments === 1 ? "" : "s"} exist. End them first.`,
+      );
+    }
+    if (classTeachers > 0) {
+      throw new AppError(
+        "CONFLICT",
+        "Cannot archive this section while an active class teacher is assigned.",
+      );
+    }
+    if (timetableEntries > 0) {
+      throw new AppError(
+        "CONFLICT",
+        `Cannot archive this section while ${timetableEntries} active timetable entr${timetableEntries === 1 ? "y" : "ies"} exist. Archive them first.`,
+      );
+    }
+  }
   return setStatus(session, supabase, "sections", "SECTION", data.id, data.nextStatus);
 }
 
@@ -886,6 +1038,26 @@ export async function setSubjectStatus(input: unknown) {
   const session = await requireManager();
   const data = parseOrThrow(archiveInputSchema, input);
   const supabase = await createAuthenticatedServerClient();
+  if (data.nextStatus === "ARCHIVED") {
+    const [assignments, assessments] = await Promise.all([
+      countActive(supabase, "faculty_assignments", "subject_id", data.id),
+      countByValuesAndStatus(supabase, "academic_assessments", "subject_id", [data.id], {
+        neq: "CANCELLED",
+      }),
+    ]);
+    if (assignments > 0) {
+      throw new AppError(
+        "CONFLICT",
+        `Cannot archive this subject while ${assignments} active faculty assignment${assignments === 1 ? "" : "s"} exist. End them first.`,
+      );
+    }
+    if (assessments > 0) {
+      throw new AppError(
+        "CONFLICT",
+        `Cannot archive this subject while ${assessments} non-cancelled assessment${assessments === 1 ? "" : "s"} reference it.`,
+      );
+    }
+  }
   return setStatus(session, supabase, "subjects", "SUBJECT", data.id, data.nextStatus);
 }
 
@@ -961,6 +1133,20 @@ export async function setSpecializationStatus(input: unknown) {
   const session = await requireManager();
   const data = parseOrThrow(archiveInputSchema, input);
   const supabase = await createAuthenticatedServerClient();
+  if (data.nextStatus === "ARCHIVED") {
+    const enrolments = await countActive(
+      supabase,
+      "student_academic_enrolments",
+      "specialization_id",
+      data.id,
+    );
+    if (enrolments > 0) {
+      throw new AppError(
+        "CONFLICT",
+        `Cannot archive this specialization while ${enrolments} active student enrolment${enrolments === 1 ? "" : "s"} reference it.`,
+      );
+    }
+  }
   return setStatus(session, supabase, "specializations", "SPECIALIZATION", data.id, data.nextStatus);
 }
 

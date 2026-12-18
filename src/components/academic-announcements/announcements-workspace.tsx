@@ -9,6 +9,10 @@ import {
 } from "@/components/academic/academic-icon-action";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
+import {
+  academicFeedbackMessage,
+  useAcademicToast,
+} from "@/components/academic/academic-toast";
 import { Button } from "@/components/ui/button";
 import type { AnnouncementsPageData } from "@/server/services/academic-announcements/workspace";
 import {
@@ -29,6 +33,7 @@ const SCOPE_REQUIRED = new Set(["PROGRAMME", "BATCH", "SEMESTER", "SECTION"]);
 type AnnouncementRow = AnnouncementsPageData["items"][number];
 
 export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
+  const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
   const [audience, setAudience] = useState<AcademicAnnouncementAudience>("ALL_ACADEMICS");
   const [scopeId, setScopeId] = useState("");
@@ -292,8 +297,18 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
               const formData = new FormData();
               formData.set("role", data.role);
               formData.set("announcementId", publishId);
-              await publishAcademicAnnouncementAction(formData);
-              setPublishId(null);
+              const result = await publishAcademicAnnouncementAction(formData);
+              if (result.ok) {
+                toast.success(result.message || "Announcement published.");
+                setPublishId(null);
+              } else {
+                toast.error(
+                  academicFeedbackMessage(
+                    result.message,
+                    "Unable to publish announcement. Please try again.",
+                  ),
+                );
+              }
             });
           }}
         />
@@ -312,8 +327,18 @@ export function AnnouncementsWorkspace(data: AnnouncementsPageData) {
               const formData = new FormData();
               formData.set("role", data.role);
               formData.set("announcementId", archiveId);
-              await archiveAcademicAnnouncementAction(formData);
-              setArchiveId(null);
+              const result = await archiveAcademicAnnouncementAction(formData);
+              if (result.ok) {
+                toast.success(result.message || "Announcement archived.");
+                setArchiveId(null);
+              } else {
+                toast.error(
+                  academicFeedbackMessage(
+                    result.message,
+                    "Unable to archive announcement. Please try again.",
+                  ),
+                );
+              }
             });
           }}
         />

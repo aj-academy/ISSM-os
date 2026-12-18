@@ -1121,7 +1121,15 @@ export async function updateStudent(id: string, input: unknown) {
     if (error.code === "23505") {
       throw new AppError("CONFLICT", "A student with this register number or email already exists.");
     }
-    throw new AppError("INTERNAL_ERROR");
+    if (error.code === "42501" || error.code === "PGRST116") {
+      logger.error("Student update denied by RLS or scope", { code: error.code });
+      throw new AppError(
+        "FORBIDDEN",
+        "You do not have permission to update this student in your current campus scope.",
+      );
+    }
+    logger.error("Student update failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to update student. Please try again.");
   }
   await syncAppUserStatus({
     userId: data.user_id,
@@ -1160,14 +1168,31 @@ export async function setStudentStatus(input: unknown) {
   if (!parsed.success) {
     throw new AppError("VALIDATION_ERROR", "Invalid status.");
   }
+  const actorCampusId = await resolveActorCampusId();
+  const actorRole: RoleCode = isGlobalSuperAdminRole(session.roles)
+    ? "SUPER_ADMIN"
+    : "MODULE_ADMIN";
   const supabase = await createAuthenticatedServerClient();
   const { data: before } = await supabase
     .from("student_profiles")
-    .select("id, user_id, status")
+    .select("id, user_id, status, current_campus_id")
     .eq("id", parsed.data.id)
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
-  if (!before) throw new AppError("NOT_FOUND");
+  if (!before) {
+    throw new AppError("NOT_FOUND", "Student record not found in your active campus scope.");
+  }
+  if (
+    !isGlobalSuperAdminRole(session.roles) &&
+    actorCampusId &&
+    before.current_campus_id &&
+    String(before.current_campus_id) !== actorCampusId
+  ) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You can only manage students belonging to your active campus.",
+    );
+  }
   const { data, error } = await supabase
     .from("student_profiles")
     .update({ status: parsed.data.status, updated_by: session.user.id })
@@ -1175,12 +1200,23 @@ export async function setStudentStatus(input: unknown) {
     .eq("institution_id", session.user.institution_id)
     .select("id, user_id, status")
     .single();
-  if (error) throw new AppError("INTERNAL_ERROR");
-  await syncAppUserStatus({
-    userId: data.user_id,
-    institutionId: session.user.institution_id,
-    status: userStatusForStudent(parsed.data.status),
-  });
+  if (error) {
+    logger.error("Student status update failed", { code: error.code });
+    if (error.code === "42501" || error.code === "PGRST116") {
+      throw new AppError(
+        "FORBIDDEN",
+        "You do not have permission to update this student in your current campus scope.",
+      );
+    }
+    throw new AppError("INTERNAL_ERROR", "Unable to update student status. Please try again.");
+  }
+  if (data.user_id) {
+    await syncAppUserStatus({
+      userId: data.user_id,
+      institutionId: session.user.institution_id,
+      status: userStatusForStudent(parsed.data.status),
+    });
+  }
   const { invalidateCampusStudentCountCache } = await import(
     "@/server/services/people/campus-scoped-counts"
   );
@@ -1191,22 +1227,24 @@ export async function setStudentStatus(input: unknown) {
   await writeAuditLog({
     institutionId: session.user.institution_id,
     actorUserId: session.user.id,
-    actorRole: "SUPER_ADMIN",
+    actorRole,
     action: "STUDENT_STATUS_CHANGED",
     entityType: "STUDENT_PROFILE",
     entityId: parsed.data.id,
     before: { status: before.status },
     after: { status: data.status },
   });
-  await writeAuditLog({
-    institutionId: session.user.institution_id,
-    actorUserId: session.user.id,
-    actorRole: "SUPER_ADMIN",
-    action: "USER_STATUS_CHANGED",
-    entityType: "USER",
-    entityId: data.user_id,
-    after: { status: userStatusForStudent(parsed.data.status) },
-  });
+  if (data.user_id) {
+    await writeAuditLog({
+      institutionId: session.user.institution_id,
+      actorUserId: session.user.id,
+      actorRole,
+      action: "USER_STATUS_CHANGED",
+      entityType: "USER",
+      entityId: data.user_id,
+      after: { status: userStatusForStudent(parsed.data.status) },
+    });
+  }
   return data;
 }
 

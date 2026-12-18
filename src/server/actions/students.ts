@@ -26,10 +26,15 @@ async function run(
   try {
     const result = await work();
     revalidatePath("/academics/admin/students");
-    const id =
-      options?.includeId && result && typeof result === "object" && "id" in result
+    revalidatePath("/academics/admin");
+    const entityId =
+      result && typeof result === "object" && "id" in result
         ? String((result as { id: string }).id)
         : undefined;
+    if (entityId) {
+      revalidatePath(`/academics/admin/students/${entityId}`);
+    }
+    const id = options?.includeId ? entityId : undefined;
     return { ok: true, message: label, id };
   } catch (error) {
     const safe = toSafeClientError(error);

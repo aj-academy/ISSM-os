@@ -134,10 +134,18 @@ export async function confirmImportJob(jobId: string) {
             .eq("id", row.id)
             .eq("status", "VALID");
         } else {
-          logger.error("Import row failed", { jobId, rowId: row.id });
+          const rowMessage =
+            error instanceof AppError && error.code !== "INTERNAL_ERROR"
+              ? error.safeMessage
+              : "Row could not be imported.";
+          logger.error("Import row failed", {
+            jobId,
+            rowId: row.id,
+            code: error instanceof AppError ? error.code : "UNKNOWN",
+          });
           await supabase
             .from("import_job_rows")
-            .update({ status: "FAILED", errors: ["Row could not be imported."] })
+            .update({ status: "FAILED", errors: [rowMessage] })
             .eq("id", row.id)
             .eq("status", "VALID");
         }
