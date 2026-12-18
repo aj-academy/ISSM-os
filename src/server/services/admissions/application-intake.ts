@@ -536,6 +536,46 @@ async function resolveAwardingUniversityId(input: {
   return null;
 }
 
+async function resolveApplicationIntakeScopeId(
+  service: ReturnType<typeof createServiceRoleClient>,
+  institutionId: string,
+  actorUserId: string | null,
+): Promise<string | null> {
+  try {
+    if (actorUserId) {
+      const { data: user, error: userError } = await service
+        .from("users")
+        .select("data_class")
+        .eq("id", actorUserId)
+        .maybeSingle();
+      if (userError || !user) return null;
+      const dataClass = String((user as { data_class?: string | null }).data_class ?? "")
+        .trim()
+        .toUpperCase();
+      if (dataClass === "TEST") {
+        const { data: scopes } = await service
+          .from("data_scopes")
+          .select("id")
+          .eq("institution_id", institutionId)
+          .eq("kind", "TEST")
+          .eq("owner_user_id", actorUserId)
+          .limit(2);
+        return Array.isArray(scopes) && scopes.length === 1 ? String(scopes[0]!.id) : null;
+      }
+      if (dataClass !== "REAL") return null;
+    }
+    const { data: scopes } = await service
+      .from("data_scopes")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .eq("kind", "REAL")
+      .limit(2);
+    return Array.isArray(scopes) && scopes.length === 1 ? String(scopes[0]!.id) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function resolveOrCreateApplication(input: {
   institutionId: string;
   applicantId: string;
@@ -613,23 +653,41 @@ async function resolveOrCreateApplication(input: {
     awardingUniversityId: input.awardingUniversityId,
   });
 
+  const scopeId = await resolveApplicationIntakeScopeId(
+    service,
+    input.institutionId,
+    input.actorUserId ?? null,
+  );
+
   const now = new Date().toISOString();
-  const { data: created, error } = await service
+  const baseInsert = {
+    institution_id: input.institutionId,
+    applicant_id: input.applicantId,
+    admission_program_offering_id: input.offeringId,
+    awarding_university_id: awardingUniversityId,
+    application_number: applicationNumber,
+    status: "DRAFT",
+    started_at: now,
+    application_channel: input.channel,
+    created_by: input.actorUserId ?? null,
+    updated_by: input.actorUserId ?? null,
+  };
+  let { data: created, error } = await service
     .from("admission_applications")
-    .insert({
-      institution_id: input.institutionId,
-      applicant_id: input.applicantId,
-      admission_program_offering_id: input.offeringId,
-      awarding_university_id: awardingUniversityId,
-      application_number: applicationNumber,
-      status: "DRAFT",
-      started_at: now,
-      application_channel: input.channel,
-      created_by: input.actorUserId ?? null,
-      updated_by: input.actorUserId ?? null,
-    })
+    .insert((scopeId ? { ...baseInsert, scope_id: scopeId } : baseInsert) as typeof baseInsert)
     .select("id, application_number, status, application_channel")
     .single();
+  if (
+    error &&
+    scopeId &&
+    (error.code === "PGRST204" || error.code === "42703" || /scope_id/i.test(error.message ?? ""))
+  ) {
+    ({ data: created, error } = await service
+      .from("admission_applications")
+      .insert(baseInsert)
+      .select("id, application_number, status, application_channel")
+      .single());
+  }
   if (error || !created) {
     if (error?.code === "23505") {
       const { data: raced } = await service

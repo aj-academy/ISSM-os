@@ -196,7 +196,7 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
         : !isConversionRule;
     });
   } else if (
-    (event.event_type === "APPLICATION_STARTED" || event.event_type === "APPLICATION_SUBMITTED") &&
+    event.event_type === "APPLICATION_STARTED" &&
     event.aggregate_type === "ADMISSION_APPLICATION" &&
     matched.some(isStudentEmail)
   ) {
@@ -237,7 +237,13 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
       jobsSkipped += 1;
       continue;
     }
-    if (conversionAcknowledgement && isStudentEmail(rule) && !recipient.applicationId) {
+    const isApplicationSubmittedStudentEmail =
+      event.event_type === "APPLICATION_SUBMITTED" && isStudentEmail(rule);
+    if (
+      (conversionAcknowledgement || isApplicationSubmittedStudentEmail) &&
+      isStudentEmail(rule) &&
+      !recipient.applicationId
+    ) {
       jobsSkipped += 1;
       continue;
     }
@@ -286,11 +292,14 @@ export async function processDomainEvent(event: AdmissionDomainEvent): Promise<A
       recipientAddress: recipient.address,
       leadId: recipient.leadId,
       applicationId: recipient.applicationId,
+      scopeId: event.scope_id ?? null,
       delaySeconds,
       triggerSource: event.event_type === "REMINDER_DUE" ? "REMINDER" : "AUTOMATION",
       ...(conversionAcknowledgement && isStudentEmail(rule) && recipient.applicationId
         ? { idempotencyKey: `application-conversion-acknowledgement:${recipient.applicationId}` }
-        : {}),
+        : isApplicationSubmittedStudentEmail && recipient.applicationId
+          ? { idempotencyKey: `application-submitted-confirmation:${recipient.applicationId}` }
+          : {}),
     });
     if (result === "created") jobsCreated += 1;
     else jobsDuplicate += 1;

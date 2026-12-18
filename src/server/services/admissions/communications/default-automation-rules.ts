@@ -104,7 +104,7 @@ export async function ensureDefaultAdmissionsAutomationRules(
       recipient_type: rule.recipientType,
       conditions: normalized.conditions,
       delay_seconds: rule.delaySeconds ?? 0,
-      enabled: true,
+      enabled: rule.enabled ?? true,
       created_by: ctx.session.user.id,
       updated_by: ctx.session.user.id,
     });

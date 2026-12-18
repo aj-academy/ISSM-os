@@ -107,7 +107,17 @@ describe("phase-1 default communications catalog", () => {
     );
     expect(keys.join(" ")).not.toMatch(/SELECTION_|ASSESSMENT_PASSED|ASSESSMENT_FAILED/);
     expect(ADMISSION_DEFAULT_AUTOMATION_RULES.filter((r) => r.eventType === "APPLICATION_CREATED"))
-      .toEqual([expect.objectContaining({ conditions: { converted_from_lead: true } })]);
+      .toEqual([expect.objectContaining({ conditions: { converted_from_lead: true }, enabled: false })]);
+    expect(
+      ADMISSION_DEFAULT_AUTOMATION_RULES.find(
+        (r) => r.key === "LEAD_ASSIGNED:EMAIL:ASSIGNED_COUNSELLOR",
+      )?.enabled,
+    ).toBe(false);
+    expect(
+      ADMISSION_DEFAULT_AUTOMATION_RULES.find(
+        (r) => r.key === "APPLICATION_SUBMITTED:EMAIL:APPLICANT",
+      )?.enabled ?? true,
+    ).toBe(true);
     expect(keys).not.toContain("LEAD_CREATED:EMAIL:LEAD");
     expect(missingDefaultAutomationRules(new Set(keys))).toEqual([]);
   });

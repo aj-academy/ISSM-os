@@ -27,7 +27,6 @@ import {
   syncAppUserStatus,
   type AuthIdentityDelivery,
 } from "@/server/services/user-provisioning/provision";
-import { maybeSendInstitutionStaffWelcomeEmail } from "@/server/services/email/institution-welcome";
 import {
   ADMISSIONS_STAFF_ROLE_LABELS,
   type AdmissionsStaffHistoryItem,
@@ -70,9 +69,9 @@ async function findInstitutionUserId(institutionId: string, email: string) {
   return data?.id as string | undefined;
 }
 
-function inviteSuccessMessage(delivery: AuthIdentityDelivery, reused: boolean, roleCode: string) {
+function inviteSuccessMessage(delivery: AuthIdentityDelivery, roleCode: string) {
   const roleLabel = ADMISSIONS_STAFF_ROLE_LABELS[roleCode as keyof typeof ADMISSIONS_STAFF_ROLE_LABELS] ?? roleCode;
-  if (reused || delivery === "REUSED") {
+  if (delivery === "REUSED") {
     return `Admissions access assigned as ${roleLabel}. Existing account was reused — no duplicate identity created.`;
   }
   return `Invite sent. ${roleLabel} membership is active once the user sets their password from the invite email.`;
@@ -224,19 +223,6 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
     },
   });
 
-  if (identity.delivery === "INVITE_SENT") {
-    const roleLabel =
-      ADMISSIONS_STAFF_ROLE_LABELS[roleCode as keyof typeof ADMISSIONS_STAFF_ROLE_LABELS] ?? roleCode;
-    await maybeSendInstitutionStaffWelcomeEmail({
-      to: email,
-      fullName,
-      roleLabel,
-      module: "ADMISSIONS",
-      activationInviteSent: true,
-      idempotencyKey: `staff-welcome:admissions:${identity.id}:${roleCode}`,
-    });
-  }
-
   return {
     userId: identity.id,
     email: identity.email,
@@ -244,7 +230,7 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
     delivery: identity.delivery,
     reused: identity.reused,
     provisioned: identity.provisioned,
-    message: inviteSuccessMessage(identity.delivery, identity.reused, roleCode),
+    message: inviteSuccessMessage(identity.delivery, roleCode),
   };
 }
 

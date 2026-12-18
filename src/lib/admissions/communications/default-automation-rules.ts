@@ -24,6 +24,8 @@ export type AdmissionDefaultAutomationRule = {
   recipientType: AdmissionDefaultAutomationRecipientType;
   conditions?: Record<string, unknown>;
   delaySeconds?: number;
+  /** Whether default seeding enables this rule. Unapproved or superseded rules stay false. */
+  enabled?: boolean;
 };
 
 export const LEAD_CONVERSION_ACKNOWLEDGEMENT_RULE_KEY =
@@ -36,6 +38,7 @@ export const ADMISSION_DEFAULT_AUTOMATION_RULES: readonly AdmissionDefaultAutoma
     eventType: "LEAD_ASSIGNED",
     templateCode: "LEAD_ASSIGNED_COUNSELLOR",
     recipientType: "ASSIGNED_COUNSELLOR",
+    enabled: false,
   },
   {
     key: LEAD_CONVERSION_ACKNOWLEDGEMENT_RULE_KEY,
@@ -44,6 +47,7 @@ export const ADMISSION_DEFAULT_AUTOMATION_RULES: readonly AdmissionDefaultAutoma
     templateCode: "APPLICATION_RECEIVED",
     recipientType: "APPLICANT",
     conditions: { converted_from_lead: true },
+    enabled: false,
   },
   {
     key: "APPLICATION_SUBMITTED:EMAIL:APPLICANT",

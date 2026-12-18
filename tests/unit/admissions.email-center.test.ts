@@ -158,6 +158,21 @@ describe("Email Center Production query regression", () => {
     expect(page).toContain("canManageLeadOps");
     expect(page).toContain("Unable to load Email Center");
   });
+
+  it("paginates unfiltered history in SQL, merges overview windows, and ships Email Center indexes", () => {
+    const service = read("src/server/services/admissions/communications/email-center.ts");
+    expect(service).toContain("applyOriginSqlFilter");
+    expect(service).toContain("needsInMemoryFilter");
+    expect(service).toContain("mergedRange");
+    expect(service).toContain('.select(EMAIL_CENTER_JOBS_SELECT, { count: "exact" })');
+    const migration = read(
+      "supabase/migrations/20261218120000_admissions_email_center_indexes.sql",
+    );
+    expect(migration).toContain("admission_communication_jobs_email_inst_created_idx");
+    expect(migration).toContain("admission_communication_jobs_email_inst_status_sent_idx");
+    expect(migration).toContain("admission_communication_jobs_email_inst_status_created_idx");
+    expect(migration).toContain("where channel = 'EMAIL'");
+  });
 });
 
 describe("Email Center export safety", () => {

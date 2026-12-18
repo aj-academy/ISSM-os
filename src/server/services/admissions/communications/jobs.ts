@@ -456,29 +456,45 @@ export async function createManualJob(input: {
   if (conversationId && input.channel === "WHATSAPP") {
     variableOverrides.__wa_conversation_id__ = conversationId;
   }
-  const { data, error } = await service
+  const baseManualRow = {
+    institution_id: institutionId,
+    domain_event_id: null,
+    rule_id: null,
+    template_id: input.templateId,
+    channel: input.channel,
+    status: "PENDING",
+    recipient_type: input.recipientType,
+    recipient_key: recipient.recipientKey,
+    recipient_address_redacted: redactRecipientAddress(recipient.address, input.channel),
+    lead_id: recipient.leadId,
+    application_id: recipient.applicationId,
+    idempotency_key: idempotencyKey,
+    scheduled_for: input.scheduledFor ?? new Date().toISOString(),
+    trigger_source: "MANUAL" satisfies AdmissionCommunicationTriggerSource,
+    variable_overrides: variableOverrides,
+  };
+  let { data, error } = await service
     .from("admission_communication_jobs")
     .insert({
-      institution_id: institutionId,
-      domain_event_id: null,
-      rule_id: null,
-      template_id: input.templateId,
-      channel: input.channel,
-      status: "PENDING",
-      recipient_type: input.recipientType,
-      recipient_key: recipient.recipientKey,
-      recipient_address_redacted: redactRecipientAddress(recipient.address, input.channel),
-      lead_id: recipient.leadId,
-      application_id: recipient.applicationId,
-      idempotency_key: idempotencyKey,
-      scheduled_for: input.scheduledFor ?? new Date().toISOString(),
-      trigger_source: "MANUAL" satisfies AdmissionCommunicationTriggerSource,
-      variable_overrides: variableOverrides,
+      ...baseManualRow,
       created_by_user_id: ctx.session.user.id,
       manual_stage: input.manualStage ?? null,
     })
     .select("*")
     .single();
+  if (
+    error &&
+    input.manualStage == null &&
+    (error.code === "PGRST204" ||
+      error.code === "42703" ||
+      /created_by_user_id|manual_stage/i.test(error.message ?? ""))
+  ) {
+    ({ data, error } = await service
+      .from("admission_communication_jobs")
+      .insert(baseManualRow)
+      .select("*")
+      .single());
+  }
   if (error) {
     const stableKey =
       Boolean(input.idempotencyKey?.trim()) ||
@@ -766,6 +782,7 @@ export async function insertAutomationJobIdempotent(input: {
   recipientAddress: string;
   leadId?: string | null;
   applicationId?: string | null;
+  scopeId?: string | null;
   delaySeconds?: number;
   triggerSource?: AdmissionCommunicationTriggerSource;
   idempotencyKey?: string;
@@ -794,16 +811,29 @@ export async function insertAutomationJobIdempotent(input: {
     scheduled_for: scheduledFor,
     trigger_source: input.triggerSource ?? "AUTOMATION",
   };
+  const scopedBaseRow = input.scopeId ? { ...baseRow, scope_id: input.scopeId } : baseRow;
   // Prefer classified AUTOMATIC rows when composer migrations are applied; fall back
   // so existing environments without those columns keep working.
   let { error } = await service.from("admission_communication_jobs").insert({
-    ...baseRow,
+    ...scopedBaseRow,
     origin: "AUTOMATIC",
     message_class: "TRANSACTIONAL",
     module_code: "ADMISSIONS",
   });
-  if (error && (error.code === "PGRST204" || /origin|message_class|module_code/i.test(error.message ?? ""))) {
-    ({ error } = await service.from("admission_communication_jobs").insert(baseRow));
+  if (
+    error &&
+    (error.code === "PGRST204" ||
+      error.code === "42703" ||
+      /origin|message_class|module_code|scope_id/i.test(error.message ?? ""))
+  ) {
+    ({ error } = await service.from("admission_communication_jobs").insert(scopedBaseRow));
+    if (
+      error &&
+      input.scopeId &&
+      (error.code === "PGRST204" || error.code === "42703" || /scope_id/i.test(error.message ?? ""))
+    ) {
+      ({ error } = await service.from("admission_communication_jobs").insert(baseRow));
+    }
   }
   if (error) {
     if (error.code === "23505") return "duplicate";
