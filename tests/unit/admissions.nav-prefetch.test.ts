@@ -41,6 +41,12 @@ describe("Admissions navigation prefetch + soft pending", () => {
     expect(shellNav).toContain("router.prefetch(href)");
   });
 
+  it("does not viewport-prefetch every Admissions Admin workspace card", () => {
+    const adminPage = read("src/app/(protected)/admissions/admin/page.tsx");
+    expect(adminPage).toContain("ADMIN_LINKS.map");
+    expect(adminPage).toContain("prefetch={false}");
+  });
+
   it("prefetchAdmissionsHref only warms admissions paths", () => {
     const calls: string[] = [];
     prefetchAdmissionsHref((href) => calls.push(href), "/admissions/duplicates");
