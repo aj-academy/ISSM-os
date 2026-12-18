@@ -58,8 +58,12 @@ import {
   type AcademicDocumentMetadata,
 } from "@/types/academic-documents";
 import {
+  ACADEMIC_COMPLIANCE_CATEGORIES,
+  ACADEMIC_COMPLIANCE_CATEGORY_LABELS,
   ACADEMIC_COMPLIANCE_SUBMISSION_STATUS_LABELS,
+  type AcademicComplianceCategory,
 } from "@/types/academic-document-compliance";
+import { upsertAcademicDocumentRequirementAction } from "@/server/actions/academic-document-compliance";
 import { STUDENT_STATUS_LABELS, STUDENT_STATUSES } from "@/types/people";
 import type { StudentEditContext } from "@/types/student-workspace";
 
@@ -1061,6 +1065,12 @@ function DocumentsTab({
   const toast = useAcademicToast();
   const { student, documents, complianceSubmissions, canUploadDocuments } = context;
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [requestOpen, setRequestOpen] = useState(false);
+  const [reqTitle, setReqTitle] = useState("");
+  const [reqCategory, setReqCategory] = useState<AcademicComplianceCategory>("STUDENT_CERTIFICATE");
+  const [reqDescription, setReqDescription] = useState("");
+  const [reqDueAt, setReqDueAt] = useState("");
+  const [reqStatusMessage, setReqStatusMessage] = useState<string | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<AcademicDocumentMetadata | null>(null);
   const [previewDoc, setPreviewDoc] = useState<{
     title: string;
@@ -1132,6 +1142,28 @@ function DocumentsTab({
     });
   }
 
+  function handleRequestSubmit(formData: FormData) {
+    startTransition(async () => {
+      setReqStatusMessage(null);
+      formData.set("studentProfileId", student.id);
+      if (context.currentCampusId) formData.set("campusId", context.currentCampusId);
+      formData.set("requirementLevel", "REQUIRED");
+      const res = await upsertAcademicDocumentRequirementAction(formData);
+      if (res.ok) {
+        toast.success(`Document request sent to ${student.full_name}.`);
+        setReqStatusMessage(`Document request sent to ${student.full_name}.`);
+        setRequestOpen(false);
+        setReqTitle("");
+        setReqDescription("");
+        setReqDueAt("");
+      } else {
+        const msg = academicFeedbackMessage(res.message, "Unable to create document request.");
+        setReqStatusMessage(msg);
+        toast.error(msg);
+      }
+    });
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--issm-line)] bg-[#f8fafc] px-3 py-2">
@@ -1141,23 +1173,128 @@ function DocumentsTab({
         </div>
         <div className="flex flex-wrap gap-2">
           {canUploadDocuments ? (
-            <Button
-              type="button"
-              size="compact"
-              onClick={() => {
-                setReplaceTarget(null);
-                setUploadTitle("");
-                setUploadCategory("");
-                setUploadDescription("");
-                setStatusMessage(null);
-                setUploadOpen((prev) => !prev);
-              }}
-            >
-              {uploadOpen && !replaceTarget ? "Close Upload" : "Upload Document"}
-            </Button>
+            <>
+              <Button
+                type="button"
+                size="compact"
+                variant="outline"
+                onClick={() => {
+                  setUploadOpen(false);
+                  setReplaceTarget(null);
+                  setReqStatusMessage(null);
+                  setRequestOpen((prev) => !prev);
+                }}
+              >
+                {requestOpen ? "Close Request" : "Request Document"}
+              </Button>
+              <Button
+                type="button"
+                size="compact"
+                onClick={() => {
+                  setRequestOpen(false);
+                  setReplaceTarget(null);
+                  setUploadTitle("");
+                  setUploadCategory("");
+                  setUploadDescription("");
+                  setStatusMessage(null);
+                  setUploadOpen((prev) => !prev);
+                }}
+              >
+                {uploadOpen && !replaceTarget ? "Close Upload" : "Upload Document"}
+              </Button>
+            </>
           ) : null}
         </div>
       </div>
+
+      {requestOpen ? (
+        <form
+          action={handleRequestSubmit}
+          className="space-y-3 rounded-md border border-[var(--issm-brand)]/40 bg-white p-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[13px] font-semibold text-[var(--issm-ink)]">
+              Request Personal Document from {student.full_name}
+            </p>
+            <Button
+              type="button"
+              size="row"
+              variant="ghost"
+              onClick={() => {
+                setRequestOpen(false);
+                setReqStatusMessage(null);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+          <p className="text-[12px] text-[var(--issm-muted)]">
+            This request targets only <strong>{student.full_name}</strong> ({student.register_number}).
+            Only this student will be notified and asked to upload.
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field name="reqTitle" label="Document title">
+              <input
+                id="reqTitle"
+                name="title"
+                required
+                value={reqTitle}
+                onChange={(event) => setReqTitle(event.target.value)}
+                placeholder="e.g. Provisional Degree Certificate"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-[13px]"
+              />
+            </Field>
+            <Field name="reqCategory" label="Category">
+              <select
+                id="reqCategory"
+                name="category"
+                required
+                value={reqCategory}
+                onChange={(event) =>
+                  setReqCategory(event.target.value as AcademicComplianceCategory)
+                }
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-[13px]"
+              >
+                {ACADEMIC_COMPLIANCE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {ACADEMIC_COMPLIANCE_CATEGORY_LABELS[cat]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field name="reqDescription" label="Instructions (optional)">
+              <input
+                id="reqDescription"
+                name="description"
+                value={reqDescription}
+                onChange={(event) => setReqDescription(event.target.value)}
+                placeholder="Clear instructions for the student"
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-[13px]"
+              />
+            </Field>
+            <Field name="reqDueAt" label="Deadline (optional)">
+              <input
+                id="reqDueAt"
+                name="dueAt"
+                type="date"
+                value={reqDueAt}
+                onChange={(event) => setReqDueAt(event.target.value)}
+                className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-[13px]"
+              />
+            </Field>
+          </div>
+          {reqStatusMessage ? (
+            <p role="status" className="text-[12px] text-[var(--issm-muted)]">
+              {reqStatusMessage}
+            </p>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button type="submit" size="compact" disabled={pending}>
+              {pending ? "Sending Request…" : "Send Document Request"}
+            </Button>
+          </div>
+        </form>
+      ) : null}
 
       {!canUploadDocuments ? (
         <div

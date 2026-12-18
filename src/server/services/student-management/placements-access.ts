@@ -149,16 +149,25 @@ export async function activateStudentPlacementsAccess(
     throw new AppError("INTERNAL_ERROR", "Placement student identity could not be initialized.");
   }
 
-  // 2. Grant PLACEMENTS module access + module role + global STUDENT role (retaining ACADEMICS).
+  // 2. Grant PLACEMENTS module access + ensure ACADEMICS remains ACTIVE + module role + global STUDENT role.
   const [accessUpsert, moduleRoleUpsert, userRoleUpsert] = await Promise.all([
     service.from("user_module_access").upsert(
-      {
-        institution_id: institutionId,
-        user_id: userId,
-        module: "PLACEMENTS",
-        status: "ACTIVE",
-        granted_by: session.user.id,
-      },
+      [
+        {
+          institution_id: institutionId,
+          user_id: userId,
+          module: "ACADEMICS",
+          status: "ACTIVE",
+          granted_by: session.user.id,
+        },
+        {
+          institution_id: institutionId,
+          user_id: userId,
+          module: "PLACEMENTS",
+          status: "ACTIVE",
+          granted_by: session.user.id,
+        },
+      ],
       { onConflict: "user_id,module" },
     ),
     service.from("user_module_roles").upsert(

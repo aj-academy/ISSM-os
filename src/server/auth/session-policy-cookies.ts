@@ -57,10 +57,32 @@ function signingSecret() {
 export async function resolveAuthSessionIdentity(
   supabase: AuthSessionReader,
 ): Promise<AuthSessionIdentity | null> {
+  const { withBoundedRetry } = await import("@/lib/network/bounded-retry");
+  let lastResult: Awaited<ReturnType<AuthSessionReader["auth"]["getSession"]>> | null = null;
   const {
     data: { session },
     error,
-  } = await supabase.auth.getSession();
+  } = await withBoundedRetry(
+    async () => {
+      const res = await supabase.auth.getSession();
+      lastResult = res;
+      if (res.error && isTransientSessionFailure(classifySessionProbeError(res.error))) {
+        throw Object.assign(new Error("session_transient"), { code: "SESSION_TRANSIENT" });
+      }
+      return res;
+    },
+    {
+      attempts: 2,
+      baseDelayMs: 250,
+      shouldRetry: (err: unknown) =>
+        Boolean(
+          err &&
+            typeof err === "object" &&
+            "code" in err &&
+            (err as { code?: unknown }).code === "SESSION_TRANSIENT",
+        ),
+    },
+  ).catch(() => lastResult ?? { data: { session: null }, error: new Error("session_transient") });
   if (error && isTransientSessionFailure(classifySessionProbeError(error))) {
     throw new AppError("INTERNAL_ERROR", "Authentication service temporarily unavailable. Please retry.", { cause: error });
   }

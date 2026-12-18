@@ -42,6 +42,7 @@ import {
 } from "@/types/academic-document-compliance";
 
 function scopeLabel(row: AcademicDocumentRequirement) {
+  if (row.studentProfileId) return "Individual student";
   const parts = [
     row.campusId ? "Campus" : null,
     row.programmeId ? "Programme" : null,

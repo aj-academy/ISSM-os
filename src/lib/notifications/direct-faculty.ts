@@ -71,7 +71,7 @@ export const SAFE_FACULTY_DESTINATION_PRESETS: ReadonlyArray<{
   { label: "Assessments", path: "/academics/faculty/assessments" },
   { label: "Marks", path: "/academics/faculty/marks" },
   { label: "Attendance", path: "/academics/faculty/attendance" },
-  { label: "Teaching Materials & Documents", path: "/academics/faculty/documents" },
+  { label: "Teaching Materials", path: "/academics/faculty/teaching-materials" },
   { label: "Class Students", path: "/academics/faculty/class-students" },
   { label: "Mentees", path: "/academics/faculty/mentees" },
   { label: "Announcements", path: "/academics/faculty/announcements" },
