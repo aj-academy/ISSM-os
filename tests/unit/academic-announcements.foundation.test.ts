@@ -83,6 +83,8 @@ describe("Academic Announcements foundation", () => {
 
     const ui = read("src/components/academic-announcements/announcements-workspace.tsx");
     expect(ui).toContain("createAcademicAnnouncementDraftAction");
-    expect(ui).not.toMatch(/Announcement published|mock announcement/i);
+    expect(ui).toContain("publishAcademicAnnouncementAction");
+    expect(ui).toContain("archiveAcademicAnnouncementAction");
+    expect(ui).not.toMatch(/mock announcement|fake publish/i);
   });
 });
