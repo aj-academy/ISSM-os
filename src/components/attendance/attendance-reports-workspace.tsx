@@ -464,6 +464,7 @@ export function AttendanceReportsWorkspace({
             q,
             page: nextPage,
             pageSize: nextPageSize,
+            includeShortage: targetTab === "overview",
           }),
           signal: abort.signal,
           cache: "no-store",

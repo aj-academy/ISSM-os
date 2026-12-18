@@ -6,8 +6,11 @@ import { logger } from "@/lib/logger/logger";
 import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listAcademicReportFilterOptions } from "@/server/services/academic-mapping/options";
-import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
-import { hasAnyRole } from "@/types/roles";
+import {
+  loadSuperAdminCampusView,
+  resolveActorCampusIdForSession,
+} from "@/server/services/campuses/access";
+import { hasAnyRole, isGlobalSuperAdminRole } from "@/types/roles";
 
 export type AcademicReportCategoryKey =
   | "students"
@@ -104,6 +107,9 @@ function assertReportsAccess(
 }
 
 async function resolveOptionalCampusId(session: SessionUser): Promise<string | null> {
+  if (isGlobalSuperAdminRole(session.roles)) {
+    return (await loadSuperAdminCampusView())?.selected?.id ?? null;
+  }
   if (session.activeCampusIds?.length === 1) {
     return session.activeCampusIds[0] ?? null;
   }
@@ -434,28 +440,34 @@ export async function exportAcademicReportDataset(input: {
     }
 
     case "attendance": {
-      let query = supabase
-        .from("attendance_sessions")
-        .select(
-          "id, session_date, status, subjects(name), sections!inner(name, campus_id, batch_id, semester_id)",
-        )
-        .order("session_date", { ascending: false })
-        .limit(1000);
-      if (campusId) query = query.eq("sections.campus_id", campusId);
-      if (sectionId) query = query.eq("section_id", sectionId);
-      if (dateFrom) query = query.gte("session_date", dateFrom);
-      if (dateTo) query = query.lte("session_date", dateTo);
-      const { data, error } = await query;
-      if (error) throw new AppError("INTERNAL_ERROR", "Attendance report could not be exported.");
+      const data = await paginateExport<Record<string, unknown>>((from, to) => {
+        let query = supabase
+          .from("academic_attendance_sessions")
+          .select(
+            "id, attendance_date, mode, conduct_status, status, subjects(name), sections!inner(name, campus_id, batch_id, semester_id)",
+          )
+          .order("attendance_date", { ascending: false })
+          .range(from, to);
+        if (campusId) query = query.eq("sections.campus_id", campusId);
+        if (programmeId) query = query.eq("programme_id", programmeId);
+        if (batchId) query = query.eq("batch_id", batchId);
+        if (semesterId) query = query.eq("semester_id", semesterId);
+        if (sectionId) query = query.eq("section_id", sectionId);
+        if (dateFrom) query = query.gte("attendance_date", dateFrom);
+        if (dateTo) query = query.lte("attendance_date", dateTo);
+        return query;
+      }, "Attendance report could not be exported.");
       return {
         category: "attendance",
         title: "Attendance Sessions Report",
         filenameBase: "academics-attendance-report",
-        columns: ["Session Date", "Section", "Subject", "Status"],
-        rows: (data ?? []).map((row) => [
-          String(row.session_date ?? ""),
+        columns: ["Attendance Date", "Mode", "Section", "Subject", "Conduct", "Status"],
+        rows: data.map((row) => [
+          String(row.attendance_date ?? ""),
+          String(row.mode ?? ""),
           relationName(row.sections),
           relationName(row.subjects),
+          String(row.conduct_status ?? ""),
           String(row.status ?? ""),
         ]),
       };
@@ -463,82 +475,108 @@ export async function exportAcademicReportDataset(input: {
 
     case "assessments":
     case "marks": {
-      let query = supabase
-        .from("assessments")
-        .select(
-          "id, title, assessment_type, status, max_marks, scheduled_date, subjects(name), sections!inner(name, campus_id)",
-        )
-        .order("scheduled_date", { ascending: false })
-        .limit(1000);
-      if (campusId) query = query.eq("sections.campus_id", campusId);
-      if (sectionId) query = query.eq("section_id", sectionId);
-      if (input.category === "marks") {
-        query = query.in("status", ["PUBLISHED", "COMPLETED", "LOCKED"]);
-      }
-      if (dateFrom) query = query.gte("scheduled_date", dateFrom);
-      if (dateTo) query = query.lte("scheduled_date", dateTo);
-      const { data, error } = await query;
-      if (error) throw new AppError("INTERNAL_ERROR", "Assessment report could not be exported.");
+      const data = await paginateExport<Record<string, unknown>>((from, to) => {
+        let query = supabase
+          .from("academic_assessments")
+          .select(
+            "id, title, assessment_type, status, marks_status, maximum_marks, starts_at, subjects(name), sections!inner(name, campus_id)",
+          )
+          .order("starts_at", { ascending: false })
+          .range(from, to);
+        if (campusId) query = query.eq("sections.campus_id", campusId);
+        if (programmeId) query = query.eq("programme_id", programmeId);
+        if (batchId) query = query.eq("batch_id", batchId);
+        if (semesterId) query = query.eq("semester_id", semesterId);
+        if (sectionId) query = query.eq("section_id", sectionId);
+        if (input.category === "marks") {
+          query = query.in("marks_status", ["SUBMITTED", "LOCKED", "PUBLISHED"]);
+        }
+        if (dateFrom) query = query.gte("starts_at", `${dateFrom}T00:00:00.000Z`);
+        if (dateTo) query = query.lte("starts_at", `${dateTo}T23:59:59.999Z`);
+        return query;
+      }, "Assessment report could not be exported.");
       return {
         category: input.category,
         title: input.category === "marks" ? "Marks & Results Summary Report" : "Assessments Report",
         filenameBase:
           input.category === "marks" ? "academics-marks-report" : "academics-assessments-report",
-        columns: ["Title", "Type", "Subject", "Section", "Scheduled Date", "Max Marks", "Status"],
-        rows: (data ?? []).map((row) => [
+        columns: [
+          "Title",
+          "Type",
+          "Subject",
+          "Section",
+          "Scheduled Date",
+          "Max Marks",
+          input.category === "marks" ? "Marks Status" : "Status",
+        ],
+        rows: data.map((row) => [
           String(row.title ?? ""),
           String(row.assessment_type ?? ""),
           relationName(row.subjects),
           relationName(row.sections),
-          String(row.scheduled_date ?? ""),
-          row.max_marks ?? "",
-          String(row.status ?? ""),
+          row.starts_at ? String(row.starts_at).slice(0, 10) : "",
+          row.maximum_marks != null ? Number(row.maximum_marks) : "",
+          String(input.category === "marks" ? (row.marks_status ?? "") : (row.status ?? "")),
         ]),
       };
     }
 
     case "timetable": {
-      let query = supabase
-        .from("timetable_slots")
-        .select(
-          "id, day_of_week, start_time, end_time, room_label, subjects(name), faculty_profiles(full_name), timetable_versions!inner(status, sections!inner(id, name, campus_id))",
-        )
-        .limit(1000);
-      if (campusId) query = query.eq("timetable_versions.sections.campus_id", campusId);
-      if (sectionId) query = query.eq("timetable_versions.sections.id", sectionId);
-      const { data, error } = await query;
-      if (error) throw new AppError("INTERNAL_ERROR", "Timetable report could not be exported.");
+      const data = await paginateExport<Record<string, unknown>>((from, to) => {
+        let query = supabase
+          .from("timetable_entries")
+          .select(
+            "id, day_of_week, specific_date, start_time, end_time, room, status, faculty_assignments!inner(programme_id, batch_id, semester_id, section_id, subjects(name), faculty_profiles(full_name), sections!inner(id, name, campus_id))",
+          )
+          .order("specific_date", { ascending: false, nullsFirst: false })
+          .range(from, to);
+        if (campusId) query = query.eq("faculty_assignments.sections.campus_id", campusId);
+        if (programmeId) query = query.eq("faculty_assignments.programme_id", programmeId);
+        if (batchId) query = query.eq("faculty_assignments.batch_id", batchId);
+        if (semesterId) query = query.eq("faculty_assignments.semester_id", semesterId);
+        if (sectionId) query = query.eq("faculty_assignments.section_id", sectionId);
+        return query;
+      }, "Timetable report could not be exported.");
       return {
         category: "timetable",
         title: "Timetable Allocations Report",
         filenameBase: "academics-timetable-report",
-        columns: ["Day", "Start Time", "End Time", "Subject", "Faculty", "Room"],
-        rows: (data ?? []).map((row) => [
-          String(row.day_of_week ?? ""),
-          String(row.start_time ?? ""),
-          String(row.end_time ?? ""),
-          relationName(row.subjects),
-          relationName(row.faculty_profiles),
-          String(row.room_label ?? ""),
-        ]),
+        columns: ["Date / Day", "Start Time", "End Time", "Section", "Subject", "Faculty", "Room", "Status"],
+        rows: data.map((row) => {
+          const fa = Array.isArray(row.faculty_assignments)
+            ? (row.faculty_assignments[0] as Record<string, unknown> | undefined)
+            : (row.faculty_assignments as Record<string, unknown> | null);
+          return [
+            String(row.specific_date ?? row.day_of_week ?? ""),
+            String(row.start_time ?? ""),
+            String(row.end_time ?? ""),
+            relationName(fa?.sections),
+            relationName(fa?.subjects),
+            relationName(fa?.faculty_profiles),
+            String(row.room ?? ""),
+            String(row.status ?? ""),
+          ];
+        }),
       };
     }
 
     case "documents": {
-      const { data, error } = await supabase
-        .from("academic_documents")
-        .select("id, title, document_type, status, created_at")
-        .order("created_at", { ascending: false })
-        .limit(1000);
-      if (error) throw new AppError("INTERNAL_ERROR", "Documents report could not be exported.");
+      const data = await paginateExport<Record<string, unknown>>((from, to) => {
+        return supabase
+          .from("academic_documents")
+          .select("id, title, category, owner_type, status, created_at")
+          .order("created_at", { ascending: false })
+          .range(from, to);
+      }, "Documents report could not be exported.");
       return {
         category: "documents",
         title: "Academic Documents Inventory Report",
         filenameBase: "academics-documents-report",
-        columns: ["Title", "Type", "Status", "Created At"],
-        rows: (data ?? []).map((row) => [
+        columns: ["Title", "Category", "Owner Type", "Status", "Created At"],
+        rows: data.map((row) => [
           String(row.title ?? ""),
-          String(row.document_type ?? ""),
+          String(row.category ?? ""),
+          String(row.owner_type ?? ""),
           String(row.status ?? ""),
           String(row.created_at ?? ""),
         ]),

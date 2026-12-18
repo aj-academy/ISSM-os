@@ -2,6 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
+import { rewriteLegacyAcademicPath } from "@/lib/modules/paths";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -216,7 +217,9 @@ export async function listOwnNotificationsPaginated(options: {
     id: String(row.id),
     title: String(row.title),
     bodyText: String(row.body_text),
-    ctaPath: isSafeRelativeAppPath(row.cta_path) ? row.cta_path : null,
+    ctaPath: isSafeRelativeAppPath(row.cta_path)
+      ? rewriteLegacyAcademicPath(String(row.cta_path))
+      : null,
     importance: row.importance === "IMPORTANT" ? "IMPORTANT" : "NORMAL",
     eventType: row.event_type ? String(row.event_type) : null,
     category: row.category ? String(row.category) : "GENERAL",
@@ -363,13 +366,26 @@ export async function resolveAuthorizedNotificationTarget(notificationId: string
     return { allowed: false, targetPath: "/admissions/notifications?notice=unavailable" };
   }
 
-  const ctx = await requireAdmissionsUser();
+  let ctx: Awaited<ReturnType<typeof requireAdmissionsUser>> | null = null;
+  let session: Awaited<ReturnType<typeof requireActiveUser>>;
+  try {
+    ctx = await requireAdmissionsUser();
+    session = ctx.session;
+  } catch (err) {
+    if (err instanceof AppError && err.code === "FORBIDDEN") {
+      session = await requireActiveUser();
+    } else {
+      throw err;
+    }
+  }
+
   const supabase = await createAuthenticatedServerClient();
   if (
     !(await isUserNotificationPilotEligible(
       supabase,
-      ctx.session.user.id,
-      ctx.session.user.institution_id,
+      session.user.id,
+      session.user.institution_id,
+      session.dataClass,
     ))
   ) {
     return { allowed: false, targetPath: "/admissions/dashboard" };
@@ -378,8 +394,8 @@ export async function resolveAuthorizedNotificationTarget(notificationId: string
     .from("notifications")
     .select("id, cta_path, target_type, target_id, event_type, read_at, expires_at")
     .eq("id", notificationId)
-    .eq("user_id", ctx.session.user.id)
-    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("user_id", session.user.id)
+    .eq("institution_id", session.user.institution_id)
     .maybeSingle();
 
   if (error || !notif) {
@@ -393,13 +409,21 @@ export async function resolveAuthorizedNotificationTarget(notificationId: string
     await markOwnNotificationReadV1(notificationId).catch(() => false);
   }
 
+  const rawSafeCta = isSafeRelativeAppPath(notif.cta_path)
+    ? rewriteLegacyAcademicPath(String(notif.cta_path))
+    : null;
+  if (rawSafeCta && rawSafeCta.startsWith("/academics")) {
+    return { allowed: true, targetPath: rawSafeCta };
+  }
+  if (!ctx) {
+    throw new AppError("FORBIDDEN");
+  }
+
   const fallback = "/admissions/notifications?notice=access-changed";
   const targetType = notif.target_type ? String(notif.target_type) : null;
   const targetId = notif.target_id ? String(notif.target_id) : null;
   const eventType = notif.event_type ? String(notif.event_type) : null;
-  const safeCta = isSafeRelativeAppPath(notif.cta_path)
-    ? String(notif.cta_path)
-    : "/admissions/notifications";
+  const safeCta = rawSafeCta ?? "/admissions/notifications";
 
   // Owner import summaries must open Lead Desk for the named leads — never the AUTOMATION ops gate.
   if (eventType === "IMPORT_LEAD_SUMMARY") {

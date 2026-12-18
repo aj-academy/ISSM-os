@@ -28,9 +28,7 @@ describe("Academic Teaching Materials foundation", () => {
     expect(facultyNavLinks.find((l) => l.key === "teaching-materials")?.label).toBe(
       "Teaching Materials",
     );
-    expect(facultyNavLinks.find((l) => l.key === "documents")?.href).toBe(
-      "/academics/faculty/documents",
-    );
+    expect(facultyNavLinks.find((l) => l.key === "documents")).toBeUndefined();
 
     expect(studentNavLinks.find((l) => l.key === "documents")?.href).toBe(
       "/academics/student/documents",

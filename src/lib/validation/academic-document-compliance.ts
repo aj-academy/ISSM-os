@@ -86,6 +86,7 @@ export const academicComplianceRequirementUpsertSchema = z
     batchId: optionalUuid,
     semesterId: optionalUuid,
     sectionId: optionalUuid,
+    studentProfileId: optionalUuid,
     dueAt: z
       .string()
       .nullable()

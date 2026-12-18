@@ -70,10 +70,8 @@ describe("Academics rectification contracts", () => {
     }
   });
 
-  it("preserves Faculty Documents beside Teaching Materials and secures Teaching Materials actions", () => {
-    expect(facultyNavLinks.find((l) => l.key === "documents")?.href).toBe(
-      "/academics/faculty/documents",
-    );
+  it("routes Faculty to Teaching Materials without duplicate Documents nav and secures Teaching Materials actions", () => {
+    expect(facultyNavLinks.find((l) => l.key === "documents")).toBeUndefined();
     expect(facultyNavLinks.find((l) => l.key === "teaching-materials")?.href).toBe(
       "/academics/faculty/teaching-materials",
     );

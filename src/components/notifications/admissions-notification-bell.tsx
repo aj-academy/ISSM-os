@@ -57,7 +57,17 @@ function computePanelPosition(button: HTMLButtonElement | null): PanelPosition {
   return { top, right, width };
 }
 
-export function AdmissionsNotificationBell() {
+export function AdmissionsNotificationBell({
+  inboxHref = "/admissions/notifications",
+  settingsHref = "/admissions/settings/notifications",
+  emptyDescription = "New leads, follow-ups, interviews, and alerts will appear here.",
+  openMode = "admissions-open-api",
+}: {
+  inboxHref?: string;
+  settingsHref?: string | null;
+  emptyDescription?: string;
+  openMode?: "admissions-open-api" | "direct";
+} = {}) {
   const ctx = useAdmissionsNotifications();
   const [open, setOpen] = useState(false);
   const [panelPos, setPanelPos] = useState<PanelPosition>({
@@ -222,15 +232,17 @@ export function AdmissionsNotificationBell() {
                   Mark all
                 </button>
               ) : null}
-              <Link
-                href="/admissions/settings/notifications"
-                onClick={() => setOpen(false)}
-                className="issm-adm-focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-[var(--issm-muted)] hover:bg-[var(--issm-bg)] hover:text-[var(--issm-navy)]"
-                aria-label="Notification preferences"
-                title="Notification preferences"
-              >
-                <Settings className="h-3.5 w-3.5" aria-hidden />
-              </Link>
+              {settingsHref ? (
+                <Link
+                  href={settingsHref}
+                  onClick={() => setOpen(false)}
+                  className="issm-adm-focus-ring inline-flex h-7 w-7 items-center justify-center rounded text-[var(--issm-muted)] hover:bg-[var(--issm-bg)] hover:text-[var(--issm-navy)]"
+                  aria-label="Notification preferences"
+                  title="Notification preferences"
+                >
+                  <Settings className="h-3.5 w-3.5" aria-hidden />
+                </Link>
+              ) : null}
             </div>
           </div>
 
@@ -255,7 +267,7 @@ export function AdmissionsNotificationBell() {
                   You&apos;re all caught up
                 </p>
                 <p className="mt-1 text-[12px] text-[var(--issm-muted)]">
-                  New leads, follow-ups, interviews, and alerts will appear here.
+                  {emptyDescription}
                 </p>
               </div>
             ) : (
@@ -271,7 +283,11 @@ export function AdmissionsNotificationBell() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <a
-                        href={`/api/notifications/${encodeURIComponent(item.id)}/open`}
+                        href={
+                          openMode === "direct"
+                            ? (item.ctaPath ?? inboxHref)
+                            : `/api/notifications/${encodeURIComponent(item.id)}/open`
+                        }
                         onClick={() => {
                           setOpen(false);
                           if (unread) void markRead(item.id);
@@ -324,19 +340,21 @@ export function AdmissionsNotificationBell() {
 
           <div className="flex items-center justify-between border-t border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-[11px] font-semibold">
             <Link
-              href="/admissions/notifications"
+              href={inboxHref}
               onClick={() => setOpen(false)}
               className="text-[var(--issm-navy)] no-underline hover:underline"
             >
               View all notifications
             </Link>
-            <Link
-              href="/admissions/settings/notifications"
-              onClick={() => setOpen(false)}
-              className="text-[var(--issm-muted)] no-underline hover:text-[var(--issm-navy)]"
-            >
-              Preferences
-            </Link>
+            {settingsHref ? (
+              <Link
+                href={settingsHref}
+                onClick={() => setOpen(false)}
+                className="text-[var(--issm-muted)] no-underline hover:text-[var(--issm-navy)]"
+              >
+                Preferences
+              </Link>
+            ) : null}
           </div>
         </div>,
             document.body,

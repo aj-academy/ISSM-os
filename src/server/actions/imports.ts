@@ -26,7 +26,6 @@ export async function previewImportAction(formData: FormData): Promise<ImportAct
   }
   try {
     const result = await createImportPreview(type, file);
-    revalidatePath(pathFor(type));
     return { ok: true, message: "Preview ready.", jobId: result.job.id };
   } catch (error) {
     const safe = toSafeClientError(error);

@@ -15,7 +15,6 @@ import {
 } from "@/components/ui/card";
 import {
   confirmImportAction,
-  previewImportAction,
   type ImportActionResult,
 } from "@/server/actions/imports";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
@@ -109,7 +108,27 @@ export function ImportWorkspace({
 
   const [previewResult, previewAction, previewPending] = useActionState(
     async (_prev: ImportActionResult | null, formData: FormData) => {
-      const result = await previewImportAction(formData);
+      let result: ImportActionResult;
+      try {
+        const res = await fetch("/api/academics/admin/imports/preview", {
+          method: "POST",
+          body: formData,
+          credentials: "same-origin",
+        });
+        const body = (await res.json().catch(() => null)) as ImportActionResult | null;
+        if (body && typeof body.ok === "boolean") {
+          result = body;
+        } else {
+          result = {
+            ok: false,
+            message: res.ok
+              ? "Unexpected response from import preview."
+              : "Unable to validate import file. Please retry.",
+          };
+        }
+      } catch {
+        result = { ok: false, message: "Upload failed due to a network error. Please retry." };
+      }
       if (result.ok && result.jobId) {
         clearAllSoftDeskCaches();
         toast.success("Import file validated. Review the preview.");

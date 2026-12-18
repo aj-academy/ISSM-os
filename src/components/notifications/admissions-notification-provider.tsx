@@ -12,6 +12,7 @@ import {
 } from "react";
 import { RealtimeClient, type RealtimeChannel } from "@supabase/realtime-js";
 import { NOTIFICATIONS_LOGOUT_EVENT } from "@/lib/notifications/client-device";
+import { ACADEMICS_NOTIFICATIONS_UPDATED_EVENT } from "@/components/notifications/notification-bell";
 import {
   clearRealtimeTokenClientCache,
   fetchRealtimeTokenConfig,
@@ -356,17 +357,37 @@ export function AdmissionsNotificationProvider({
       cleanupConnection();
     };
 
+    const onNotificationsUpdated = () => {
+      if (cancelled) return;
+      void refreshInboxRef.current({ force: true });
+    };
+
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener(NOTIFICATIONS_LOGOUT_EVENT, onLogoutCleanup);
+    window.addEventListener(ACADEMICS_NOTIFICATIONS_UPDATED_EVENT, onNotificationsUpdated);
 
     return () => {
       cancelled = true;
       window.clearTimeout(initTimer);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener(NOTIFICATIONS_LOGOUT_EVENT, onLogoutCleanup);
+      window.removeEventListener(ACADEMICS_NOTIFICATIONS_UPDATED_EVENT, onNotificationsUpdated);
       cleanupConnection();
     };
   }, [enabled, institutionId, userId]);
+
+  // Bounded visibility-gated fallback poll only when Realtime Broadcast is unavailable.
+  useEffect(() => {
+    if (!enabled || !userId || !institutionId || realtimeStatus !== "fallback") {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void refreshInboxRef.current();
+      }
+    }, 45_000);
+    return () => window.clearInterval(intervalId);
+  }, [enabled, institutionId, userId, realtimeStatus]);
 
   const effectiveRealtimeStatus: NotificationRealtimeStatus =
     !enabled || !userId || !institutionId ? "disabled" : realtimeStatus;

@@ -73,6 +73,7 @@ export async function POST(request: Request) {
         metricsIncomplete:
           "metricsIncomplete" in report ? Boolean(report.metricsIncomplete) : false,
         emptyMessage: report.emptyMessage,
+        filterError: report.filterError ?? null,
         exportKind: tabToExportKind(tab),
       },
       { headers: NO_STORE },

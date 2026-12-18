@@ -330,30 +330,43 @@ export async function listCoordinatorCollegeLeaveSectionOptions() {
 /** Today's (or chosen date) sessions + college-leave rows for coordinator/admin overview. */
 export async function listOversightSessionsForDate(attendanceDate: string) {
   requireConfigured();
-  await requireAttendanceCorrectionReviewer();
+  const actor = await requireAttendanceCorrectionReviewer();
   const { displayConductOrLifecycle } = await import("@/lib/attendance/policy");
+  const { loadSuperAdminCampusView, resolveActorCampusIdForSession } = await import(
+    "@/server/services/campuses/access"
+  );
+  const { isGlobalSuperAdminRole } = await import("@/types/roles");
+  const campusId = isGlobalSuperAdminRole(actor.roles)
+    ? ((await loadSuperAdminCampusView())?.selected?.id ?? null)
+    : (actor.activeCampusIds?.length ?? 0) > 1
+      ? await resolveActorCampusIdForSession(actor).catch(() => null)
+      : (actor.activeCampusIds?.[0] ?? null);
   const supabase = await createAuthenticatedServerClient();
 
+  let sessionsQuery = supabase
+    .from("academic_attendance_sessions")
+    .select(
+      `id, attendance_date, mode, daily_slot, status, conduct_status, subject_id, section_id,
+      programmes(name), sections!inner(name, campus_id), subjects(name)`,
+    )
+    .eq("attendance_date", attendanceDate)
+    .order("updated_at", { ascending: false })
+    .limit(200);
+  let leavesQuery = supabase
+    .from("academic_attendance_college_leave")
+    .select(
+      `id, attendance_date, section_id, programme_id,
+      programmes(name), sections!inner(name, campus_id)`,
+    )
+    .eq("attendance_date", attendanceDate)
+    .limit(200);
+  if (campusId) {
+    sessionsQuery = sessionsQuery.eq("sections.campus_id", campusId);
+    leavesQuery = leavesQuery.eq("sections.campus_id", campusId);
+  }
+
   const [{ data: sessions, error: sessionError }, { data: leaves, error: leaveError }] =
-    await Promise.all([
-      supabase
-        .from("academic_attendance_sessions")
-        .select(
-          `id, attendance_date, mode, daily_slot, status, conduct_status, subject_id, section_id,
-          programmes(name), sections!inner(name), subjects(name)`,
-        )
-        .eq("attendance_date", attendanceDate)
-        .order("updated_at", { ascending: false })
-        .limit(200),
-      supabase
-        .from("academic_attendance_college_leave")
-        .select(
-          `id, attendance_date, section_id, programme_id,
-          programmes(name), sections!inner(name)`,
-        )
-        .eq("attendance_date", attendanceDate)
-        .limit(200),
-    ]);
+    await Promise.all([sessionsQuery, leavesQuery]);
 
   if (sessionError) {
     // Pre-9D schema may lack conduct_status until migration applies.

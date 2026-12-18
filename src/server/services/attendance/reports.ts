@@ -550,6 +550,7 @@ export async function listPeriodSessionReport(filter: AttendanceReportFilter) {
   const actor = await requireReportViewer();
   const scopes = await scopeGuard(actor);
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await resolveReportCampusId(actor);
 
   let query = supabase
     .from("academic_attendance_sessions")
@@ -557,7 +558,8 @@ export async function listPeriodSessionReport(filter: AttendanceReportFilter) {
       `
       id, attendance_date, mode, daily_slot, status, conduct_status, submitted_at,
       programme_id, batch_id, semester_id, section_id, subject_id,
-      programmes(name), sections!inner(name), subjects(name)
+      programmes(name), sections!inner(name, campus_id), subjects(name),
+      timetable_entries(start_time, end_time)
     `,
     )
     .eq("mode", "PERIOD_WISE")
@@ -566,6 +568,7 @@ export async function listPeriodSessionReport(filter: AttendanceReportFilter) {
     .order("attendance_date", { ascending: false })
     .limit(5000);
 
+  if (campusId) query = query.eq("sections.campus_id", campusId);
   if (filter.programmeId) query = query.eq("programme_id", filter.programmeId);
   if (filter.batchId) query = query.eq("batch_id", filter.batchId);
   if (filter.semesterId) query = query.eq("semester_id", filter.semesterId);
@@ -587,10 +590,17 @@ export async function listPeriodSessionReport(filter: AttendanceReportFilter) {
     ) {
       continue;
     }
+    const slot = Array.isArray((row as { timetable_entries?: unknown }).timetable_entries)
+      ? ((row as { timetable_entries?: Array<{ start_time?: string; end_time?: string }> }).timetable_entries?.[0] ?? null)
+      : ((row as { timetable_entries?: { start_time?: string; end_time?: string } | null }).timetable_entries ?? null);
+    const periodLabel =
+      slot?.start_time && slot?.end_time
+        ? `${String(slot.start_time).slice(0, 5)}–${String(slot.end_time).slice(0, 5)}`
+        : "Period";
     rows.push({
       sessionId: String(row.id),
       attendanceDate: String(row.attendance_date),
-      periodLabel: "Period",
+      periodLabel,
       subjectName: nameOf(row.subjects) || "—",
       facultyLabel: "—",
       sectionName: nameOf(row.sections) || "—",
@@ -625,6 +635,7 @@ export async function listDailyPresenceReport(filter: AttendanceReportFilter) {
   const actor = await requireReportViewer();
   const scopes = await scopeGuard(actor);
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await resolveReportCampusId(actor);
 
   let query = supabase
     .from("academic_attendance_entries")
@@ -636,7 +647,7 @@ export async function listDailyPresenceReport(filter: AttendanceReportFilter) {
       academic_attendance_sessions!attendance_session_id!inner(
         mode, daily_slot, attendance_date, conduct_status,
         programme_id, batch_id, semester_id, section_id,
-        sections!inner(id)
+        sections!inner(id, campus_id)
       )
     `,
     )
@@ -645,6 +656,18 @@ export async function listDailyPresenceReport(filter: AttendanceReportFilter) {
     .lte("academic_attendance_sessions.attendance_date", filter.toDate)
     .limit(20_000);
 
+  if (campusId) {
+    query = query.eq("academic_attendance_sessions.sections.campus_id", campusId);
+  }
+  if (filter.programmeId) {
+    query = query.eq("academic_attendance_sessions.programme_id", filter.programmeId);
+  }
+  if (filter.batchId) {
+    query = query.eq("academic_attendance_sessions.batch_id", filter.batchId);
+  }
+  if (filter.semesterId) {
+    query = query.eq("academic_attendance_sessions.semester_id", filter.semesterId);
+  }
   if (filter.sectionId) {
     query = query.eq("academic_attendance_sessions.section_id", filter.sectionId);
   }
@@ -777,21 +800,22 @@ export async function listAttendanceCorrectionsReport(filter: AttendanceReportFi
   const actor = await requireReportViewer();
   const scopes = await scopeGuard(actor);
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await resolveReportCampusId(actor);
 
-  const { data, error } = await supabase
+  let query = supabase
     .from("academic_attendance_correction_requests")
     .select(
       `
       id, original_status, requested_status, reason, status, requested_at, reviewed_at, review_comment,
-      requester:profiles!academic_attendance_correction_requests_requested_by_fkey(full_name),
-      reviewer:profiles!academic_attendance_correction_requests_reviewed_by_fkey(full_name),
+      requester:users!academic_attendance_correction_requests_requested_by_fkey(full_name),
+      reviewer:users!academic_attendance_correction_requests_reviewed_by_fkey(full_name),
       academic_attendance_entries!inner(
         student_profiles(full_name, register_number),
         academic_attendance_sessions!attendance_session_id!inner(
           attendance_date, mode, daily_slot, subject_id,
           programme_id, batch_id, semester_id, section_id,
           subjects(name),
-          sections!inner(id)
+          sections!inner(id, campus_id)
         )
       )
     `,
@@ -800,6 +824,39 @@ export async function listAttendanceCorrectionsReport(filter: AttendanceReportFi
     .lte("requested_at", `${filter.toDate}T23:59:59.999Z`)
     .order("requested_at", { ascending: false })
     .limit(5000);
+
+  if (campusId) {
+    query = query.eq(
+      "academic_attendance_entries.academic_attendance_sessions.sections.campus_id",
+      campusId,
+    );
+  }
+  if (filter.programmeId) {
+    query = query.eq(
+      "academic_attendance_entries.academic_attendance_sessions.programme_id",
+      filter.programmeId,
+    );
+  }
+  if (filter.batchId) {
+    query = query.eq(
+      "academic_attendance_entries.academic_attendance_sessions.batch_id",
+      filter.batchId,
+    );
+  }
+  if (filter.semesterId) {
+    query = query.eq(
+      "academic_attendance_entries.academic_attendance_sessions.semester_id",
+      filter.semesterId,
+    );
+  }
+  if (filter.sectionId) {
+    query = query.eq(
+      "academic_attendance_entries.academic_attendance_sessions.section_id",
+      filter.sectionId,
+    );
+  }
+
+  const { data, error } = await query;
 
   if (error) throw new AppError("INTERNAL_ERROR");
 
@@ -900,12 +957,14 @@ export async function listAttendanceReportFilterOptions() {
       .limit(200),
     supabase
       .from("sections")
-      .select("id, name, batch_id, semester_id, batches!inner(programme_id)")
+      .select("id, name, batch_id, semester_id, campus_id, batches!inner(programme_id)")
       .eq("institution_id", institutionId)
       .eq("status", "ACTIVE")
       .order("name")
       .limit(400),
   ]);
+
+  const campusId = await resolveReportCampusId(actor);
 
   if (programmes.error || batches.error || semesters.error || sections.error) {
     throw new AppError("INTERNAL_ERROR");
@@ -948,6 +1007,7 @@ export async function listAttendanceReportFilterOptions() {
     }));
 
   const sectionOptions = (sections.data ?? [])
+    .filter((row) => !campusId || String((row as { campus_id?: string | null }).campus_id ?? "") === campusId)
     .map((row) => {
       const batch = Array.isArray(row.batches) ? row.batches[0] : row.batches;
       return {

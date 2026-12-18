@@ -347,8 +347,8 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
       return result;
     },
     {
-      attempts: 2,
-      baseDelayMs: 250,
+      attempts: 3,
+      baseDelayMs: 300,
       shouldRetry: (error: unknown) =>
         Boolean(
           error &&
@@ -581,12 +581,21 @@ export const requireAuthenticatedUser = cache(async (): Promise<SessionUser> => 
     | { data?: { module?: string }[] | null; error?: unknown }
     | null
     | undefined;
-  const authorizedModules =
+  const accessModules =
     moduleAccessRes && !moduleAccessRes.error && Array.isArray(moduleAccessRes.data)
       ? moduleAccessRes.data
           .map((row) => String(row?.module ?? ""))
           .filter(isOsModule)
-      : undefined;
+      : null;
+  const roleModules = moduleRoles
+    .map((row) => String(row.module ?? ""))
+    .filter(isOsModule);
+  const authorizedModules =
+    accessModules !== null
+      ? [...new Set([...accessModules, ...roleModules])]
+      : roleModules.length > 0
+        ? [...new Set(roleModules)]
+        : undefined;
   const dataClassRaw = (appUser as { data_class?: string | null }).data_class;
 
   return {

@@ -148,6 +148,7 @@ export type AcademicDocumentRequirement = {
   batchId: string | null;
   semesterId: string | null;
   sectionId: string | null;
+  studentProfileId: string | null;
   dueAt: string | null;
   allowedMimeTypes: AcademicDocumentAllowedMime[];
   maxFileSizeBytes: number;
@@ -206,6 +207,7 @@ export type AcademicComplianceRequirementUpsertInput = {
   batchId?: string | null;
   semesterId?: string | null;
   sectionId?: string | null;
+  studentProfileId?: string | null;
   dueAt?: string | null;
   allowedMimeTypes?: AcademicDocumentAllowedMime[];
   maxFileSizeBytes?: number;
