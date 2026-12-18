@@ -21,15 +21,19 @@ describe("Admissions navigation prefetch + soft pending", () => {
     expect(shouldPrefetchAdmissionsHref("/admissions/leads/abc")).toBe(false);
   });
 
-  it("prefers hover/focus router.prefetch over Link viewport prefetch", () => {
+  it("prefetches only on deliberate pointer-down, never viewport, hover, or focus", () => {
     const sidebar = read("src/components/admissions/nav/sidebar-nav-item.tsx");
     const mobile = read("src/components/admissions/nav/mobile-bottom-nav.tsx");
     const shellNav = read("src/components/layout/issm-sidebar-nav.tsx");
     expect(sidebar).toContain("prefetch={false}");
-    expect(sidebar).toContain("onMouseEnter={warmRoute}");
+    expect(sidebar).toContain("onPointerDown={warmRoute}");
+    expect(sidebar).not.toContain("onMouseEnter={warmRoute}");
+    expect(sidebar).not.toContain("onFocus={warmRoute}");
     expect(sidebar).toContain("prefetchAdmissionsHref");
     expect(mobile).toContain("prefetch={false}");
-    expect(mobile).toContain("onMouseEnter");
+    expect(mobile).toContain("onPointerDown");
+    expect(mobile).not.toContain("onMouseEnter");
+    expect(mobile).not.toContain("onFocus");
     expect(mobile).toContain("prefetchAdmissionsHref");
     expect(shellNav).toContain("prefetch={false}");
     expect(shellNav).toContain('onMouseEnter={href.startsWith("/academics") ? () => scheduleNavIntent(href, active) : warmRoute}'); expect(shellNav).toContain('onFocus={href.startsWith("/academics") ? () => scheduleNavIntent(href, active) : warmRoute}');

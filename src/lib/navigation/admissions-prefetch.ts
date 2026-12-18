@@ -1,7 +1,7 @@
 /**
  * High-frequency Admissions triage routes.
- * Prefer hover/focus `router.prefetch` over Link `prefetch={true}` so closed-group
- * sidebar mounts do not storm RSC payloads on every page.
+ * Use pointer-down `router.prefetch` instead of Link viewport or hover/focus
+ * prefetching so sidebar mounts and layout shifts do not storm RSC payloads.
  */
 const TRIAGE_PREFETCH_HREFS = new Set([
   "/admissions/dashboard",
@@ -33,7 +33,7 @@ export function shouldPrefetchAdmissionsHref(href: string): boolean {
 
 /**
  * Soft-nav intent prefetch. Safe for every authorized sidebar link.
- * Call on mouse enter / focus — not on mount.
+ * Call on pointer-down immediately before navigation — never on mount, hover, or focus.
  */
 export function prefetchAdmissionsHref(
   prefetch: (href: string) => void,
