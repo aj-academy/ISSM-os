@@ -575,18 +575,13 @@ export function SuperAdminUsersWorkspace({
                       onClick={() => openPanel("edit", row.id)}
                     />
                   ) : null}
-                  {row.status === "ACTIVE" &&
-                    (row.invitation_status === "INVITATION_FAILED" ||
-                     row.invitation_status === "INVITATION_NOT_SENT" ||
-                     row.invitation_status === "INVITATION_PENDING") ? (
-                    <SuperAdminIconAction
-                      label="Resend invitation"
-                      icon="resend"
-                      data-action="RESEND_INVITATION"
-                      disabled={Boolean(resendingId)}
-                      onClick={() => void resendInvitation(row.id)}
-                    />
-                  ) : null}
+                  <SuperAdminIconAction
+                    label="Resend invitation"
+                    icon="resend"
+                    data-action="RESEND_INVITATION"
+                    disabled={Boolean(resendingId)}
+                    onClick={() => void resendInvitation(row.id)}
+                  />
                   <SuperAdminIconAction
                     label="Manage access"
                     icon="access"

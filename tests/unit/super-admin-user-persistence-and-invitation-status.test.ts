@@ -483,9 +483,14 @@ describe("Global Super Admin Users table UI contract", () => {
     ]);
     expect(usersUi).toContain("userStatusLabel(row.status)");
     expect(usersUi).toContain("row.invitation_status_label");
-    // Resend is an icon action inside the existing Actions column, not a ninth column.
-    expect(usersUi).toContain('data-action="RESEND_INVITATION"');
-    expect(usersUi).toContain('icon="resend"');
-    expect(usersUi).toContain('row.invitation_status === "INVITATION_FAILED"');
+    // Resend is an unconditional icon action inside the existing Actions column, not a ninth column.
+    const actionsBlockMatch = usersUi.match(
+      /<SuperAdminIconActions>([\s\S]*?)<\/SuperAdminIconActions>/,
+    );
+    expect(actionsBlockMatch).not.toBeNull();
+    const actionsBlock = actionsBlockMatch?.[1] ?? "";
+    expect(actionsBlock).toContain('data-action="RESEND_INVITATION"');
+    expect(actionsBlock).toContain('icon="resend"');
+    expect(actionsBlock).not.toContain("row.invitation_status");
   });
 });
