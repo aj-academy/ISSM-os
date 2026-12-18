@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { resendPlatformUserInvitation } from "@/server/services/global-admin/invite";
 import { isOsModule, type OsModule } from "@/lib/modules/catalog";
 import { isAppError, toSafeClientError } from "@/lib/errors/app-error";
 import {
@@ -41,6 +42,19 @@ function revalidateCampusDependentLayouts() {
   revalidatePath("/coordinator", "layout");
   revalidatePath("/faculty", "layout");
   revalidatePath("/placements", "layout");
+}
+
+/** GSA-only resend; errors stay visible to the UI for an honest toast. */
+export async function resendPlatformUserInvitationAction(
+  userId: string,
+): Promise<SuperAdminActionResult<{ message: string }>> {
+  try {
+    const data = await resendPlatformUserInvitation(userId);
+    revalidateSuperAdmin();
+    return { ok: true, data };
+  } catch (error) {
+    return fail(error);
+  }
 }
 
 export async function listPlatformUsersAction(): Promise<
