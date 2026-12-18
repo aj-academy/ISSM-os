@@ -1554,14 +1554,18 @@ export async function listDeletedAcademicSetupRecords(): Promise<DeletedAcademic
   const queries = DELETED_RECORD_SOURCES.map((source) => {
     let request = supabase
       .from(source.table)
-      .select(source.select)
+      .select(source.select as string)
       .eq("institution_id", institutionId)
       .not("deleted_at", "is", null)
       .limit(500);
     if (source.campusScoped) {
       request = request.eq("campus_id", campus.id);
     }
-    return request.then((result) => ({ source, ...result }));
+    return request.then((result) => ({
+      source,
+      data: ((result.data ?? []) as unknown) as Array<Record<string, unknown>>,
+      error: result.error,
+    }));
   });
 
   const results = await Promise.all(queries);
@@ -1590,8 +1594,7 @@ export async function listDeletedAcademicSetupRecords(): Promise<DeletedAcademic
   }> = [];
 
   for (const result of results) {
-    for (const row of result.data ?? []) {
-      const record = row as Record<string, unknown>;
+    for (const record of result.data) {
       const deletedAt = record.deleted_at;
       if (typeof deletedAt !== "string" || !deletedAt) continue;
       const campusId =
