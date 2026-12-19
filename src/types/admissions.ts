@@ -650,17 +650,30 @@ export const ADMISSION_LEAD_STATUS_LABELS: Record<AdmissionLeadStatus, string> =
 };
 
 /**
+ * Manually assignable lead statuses derived from the canonical status list.
+ * CONVERTED is excluded because conversion is exclusively handled by the
+ * Convert to Application workflow (convert_admission_lead RPC + DB triggers).
+ */
+export const ADMISSION_LEAD_MANUAL_STATUSES: readonly AdmissionLeadStatus[] =
+  ADMISSION_LEAD_STATUSES.filter((status) => status !== "CONVERTED");
+
+function transitionsForManualLeadStatus(current: AdmissionLeadStatus): AdmissionLeadStatus[] {
+  return ADMISSION_LEAD_MANUAL_STATUSES.filter((status) => status !== current);
+}
+
+/**
  * Normal status changes via changeLeadStatus / UI.
- * CONVERTED is never applied through this graph — use convert_admission_lead.
+ * Every non-converted status can transition to any other non-converted status.
+ * CONVERTED is never applied or exited through this graph — use convert_admission_lead.
  */
 export const ADMISSION_LEAD_TRANSITIONS: Record<AdmissionLeadStatus, AdmissionLeadStatus[]> = {
-  NEW: ["CONTACTED", "FOLLOW_UP", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
-  CONTACTED: ["FOLLOW_UP", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
-  FOLLOW_UP: ["CONTACTED", "QUALIFIED", "NOT_INTERESTED", "CLOSED"],
-  QUALIFIED: ["FOLLOW_UP", "NOT_INTERESTED", "CLOSED"],
-  NOT_INTERESTED: ["CLOSED"],
+  NEW: transitionsForManualLeadStatus("NEW"),
+  CONTACTED: transitionsForManualLeadStatus("CONTACTED"),
+  FOLLOW_UP: transitionsForManualLeadStatus("FOLLOW_UP"),
+  QUALIFIED: transitionsForManualLeadStatus("QUALIFIED"),
+  NOT_INTERESTED: transitionsForManualLeadStatus("NOT_INTERESTED"),
   CONVERTED: [],
-  CLOSED: [],
+  CLOSED: transitionsForManualLeadStatus("CLOSED"),
 };
 
 /**
