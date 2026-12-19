@@ -14,6 +14,7 @@ import {
   type LeadCallSummary,
 } from "@/lib/admissions/lead-communication-status";
 import {
+  callOutcomeLeadStatusOptions,
   initialCallOutcomeLeadStatus,
   leadCallOutcomeFormKey,
   LEAD_POST_CALL_STORAGE_KEY,
@@ -23,8 +24,6 @@ import {
 import { logLeadListCallOutcomeAction } from "@/server/actions/admissions-crm";
 import {
   ADMISSION_LEAD_STATUS_LABELS,
-  ADMISSION_LEAD_STATUSES,
-  ADMISSION_LEAD_TRANSITIONS,
   LEAD_LIST_CALL_OUTCOME_OPTIONS,
   type AdmissionLeadCallOutcome,
   type AdmissionLeadStatus,
@@ -33,6 +32,7 @@ import { cn } from "@/lib/utils";
 
 export type { LeadPostCallPending } from "@/lib/admissions/lead-post-call";
 export {
+  callOutcomeLeadStatusOptions,
   initialCallOutcomeLeadStatus,
   leadCallOutcomeFormKey,
   LEAD_POST_CALL_MIN_AGE_MS,
@@ -88,12 +88,6 @@ export function clearLeadPostCallPending() {
   } catch {
     // ignore
   }
-}
-
-function statusOptionsFor(current: AdmissionLeadStatus): AdmissionLeadStatus[] {
-  const allowed = ADMISSION_LEAD_TRANSITIONS[current] ?? [];
-  const set = new Set<AdmissionLeadStatus>([current, ...allowed]);
-  return ADMISSION_LEAD_STATUSES.filter((status) => set.has(status) && status !== "CONVERTED");
 }
 
 function defaultFollowupDueAtIso() {
@@ -207,7 +201,9 @@ function LeadListCallOutcomeModalForm({
     }
   }
 
-  const statusChoices = statusOptionsFor(initialCallOutcomeLeadStatus(pending.leadStatus));
+  const statusChoices = callOutcomeLeadStatusOptions(
+    initialCallOutcomeLeadStatus(pending.leadStatus),
+  );
 
   function dismiss() {
     clearLeadPostCallPending();

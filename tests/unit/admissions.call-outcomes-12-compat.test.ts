@@ -203,5 +203,97 @@ describe("P0 admissions 12-outcome compatibility hotfix", () => {
         expect(res.message).toContain("Call was logged, but lead status could not be updated");
       }
     });
+
+    it("supports NEW -> NOT_INTERESTED and NOT_INTERESTED -> every other manual status", async () => {
+      const { logLeadListCallOutcomeAction } = await import("@/server/actions/admissions-crm");
+      const transitions: Array<[string, string, AdmissionLeadCallOutcome]> = [
+        ["NEW", "NOT_INTERESTED", "NOT_INTERESTED"],
+        ["NOT_INTERESTED", "NEW", "CONNECTED"],
+        ["NOT_INTERESTED", "CONTACTED", "CONNECTED"],
+        ["NOT_INTERESTED", "FOLLOW_UP", "INTERESTED"],
+        ["NOT_INTERESTED", "QUALIFIED", "INTERESTED"],
+        ["NOT_INTERESTED", "CLOSED", "WRONG_NUMBER"],
+      ];
+
+      for (const [fromStatus, toStatus, outcome] of transitions) {
+        mockLogCall.mockReset();
+        mockChangeLeadStatus.mockReset();
+        mockLogCall.mockResolvedValueOnce({
+          id: `call-${fromStatus}-${toStatus}`,
+          outcome,
+          called_at: "2026-12-19T09:00:00.000Z",
+          staff_name: "Counsellor A",
+          leadStatus: fromStatus,
+          idempotentReplay: false,
+        });
+        mockChangeLeadStatus.mockResolvedValueOnce({
+          id: "11111111-1111-4111-8111-111111111111",
+          status: toStatus,
+        });
+
+        const form = new FormData();
+        form.set("institutionId", "22222222-2222-4222-8222-222222222222");
+        form.set("leadId", "11111111-1111-4111-8111-111111111111");
+        form.set("outcome", outcome);
+        form.set("currentStatus", fromStatus);
+        form.set("leadStatus", toStatus);
+        form.set("clientManaged", "true");
+        form.set("clientRequestId", `req-${fromStatus}-${toStatus}`);
+
+        const res = await logLeadListCallOutcomeAction(form);
+        expect(res.ok).toBe(true);
+        if (res.ok) {
+          expect(res.leadStatus).toBe(toStatus);
+          expect(res.callOutcome).toBe(outcome);
+        }
+        expect(mockChangeLeadStatus).toHaveBeenCalledWith(
+          { id: "11111111-1111-4111-8111-111111111111", status: toStatus },
+          "22222222-2222-4222-8222-222222222222",
+        );
+      }
+    });
+
+    it("reactivates NOT_INTERESTED lead before logCall when outcome schedules a follow-up", async () => {
+      const { logLeadListCallOutcomeAction } = await import("@/server/actions/admissions-crm");
+      const order: string[] = [];
+      mockChangeLeadStatus.mockImplementationOnce(async () => {
+        order.push("changeLeadStatus");
+        return {
+          id: "11111111-1111-4111-8111-111111111111",
+          status: "FOLLOW_UP",
+        };
+      });
+      mockLogCall.mockImplementationOnce(async () => {
+        order.push("logCall");
+        return {
+          id: "call-reactivate-fu",
+          outcome: "CALLBACK_REQUESTED" as AdmissionLeadCallOutcome,
+          called_at: "2026-12-19T10:00:00.000Z",
+          staff_name: "Counsellor A",
+          leadStatus: "FOLLOW_UP",
+          idempotentReplay: false,
+        };
+      });
+
+      const form = new FormData();
+      form.set("institutionId", "22222222-2222-4222-8222-222222222222");
+      form.set("leadId", "11111111-1111-4111-8111-111111111111");
+      form.set("outcome", "CALLBACK_REQUESTED");
+      form.set("currentStatus", "NOT_INTERESTED");
+      form.set("leadStatus", "FOLLOW_UP");
+      form.set("createFollowupAfterCall", "true");
+      form.set("followupDueAt", "2026-12-20T10:00:00.000Z");
+      form.set("clientManaged", "true");
+      form.set("clientRequestId", "req-reactivate-fu");
+
+      const res = await logLeadListCallOutcomeAction(form);
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.leadStatus).toBe("FOLLOW_UP");
+        expect(res.message).toBe("Call logged and status updated.");
+      }
+      expect(order).toEqual(["changeLeadStatus", "logCall"]);
+      expect(mockChangeLeadStatus).toHaveBeenCalledTimes(1);
+    });
   });
 });

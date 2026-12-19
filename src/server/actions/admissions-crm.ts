@@ -239,15 +239,44 @@ export async function logLeadListCallOutcomeAction(formData: FormData): Promise<
   const clientManaged = formData.get("clientManaged") === "true";
   const nextStatusRaw = String(formData.get("leadStatus") ?? "").trim();
   const currentStatusRaw = String(formData.get("currentStatus") ?? "").trim();
+  const outcomeRaw = String(formData.get("outcome") ?? "").trim();
 
   try {
+    // When reactivating a NOT_INTERESTED or CLOSED lead while logging a call
+    // outcome that schedules a follow-up (CALLBACK_REQUESTED / FOLLOW_UP_REQUIRED),
+    // update the lead status first so admissions_crm_log_call sees the active
+    // destination status instead of rejecting follow-up creation on a terminal lead.
+    const willCreateFollowup =
+      outcomeRaw === "CALLBACK_REQUESTED" ||
+      outcomeRaw === "FOLLOW_UP_REQUIRED" ||
+      formData.get("createFollowupAfterCall") === "true";
+    const isReactivatingForFollowup =
+      willCreateFollowup &&
+      Boolean(leadId) &&
+      (currentStatusRaw === "NOT_INTERESTED" || currentStatusRaw === "CLOSED") &&
+      Boolean(nextStatusRaw) &&
+      nextStatusRaw !== currentStatusRaw &&
+      nextStatusRaw !== "CONVERTED" &&
+      nextStatusRaw !== "NOT_INTERESTED" &&
+      nextStatusRaw !== "CLOSED";
+
+    let preUpdatedStatus: AdmissionLeadStatus | undefined;
+    if (isReactivatingForFollowup) {
+      const { changeLeadStatus } = await import("@/server/services/admissions/leads");
+      const updated = await changeLeadStatus(
+        { id: leadId, status: nextStatusRaw },
+        institutionId,
+      );
+      preUpdatedStatus = updated.status as AdmissionLeadStatus;
+    }
+
     // Strict call schema — strip list-only fields before parse.
     const callInput = admissionsFormPayload(formData, {
       omit: ["clientManaged", "leadStatus", "currentStatus"],
     });
     const call = await logCall(callInput, institutionId);
     let leadStatus: AdmissionLeadStatus | undefined =
-      (call.leadStatus as AdmissionLeadStatus | undefined) ?? undefined;
+      (call.leadStatus as AdmissionLeadStatus | undefined) ?? preUpdatedStatus;
 
     // Compare against the post-call status (e.g. NEW auto-advanced to CONTACTED
     // after CONNECTED/INTERESTED) so we never trigger a redundant same-status

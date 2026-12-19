@@ -2,12 +2,19 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  callOutcomeLeadStatusOptions,
   initialCallOutcomeLeadStatus,
   leadCallOutcomeFormKey,
   LEAD_POST_CALL_MIN_AGE_MS,
   resolveLeadPostCallHostState,
   type LeadPostCallPending,
 } from "@/lib/admissions/lead-post-call";
+import {
+  ADMISSION_LEAD_MANUAL_STATUSES,
+  ADMISSION_LEAD_STATUSES,
+  ADMISSION_LEAD_TRANSITIONS,
+  type AdmissionLeadStatus,
+} from "@/types/admissions";
 
 const ROOT = path.resolve(__dirname, "../..");
 
@@ -101,6 +108,58 @@ describe("lead list call outcome modal reset", () => {
     expect(source).toContain('label="Lead status"');
     expect(source).toContain('label="Priority"');
     expect(source).toContain("logLeadListCallOutcomeAction");
+  });
+
+  it("displays all configured manual lead status options regardless of current status and supports every pair transition", () => {
+    const expectedManual = ADMISSION_LEAD_STATUSES.filter((s) => s !== "CONVERTED");
+    expect([...ADMISSION_LEAD_MANUAL_STATUSES]).toEqual(expectedManual);
+    expect(expectedManual).toEqual([
+      "NEW",
+      "CONTACTED",
+      "FOLLOW_UP",
+      "QUALIFIED",
+      "NOT_INTERESTED",
+      "CLOSED",
+    ]);
+
+    for (const start of expectedManual) {
+      // Preselects current saved status on open / reopen.
+      expect(initialCallOutcomeLeadStatus(start)).toBe(start);
+
+      // Always shows every configured manual status in canonical order.
+      const options = callOutcomeLeadStatusOptions(start);
+      expect(options).toEqual(expectedManual);
+
+      // Transition graph allows moving from start to every other manual status.
+      const allowed = ADMISSION_LEAD_TRANSITIONS[start];
+      for (const dest of expectedManual) {
+        if (dest === start) {
+          expect(allowed).not.toContain(dest);
+        } else {
+          expect(allowed).toContain(dest);
+        }
+      }
+      expect(allowed).not.toContain("CONVERTED");
+    }
+
+    // Explicitly verify NOT_INTERESTED -> all other configured statuses and reopen behavior.
+    const reopenedAfterNotInterested = pending({
+      leadId: "lead-ni",
+      leadStatus: "NOT_INTERESTED",
+      startedAt: 2_000_000,
+    });
+    expect(initialCallOutcomeLeadStatus(reopenedAfterNotInterested.leadStatus)).toBe(
+      "NOT_INTERESTED",
+    );
+    expect(callOutcomeLeadStatusOptions(reopenedAfterNotInterested.leadStatus)).toEqual(
+      expectedManual,
+    );
+
+    // Business rule: CONVERTED remains immutable and outside manual transitions.
+    expect(ADMISSION_LEAD_TRANSITIONS.CONVERTED).toEqual([]);
+    expect(callOutcomeLeadStatusOptions("CONVERTED" as AdmissionLeadStatus)).toEqual(
+      expectedManual,
+    );
   });
 });
 
