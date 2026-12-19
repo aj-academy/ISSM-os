@@ -76,6 +76,8 @@ async function AdmissionsLeadsWorkspaceLoader({
   const configured = isPublicSupabaseConfigured();
   const timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
   const params = await searchParams;
+  const assignmentHistoryFilter =
+    first(params.assignmentEventType) === "LEAD_REASSIGNED" ? "LEAD_REASSIGNED" : "ALL";
   const query = admissionsLeadsListQuerySchema.parse({
     page: first(params.page),
     pageSize: first(params.pageSize),
@@ -220,7 +222,12 @@ async function AdmissionsLeadsWorkspaceLoader({
         );
       }
       if (query.queue === "HISTORY" && ctx.canManageLeadOps) {
-        criticalJobs.push(listRecentAssignmentHistory(100));
+        criticalJobs.push(
+          listRecentAssignmentHistory(
+            100,
+            assignmentHistoryFilter === "LEAD_REASSIGNED" ? "LEAD_REASSIGNED" : undefined,
+          ),
+        );
       }
       if (draftMobile || draftEmail) {
         criticalJobs.push(
@@ -383,6 +390,7 @@ async function AdmissionsLeadsWorkspaceLoader({
       institutionSenderLabel={institutionSenderLabel}
       whatsAppProviderConfigured={false}
       assignmentHistory={assignmentHistory}
+      assignmentHistoryFilter={assignmentHistoryFilter}
     />
   );
 }
