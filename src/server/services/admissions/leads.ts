@@ -268,22 +268,33 @@ export async function listAssignableLeadStaff() {
   const unique = [...byId.values()];
   const ids = unique.map((row) => row.id);
   if (ids.length > 0) {
-    const { data: leadRows, error: leadError } = await supabase
-      .from("admission_leads")
-      .select("assigned_to_user_id")
-      .eq("institution_id", institutionId)
-      .in("assigned_to_user_id", ids)
-      .is("deleted_at", null)
-      .in("status", [...ACTIVE_WORKLOAD_STATUSES]);
-    if (!leadError) {
-      const counts = new Map<string, number>();
-      for (const row of leadRows ?? []) {
-        const owner = row.assigned_to_user_id as string | null;
-        if (!owner) continue;
-        counts.set(owner, (counts.get(owner) ?? 0) + 1);
-      }
+    // Prefer single-pass grouped server-side count RPC (avoids fetching 1,000+ raw rows).
+    const rpcCounts = await supabase.rpc("admissions_staff_active_lead_counts", {
+      p_user_ids: ids,
+    });
+    if (!rpcCounts.error && rpcCounts.data && typeof rpcCounts.data === "object") {
+      const countMap = rpcCounts.data as Record<string, number | string>;
       for (const row of unique) {
-        row.assigned_lead_count = counts.get(row.id) ?? 0;
+        row.assigned_lead_count = Number(countMap[row.id] ?? 0);
+      }
+    } else {
+      const { data: leadRows, error: leadError } = await supabase
+        .from("admission_leads")
+        .select("assigned_to_user_id")
+        .eq("institution_id", institutionId)
+        .in("assigned_to_user_id", ids)
+        .is("deleted_at", null)
+        .in("status", [...ACTIVE_WORKLOAD_STATUSES]);
+      if (!leadError) {
+        const counts = new Map<string, number>();
+        for (const row of leadRows ?? []) {
+          const owner = row.assigned_to_user_id as string | null;
+          if (!owner) continue;
+          counts.set(owner, (counts.get(owner) ?? 0) + 1);
+        }
+        for (const row of unique) {
+          row.assigned_lead_count = counts.get(row.id) ?? 0;
+        }
       }
     }
   }
@@ -749,6 +760,95 @@ export async function countLeadQueues(
   }
 
   const counsellorScoped = isCounsellorLeadScoped(ctx);
+
+  // Single-pass server-side aggregation RPC: 1 DB round-trip instead of 8 sequential count queries.
+  const ownerScope = resolveCounsellorListOwnerFilter(
+    ctx,
+    parsedQuery.assignedToUserId?.split(",")[0] ?? null,
+  );
+  const assignedFilterIds = counsellorScoped
+    ? [ctx.session.user.id]
+    : parsedQuery.assignedToUserIds?.length > 1
+      ? parsedQuery.assignedToUserIds
+      : ownerScope.forcedOwnerId
+        ? [ownerScope.forcedOwnerId]
+        : parsedQuery.assignedToUserId
+          ? [parsedQuery.assignedToUserId.split(",")[0]]
+          : null;
+  const statusFilterValues = drillDown?.suppressStatus
+    ? null
+    : parsedQuery.statusValues?.length > 0
+      ? parsedQuery.statusValues
+      : parsedQuery.status !== "ALL"
+        ? parsedQuery.status.split(",").map((v) => v.trim()).filter(Boolean)
+        : null;
+  const sourceFilterValues = drillDown?.suppressSource
+    ? null
+    : parsedQuery.sourceValues?.length > 0
+      ? parsedQuery.sourceValues
+      : parsedQuery.source !== "ALL"
+        ? parsedQuery.source.split(",").map((v) => v.trim()).filter(Boolean)
+        : null;
+  const programmeFilterIds = drillDown?.suppressProgramme
+    ? null
+    : parsedQuery.programmeIds?.length > 0
+      ? parsedQuery.programmeIds
+      : parsedQuery.programmeId
+        ? parsedQuery.programmeId.split(",").map((v) => v.trim()).filter(Boolean)
+        : null;
+
+  const rpcOutcome = await supabase.rpc("admissions_count_lead_queues_filtered", {
+    p_today_start: fctx.todayStart,
+    p_today_end: fctx.todayEnd,
+    p_lead_ids: drillDown?.leadIds?.length ? [...new Set(drillDown.leadIds)] : null,
+    p_assigned_to_user_ids: assignedFilterIds?.length ? assignedFilterIds : null,
+    p_statuses: statusFilterValues?.length ? statusFilterValues : null,
+    p_sources: sourceFilterValues?.length ? sourceFilterValues : null,
+    p_closing_source_id: fctx.closingSourceId,
+    p_programme_ids: programmeFilterIds?.length ? programmeFilterIds : null,
+    p_journey: parsedQuery.journey || "ALL",
+    p_campaign: parsedQuery.campaign ? sanitizeSearchTerm(parsedQuery.campaign) : null,
+    p_created_from: fctx.createdRange.from,
+    p_created_to: fctx.createdRange.to,
+    p_activity_from: fctx.activityRange.from,
+    p_activity_to: fctx.activityRange.to,
+    p_follow_up_from: fctx.followUpRange.from,
+    p_follow_up_to: fctx.followUpRange.to,
+    p_follow_up_due: parsedQuery.followUpDue || "ALL",
+    p_search: parsedQuery.search ? sanitizeSearchTerm(parsedQuery.search) : null,
+    p_mine: Boolean(parsedQuery.mine),
+  });
+
+  if (!rpcOutcome.error && rpcOutcome.data && typeof rpcOutcome.data === "object") {
+    const agg = rpcOutcome.data as Record<string, number | string | null>;
+    return {
+      ALL: Number(agg.ALL ?? 0),
+      MY: Number(agg.MY ?? 0),
+      UNASSIGNED: counsellorScoped ? 0 : Number(agg.UNASSIGNED ?? 0),
+      ASSIGNED: counsellorScoped ? 0 : Number(agg.ASSIGNED ?? 0),
+      NEEDS_FOLLOW_UP: Number(agg.NEEDS_FOLLOW_UP ?? 0),
+      OVERDUE: Number(agg.OVERDUE ?? 0),
+      QUALIFIED: Number(agg.QUALIFIED ?? 0),
+      CONVERTED: Number(agg.CONVERTED ?? 0),
+    };
+  }
+
+  const rpcErrCode = rpcOutcome.error?.code ?? "";
+  const rpcErrMsg = rpcOutcome.error?.message ?? "";
+  const isMissingAggRpc =
+    rpcErrCode === "PGRST202" ||
+    rpcErrCode === "42883" ||
+    /could not find the function|function .* does not exist|unknown rpc/i.test(rpcErrMsg);
+  if (rpcOutcome.error && !isMissingAggRpc) {
+    logger.error("Admissions lead queue count RPC failed", { code: rpcErrCode || "UNKNOWN" });
+    if (rpcErrCode === "57014" || /timeout|canceling statement/i.test(rpcErrMsg)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Lead summary counts are taking too long to load. Please retry.",
+      );
+    }
+    throw new AppError("INTERNAL_ERROR", "Lead summary counts could not be loaded.");
+  }
 
   const countForQueue = (
     queueKey: ParsedLeadListQuery["queue"],

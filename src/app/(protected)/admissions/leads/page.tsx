@@ -314,7 +314,9 @@ export default async function AdmissionsLeadsPage({
       // or coerce failed KPI counts into genuine zeros (main Production hardening).
       const secondaryResults = await Promise.allSettled([
         listAssignableLeadStaff(),
-        listOpenOfferingsForApplications(),
+        query.queue === "HISTORY"
+          ? Promise.resolve([])
+          : listOpenOfferingsForApplications(),
         supabase
           .from("programmes")
           .select("id, code, name")

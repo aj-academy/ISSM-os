@@ -376,6 +376,29 @@ describe("Migration & UI contracts", () => {
     expect(sql).not.toMatch(/\bdrop\s+table\b|\bdelete\s+from\b|\btruncate\b/i);
   });
 
+  it("defines environment-neutral single-RPC queue count and staff workload aggregation", () => {
+    const sql = readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/20261219140000_admissions_lead_desk_queue_counts_rpc.sql",
+      ),
+      "utf8",
+    );
+    expect(sql).toContain("admissions_count_lead_queues_filtered");
+    expect(sql).toContain("admissions_staff_active_lead_counts");
+    expect(sql).toContain("security invoker");
+    expect(sql).toContain("set search_path = pg_catalog, public");
+    expect(sql).toContain("from public, anon");
+    expect(sql).toContain("to authenticated");
+    const sqlBody = sql.replace(/^--.*$/gm, "");
+    expect(sqlBody).not.toContain("scope_id");
+    expect(sql).not.toMatch(/\bdrop\s+table\b|\bdelete\s+from\b|\btruncate\b/i);
+
+    const leadsService = readFileSync("src/server/services/admissions/leads.ts", "utf8");
+    expect(leadsService).toContain("admissions_count_lead_queues_filtered");
+    expect(leadsService).toContain("admissions_staff_active_lead_counts");
+  });
+
   it("wires LeadAssignmentChain into both Lead Profile and Lead Workspace Drawer", () => {
     const crm = readFileSync("src/components/admissions/lead-crm-workspace.tsx", "utf8");
     const drawer = readFileSync("src/components/admissions/lead-workspace-drawer.tsx", "utf8");
