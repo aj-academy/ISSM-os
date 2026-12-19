@@ -111,6 +111,9 @@ export function invalidateAdmissionsReportsForInstitution(institutionId: string)
   for (const key of reportResultCache.keys()) {
     if (key.includes(marker)) reportResultCache.delete(key);
   }
+  void import("@/server/services/admissions/reporting/source-lead")
+    .then((mod) => mod.invalidateSourceLeadReportCache(institutionId))
+    .catch(() => undefined);
 }
 
 function throwReportQueryError(
@@ -182,6 +185,7 @@ export const ADMISSIONS_REPORT_IDS = [
   "SOURCE",
   "PROGRAMME",
   "LEAD",
+  "SOURCE_LEAD",
   "APPLICATION",
   "INTERVIEW",
   "SELECTION",
@@ -200,6 +204,7 @@ export const ADMISSIONS_REPORT_LABELS: Record<AdmissionsReportId, string> = {
   SOURCE: "Primary Lead Source Performance",
   PROGRAMME: "Programme Performance",
   LEAD: "Lead Report",
+  SOURCE_LEAD: "Source-wise Lead Report",
   APPLICATION: "Application Pipeline",
   INTERVIEW: "Interview Report",
   SELECTION: "Selection Report",
@@ -224,6 +229,16 @@ export type AdmissionsReportResult = {
   summary: AdmissionsReportSummaryStat[];
   appliedFilters: AdmissionsReportFilters;
   truncated: boolean;
+  pagination?: { page: number; pageSize: number; totalRows: number };
+  callHistoryByRow?: Array<
+    Array<{
+      id: string;
+      calledAt: string;
+      status: string;
+      remarks: string;
+      counsellor: string;
+    }>
+  >;
 };
 
 function toRawFilterRecord(input: unknown): Record<string, string | string[] | undefined> {
@@ -3709,6 +3724,7 @@ const REPORT_FETCHERS: Record<
   SOURCE: getSourcePerformanceReport,
   PROGRAMME: getProgrammePerformanceReport,
   LEAD: getLeadReport,
+  SOURCE_LEAD: getSourceLeadReport,
   APPLICATION: getApplicationPipelineReport,
   INTERVIEW: getInterviewReport,
   SELECTION: getSelectionReport,
@@ -3722,6 +3738,20 @@ const REPORT_FETCHERS: Record<
 
 export function isAdmissionsReportId(value: string): value is AdmissionsReportId {
   return (ADMISSIONS_REPORT_IDS as readonly string[]).includes(value);
+}
+
+export async function getSourceLeadReport(
+  rawFilters: unknown = {},
+): Promise<AdmissionsReportResult> {
+  const { getSourceLeadReport: load } = await import(
+    "@/server/services/admissions/reporting/source-lead"
+  );
+  return load(rawFilters) as Promise<AdmissionsReportResult>;
+}
+
+export async function listSourceLeadFilterOptions() {
+  const mod = await import("@/server/services/admissions/reporting/source-lead");
+  return mod.listSourceLeadFilterOptions();
 }
 
 /** Single entry point used by both the Reports page and the export route. */

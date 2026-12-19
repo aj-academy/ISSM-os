@@ -11,8 +11,13 @@ import {
   isAdmissionsReportId,
 } from "@/server/services/admissions/reporting";
 import { buildAdmissionsReportPdf } from "@/server/services/admissions/reporting/export-pdf";
+import {
+  exportSourceLeadCsv,
+  exportSourceLeadWorkbook,
+} from "@/server/services/admissions/reporting/source-lead-export";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 120;
 
 function slugify(label: string) {
   return label
@@ -63,7 +68,12 @@ export async function GET(request: Request) {
 
   try {
     if (format === "pdf") {
-      const report = await getAdmissionsReport(reportIdRaw, url.searchParams);
+      const report =
+        reportIdRaw === "SOURCE_LEAD"
+          ? await (
+              await import("@/server/services/admissions/reporting/source-lead")
+            ).getSourceLeadReport(url.searchParams, { exportAll: true })
+          : await getAdmissionsReport(reportIdRaw, url.searchParams);
       const bytes = await buildAdmissionsReportPdf({
         report,
         generatedAtLabel: `${generatedLabel} IST`,
@@ -74,6 +84,34 @@ export async function GET(request: Request) {
         headers: {
           "Content-Type": "application/pdf",
           "Content-Disposition": `attachment; filename="admissions-${slug}-${fileStamp}.pdf"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (reportIdRaw === "SOURCE_LEAD" && format === "xlsx") {
+      const buffer = await exportSourceLeadWorkbook(url.searchParams);
+      return new NextResponse(new Uint8Array(buffer), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="admissions-${slug}-${fileStamp}.xlsx"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
+
+    if (reportIdRaw === "SOURCE_LEAD" && (format === "csv" || format === "csv-history" || format === "csv-summary")) {
+      const kind = format === "csv-history" || url.searchParams.get("exportKind") === "history"
+        ? "history"
+        : "summary";
+      const { filename, csv } = await exportSourceLeadCsv(url.searchParams, kind);
+      const stampedCsvName = filename.replace(/\.csv$/i, `-${fileStamp}.csv`);
+      return new NextResponse(csv, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${stampedCsvName}"`,
           "Cache-Control": "no-store",
         },
       });

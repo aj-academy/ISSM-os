@@ -52,10 +52,21 @@ export type AdmissionsReportFilters = {
   counsellorUserId: string | null;
   counsellorUserIds: string[];
   source: string | null;
+  /** Multi-source filter. Empty means all sources. Singular `source` remains for legacy URLs. */
+  sources: string[];
   leadStatus: string | null;
   applicationStatus: string | null;
   /** Lead report only: ASSIGNED | UNASSIGNED | null (all). */
   assignedState: "ASSIGNED" | "UNASSIGNED" | null;
+  /** Latest recorded call outcome. */
+  callStatus: string | null;
+  contactedState: "CONTACTED" | "NOT_CONTACTED" | null;
+  /** Call-activity window. ALL means no call-date restriction. */
+  callDatePreset: AdmissionsReportDatePreset | "ALL";
+  callFrom: string | null;
+  callTo: string | null;
+  page: number;
+  pageSize: number;
 };
 
 export const DEFAULT_ADMISSIONS_REPORT_FILTERS: AdmissionsReportFilters = {
@@ -71,9 +82,17 @@ export const DEFAULT_ADMISSIONS_REPORT_FILTERS: AdmissionsReportFilters = {
   counsellorUserId: null,
   counsellorUserIds: [],
   source: null,
+  sources: [],
   leadStatus: null,
   applicationStatus: null,
   assignedState: null,
+  callStatus: null,
+  contactedState: null,
+  callDatePreset: "ALL",
+  callFrom: null,
+  callTo: null,
+  page: 1,
+  pageSize: 50,
 };
 
 export type AdmissionsResolvedDateRange = {
@@ -167,6 +186,64 @@ export function resolveCounsellorFilterIds(filters: AdmissionsReportFilters): st
   return filters.counsellorUserId ? [filters.counsellorUserId] : [];
 }
 
+const SOURCE_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9_\-]{0,63}$/;
+
+function readSourceCode(value: unknown): string | null {
+  const str = readString(value);
+  if (!str || !SOURCE_CODE_RE.test(str)) return null;
+  return str.toUpperCase();
+}
+
+function readSourceList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return Array.from(
+      new Set(value.map((item) => readSourceCode(item)).filter((item): item is string => Boolean(item))),
+    );
+  }
+  const raw = readString(value);
+  if (!raw) return [];
+  return Array.from(
+    new Set(
+      raw
+        .split(",")
+        .map((part) => readSourceCode(part))
+        .filter((item): item is string => Boolean(item)),
+    ),
+  );
+}
+
+function readPositiveInt(value: unknown, fallback: number, max: number): number {
+  const raw = typeof value === "number" ? String(value) : readString(value);
+  if (!raw) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return fallback;
+  return Math.min(parsed, max);
+}
+
+/** Source codes to apply (empty = all sources). */
+export function resolveSourceFilterCodes(filters: AdmissionsReportFilters): string[] {
+  if (filters.sources.length > 0) return filters.sources;
+  const raw = filters.source?.trim();
+  return raw ? [raw] : [];
+}
+
+export function resolveCallActivityDateRange(
+  filters: Pick<AdmissionsReportFilters, "callDatePreset" | "callFrom" | "callTo">,
+  now: Date = new Date(),
+  timeZone?: string | null,
+): AdmissionsResolvedDateRange | null {
+  if (filters.callDatePreset === "ALL") return null;
+  return resolveReportingDateRange(
+    {
+      datePreset: filters.callDatePreset,
+      from: filters.callFrom,
+      to: filters.callTo,
+    },
+    now,
+    timeZone,
+  );
+}
+
 export function parseReportingFilters(
   input: Record<string, string | string[] | undefined> | URLSearchParams,
 ): AdmissionsReportFilters {
@@ -193,6 +270,23 @@ export function parseReportingFilters(
     return one ? [one] : [];
   })();
 
+  const sources = (() => {
+    const many = readSourceList(get("sources"));
+    if (many.length > 0) return many;
+    const one = readSourceCode(get("source"));
+    return one ? [one] : [];
+  })();
+
+  const callDatePresetRaw = readString(get("callDatePreset"));
+  const callDatePreset =
+    callDatePresetRaw === "ALL" ||
+    (ADMISSIONS_REPORT_DATE_PRESETS as readonly string[]).includes(callDatePresetRaw ?? "")
+      ? ((callDatePresetRaw as AdmissionsReportFilters["callDatePreset"]) ?? "ALL")
+      : "ALL";
+
+  const callStatusRaw = readString(get("callStatus"));
+  const contactedRaw = readString(get("contactedState"));
+
   return {
     datePreset,
     from: readDateOnly(get("from")),
@@ -205,13 +299,28 @@ export function parseReportingFilters(
     awardingUniversityId: readUuid(get("awardingUniversityId")),
     counsellorUserId: counsellorUserIds[0] ?? null,
     counsellorUserIds,
-    source: readString(get("source")),
+    source: readString(get("source")) ?? sources[0] ?? null,
+    sources: sources.length > 0 ? sources : (() => {
+      const legacy = readSourceCode(get("source"));
+      return legacy ? [legacy] : [];
+    })(),
     leadStatus: readString(get("leadStatus")),
     applicationStatus: readString(get("applicationStatus")),
     assignedState: (() => {
       const raw = readString(get("assignedState"));
       if (raw === "ASSIGNED" || raw === "UNASSIGNED") return raw;
       return null;
+    })(),
+    callStatus: callStatusRaw ? callStatusRaw.toUpperCase() : null,
+    contactedState:
+      contactedRaw === "CONTACTED" || contactedRaw === "NOT_CONTACTED" ? contactedRaw : null,
+    callDatePreset,
+    callFrom: readDateOnly(get("callFrom")),
+    callTo: readDateOnly(get("callTo")),
+    page: readPositiveInt(get("page"), 1, 100_000),
+    pageSize: (() => {
+      const size = readPositiveInt(get("pageSize"), 50, 100);
+      return size === 25 || size === 50 || size === 100 ? size : 50;
     })(),
   };
 }
@@ -222,6 +331,7 @@ export const ADMISSIONS_REPORTS_SUPPORTING_CYCLE = [
   "SOURCE",
   "PROGRAMME",
   "LEAD",
+  "SOURCE_LEAD",
   "APPLICATION",
 ] as const;
 
@@ -250,9 +360,22 @@ export function reportingFiltersToParams(filters: AdmissionsReportFilters): Reco
   const counsellorIds = resolveCounsellorFilterIds(filters);
   if (counsellorIds.length === 1) params.counsellorUserId = counsellorIds[0];
   if (counsellorIds.length > 1) params.counsellorUserIds = counsellorIds.join(",");
-  if (filters.source) params.source = filters.source;
+  const sourceCodes = resolveSourceFilterCodes(filters);
+  if (sourceCodes.length === 1) params.source = sourceCodes[0];
+  if (sourceCodes.length > 1) params.sources = sourceCodes.join(",");
   if (filters.leadStatus) params.leadStatus = filters.leadStatus;
   if (filters.applicationStatus) params.applicationStatus = filters.applicationStatus;
   if (filters.assignedState) params.assignedState = filters.assignedState;
+  if (filters.callStatus) params.callStatus = filters.callStatus;
+  if (filters.contactedState) params.contactedState = filters.contactedState;
+  if (filters.callDatePreset && filters.callDatePreset !== "ALL") {
+    params.callDatePreset = filters.callDatePreset;
+    if (filters.callDatePreset === "CUSTOM") {
+      if (filters.callFrom) params.callFrom = filters.callFrom;
+      if (filters.callTo) params.callTo = filters.callTo;
+    }
+  }
+  if (filters.page > 1) params.page = String(filters.page);
+  if (filters.pageSize !== 50) params.pageSize = String(filters.pageSize);
   return params;
 }

@@ -11,6 +11,7 @@ import {
   ADMISSIONS_REPORT_IDS,
   getAdmissionsReport,
   isAdmissionsReportId,
+  listSourceLeadFilterOptions,
   type AdmissionsReportId,
   type AdmissionsReportResult,
 } from "@/server/services/admissions/reporting";
@@ -56,11 +57,14 @@ export default async function AdmissionsReportsPage({
   let programmes: Array<{ id: string; code: string; name: string }> = [];
   let awardingUniversities: Array<{ id: string; code: string; name: string }> = [];
   let counsellors: Array<{ id: string; full_name: string; email: string; role_code: string }> = [];
+  let sourceOptions: Array<{ code: string; name: string }> = [];
+  let leadStatusOptions: Array<{ value: string; label: string }> = [];
+  let callStatusOptions: Array<{ value: string; label: string }> = [];
 
   if (configured) {
     try {
       const supabase = await createAuthenticatedServerClient();
-      const [reportResult, programmeRows, staff, universities] = await Promise.all([
+      const [reportResult, programmeRows, staff, universities, sourceLeadOptions] = await Promise.all([
         getAdmissionsReport(reportId, params),
         supabase
           .from("programmes")
@@ -70,6 +74,13 @@ export default async function AdmissionsReportsPage({
           .order("code"),
         ctx.canViewTeamReports ? listAssignableLeadStaff() : Promise.resolve([]),
         listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
+        reportId === "SOURCE_LEAD"
+          ? listSourceLeadFilterOptions().catch(() => ({
+              sources: [],
+              leadStatuses: [],
+              callStatuses: [],
+            }))
+          : Promise.resolve({ sources: [], leadStatuses: [], callStatuses: [] }),
       ]);
       report = reportResult;
       programmes = (programmeRows.data ?? []) as typeof programmes;
@@ -79,6 +90,9 @@ export default async function AdmissionsReportsPage({
         name: row.name,
       }));
       counsellors = staff;
+      sourceOptions = sourceLeadOptions.sources;
+      leadStatusOptions = sourceLeadOptions.leadStatuses;
+      callStatusOptions = sourceLeadOptions.callStatuses;
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "The report could not be loaded.";
     }
@@ -100,6 +114,9 @@ export default async function AdmissionsReportsPage({
         canViewTeamReports={ctx.canViewTeamReports}
         configured={configured}
         loadError={loadError}
+        sourceOptions={sourceOptions}
+        leadStatusOptions={leadStatusOptions}
+        callStatusOptions={callStatusOptions}
       />
     </>
   );

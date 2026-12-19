@@ -21,6 +21,14 @@ import type { AdmissionsReportId } from "@/server/services/admissions/reporting"
 
 type ProgrammeOption = { id: string; code: string; name: string };
 type CounsellorOption = { id: string; full_name: string };
+type SourceOption = { code: string; name: string };
+type StatusOption = { value: string; label: string };
+
+const CALL_DATE_PRESETS = ["ALL", ...ADMISSIONS_REPORT_DATE_PRESETS] as const;
+const CALL_DATE_PRESET_LABELS: Record<string, string> = {
+  ALL: "All call dates",
+  ...ADMISSIONS_REPORT_DATE_PRESET_LABELS,
+};
 
 export type ReportsFilterDraft = {
   datePreset: AdmissionsReportFilters["datePreset"];
@@ -30,7 +38,14 @@ export type ReportsFilterDraft = {
   awardingUniversityId: string;
   counsellorUserIds: string[];
   source: string;
+  sources: string[];
   assignedState: "" | "ASSIGNED" | "UNASSIGNED";
+  leadStatus: string;
+  callStatus: string;
+  contactedState: "" | "CONTACTED" | "NOT_CONTACTED";
+  callDatePreset: AdmissionsReportFilters["callDatePreset"];
+  callFrom: string;
+  callTo: string;
 };
 
 export function reportsDraftFromFilters(filters: AdmissionsReportFilters): ReportsFilterDraft {
@@ -52,7 +67,19 @@ export function reportsDraftFromFilters(filters: AdmissionsReportFilters): Repor
           ? [filters.counsellorUserId]
           : [],
     source: filters.source ?? "",
+    sources:
+      filters.sources.length > 0
+        ? filters.sources
+        : filters.source
+          ? [filters.source.toUpperCase()]
+          : [],
     assignedState: filters.assignedState ?? "",
+    leadStatus: filters.leadStatus ?? "",
+    callStatus: filters.callStatus ?? "",
+    contactedState: filters.contactedState ?? "",
+    callDatePreset: filters.callDatePreset ?? "ALL",
+    callFrom: filters.callFrom ?? "",
+    callTo: filters.callTo ?? "",
   };
 }
 
@@ -67,6 +94,9 @@ export function AdmissionsReportsFilterPanel({
   counsellors,
   canViewTeamReports,
   reportId,
+  sourceOptions = [],
+  leadStatusOptions = [],
+  callStatusOptions = [],
 }: {
   open: boolean;
   onClose: () => void;
@@ -78,8 +108,12 @@ export function AdmissionsReportsFilterPanel({
   counsellors: CounsellorOption[];
   canViewTeamReports: boolean;
   reportId: AdmissionsReportId;
+  sourceOptions?: SourceOption[];
+  leadStatusOptions?: StatusOption[];
+  callStatusOptions?: StatusOption[];
 }) {
   const [draft, setDraft] = useFilterDraft(applied, open);
+  const sourceLead = reportId === "SOURCE_LEAD";
 
   return (
     <AdmissionsFilterPanel
@@ -94,14 +128,22 @@ export function AdmissionsReportsFilterPanel({
         if (draft.datePreset === "CUSTOM" && draft.from && draft.to && draft.from > draft.to) {
           return;
         }
+        if (
+          draft.callDatePreset === "CUSTOM" &&
+          draft.callFrom &&
+          draft.callTo &&
+          draft.callFrom > draft.callTo
+        ) {
+          return;
+        }
         onApply(draft);
       }}
     >
       <div className="space-y-3">
-        <AdmissionsFilterSection title="Period">
+        <AdmissionsFilterSection title={sourceLead ? "Lead created date" : "Period"}>
           <AdmissionsFilterDateRange
             id="report-filter-date"
-            label="Date range"
+            label={sourceLead ? "Lead created date" : "Date range"}
             value={{
               preset: draft.datePreset,
               from: draft.from,
@@ -120,6 +162,30 @@ export function AdmissionsReportsFilterPanel({
           />
         </AdmissionsFilterSection>
 
+        {sourceLead ? (
+          <AdmissionsFilterSection title="Call activity date">
+            <AdmissionsFilterDateRange
+              id="report-filter-call-date"
+              label="Call activity date"
+              value={{
+                preset: draft.callDatePreset,
+                from: draft.callFrom,
+                to: draft.callTo,
+              }}
+              onChange={(next) =>
+                setDraft({
+                  ...draft,
+                  callDatePreset: next.preset as ReportsFilterDraft["callDatePreset"],
+                  callFrom: next.from,
+                  callTo: next.to,
+                })
+              }
+              presets={CALL_DATE_PRESETS}
+              presetLabels={CALL_DATE_PRESET_LABELS}
+            />
+          </AdmissionsFilterSection>
+        ) : null}
+
         <AdmissionsFilterSection title="Scope">
           <AdmissionsFilterMultiSelect
             id="report-filter-programme"
@@ -132,19 +198,21 @@ export function AdmissionsReportsFilterPanel({
             }))}
             searchPlaceholder="Search programmes…"
           />
-          <AdmissionsFilterSearchableSelect
-            id="report-filter-university"
-            label="Awarding university"
-            value={draft.awardingUniversityId}
-            onChange={(awardingUniversityId) => setDraft({ ...draft, awardingUniversityId })}
-            options={awardingUniversities.map((university) => ({
-              value: university.id,
-              label: `${university.code} — ${university.name}`,
-            }))}
-            searchPlaceholder="Search universities…"
-            emptyValue=""
-            placeholder="All"
-          />
+          {!sourceLead ? (
+            <AdmissionsFilterSearchableSelect
+              id="report-filter-university"
+              label="Awarding university"
+              value={draft.awardingUniversityId}
+              onChange={(awardingUniversityId) => setDraft({ ...draft, awardingUniversityId })}
+              options={awardingUniversities.map((university) => ({
+                value: university.id,
+                label: `${university.code} — ${university.name}`,
+              }))}
+              searchPlaceholder="Search universities…"
+              emptyValue=""
+              placeholder="All"
+            />
+          ) : null}
           {canViewTeamReports ? (
             <AdmissionsFilterMultiSelect
               id="report-filter-counsellor"
@@ -158,15 +226,69 @@ export function AdmissionsReportsFilterPanel({
               searchPlaceholder="Search employees…"
             />
           ) : null}
-          <AdmissionsField id="report-filter-source" label="Source">
-            <Input
-              id="report-filter-source"
-              value={draft.source}
-              onChange={(event) => setDraft({ ...draft, source: event.target.value })}
-              placeholder="e.g. WEBSITE"
-              className={admissionsControlClassName}
+          {sourceLead ? (
+            <AdmissionsFilterMultiSelect
+              id="report-filter-sources"
+              label="Lead sources"
+              values={draft.sources}
+              onChange={(sources) => setDraft({ ...draft, sources, source: sources[0] ?? "" })}
+              options={sourceOptions.map((source) => ({
+                value: source.code,
+                label: source.name,
+              }))}
+              searchPlaceholder="Search sources…"
             />
-          </AdmissionsField>
+          ) : (
+            <AdmissionsField id="report-filter-source" label="Source">
+              <Input
+                id="report-filter-source"
+                value={draft.source}
+                onChange={(event) => setDraft({ ...draft, source: event.target.value })}
+                placeholder="e.g. WEBSITE"
+                className={admissionsControlClassName}
+              />
+            </AdmissionsField>
+          )}
+          {sourceLead ? (
+            <>
+              <AdmissionsFilterSelect
+                id="report-filter-lead-status"
+                label="Lead status"
+                value={draft.leadStatus}
+                onChange={(leadStatus) => setDraft({ ...draft, leadStatus })}
+                options={leadStatusOptions}
+                emptyValue=""
+                placeholder="All"
+              />
+              <AdmissionsFilterSelect
+                id="report-filter-call-status"
+                label="Call status"
+                value={draft.callStatus}
+                onChange={(callStatus) => setDraft({ ...draft, callStatus })}
+                options={callStatusOptions}
+                emptyValue=""
+                placeholder="All"
+              />
+              <AdmissionsFilterSelect
+                id="report-filter-contacted"
+                label="Contacted / not contacted"
+                value={draft.contactedState}
+                onChange={(contactedState) =>
+                  setDraft({
+                    ...draft,
+                    contactedState:
+                      (contactedState as ReportsFilterDraft["contactedState"]) || "",
+                  })
+                }
+                options={[
+                  { value: "CONTACTED", label: "Contacted" },
+                  { value: "NOT_CONTACTED", label: "Not contacted" },
+                ]}
+                emptyValue=""
+                placeholder="All"
+              />
+            </>
+          ) : null}
           {reportId === "LEAD" ? (
             <AdmissionsFilterSelect
               id="report-filter-assigned"
