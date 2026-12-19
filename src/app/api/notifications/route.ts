@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { toSafeClientError } from "@/lib/errors/app-error";
+import {
+  parseNotificationDateOnly,
+  parseNotificationDatePreset,
+  parseNotificationSourceCode,
+} from "@/lib/notifications/notification-filters";
 import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
 import { countOwnUnreadNotifications, listOwnNotificationsPaginated } from "@/server/services/notifications/v1-inbox";
 
@@ -28,11 +33,19 @@ export async function GET(request: Request) {
     const limitRaw = Number(url.searchParams.get("limit") ?? "20");
     const skipTotal =
       url.searchParams.get("skipTotal") === "1" || url.searchParams.get("skipTotal") === "true";
+    const datePreset = parseNotificationDatePreset(url.searchParams.get("datePreset"));
+    const from = parseNotificationDateOnly(url.searchParams.get("from"));
+    const to = parseNotificationDateOnly(url.searchParams.get("to"));
+    const source = parseNotificationSourceCode(url.searchParams.get("source"));
     const result = await listOwnNotificationsPaginated({
       filter,
       page: Number.isFinite(pageRaw) ? pageRaw : 1,
       pageSize: Number.isFinite(limitRaw) ? limitRaw : 20,
       skipTotal,
+      datePreset,
+      from,
+      to,
+      source,
     });
     return NextResponse.json({ ok: true, ...result }, { status: 200, headers: NO_STORE_HEADERS });
   } catch (error) {

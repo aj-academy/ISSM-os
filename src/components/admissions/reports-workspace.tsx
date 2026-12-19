@@ -112,11 +112,15 @@ function FunnelBars({ report }: { report: AdmissionsReportResult }) {
               <span className="tabular-nums text-[var(--issm-muted)]">{row.count}</span>
             </div>
             <div className="h-2 overflow-hidden rounded bg-[var(--issm-line)]/60">
-              <div
-                className="h-full rounded bg-[var(--issm-navy)]"
-                style={{ width: `${Math.max(2, Math.round((row.count / max) * 100))}%` }}
-                aria-hidden
-              />
+              {row.count > 0 ? (
+                <div
+                  className="h-full rounded bg-[var(--issm-navy)]"
+                  style={{ width: `${Math.max(2, Math.round((row.count / max) * 100))}%` }}
+                  aria-hidden
+                />
+              ) : (
+                <div className="h-full w-0" aria-hidden />
+              )}
             </div>
           </li>
         ))}
@@ -559,7 +563,10 @@ export function AdmissionsReportsWorkspace({
                     href={hrefFor({ report: id })}
                     prefetch={false}
                     aria-current={active ? "page" : undefined}
-                    onClick={() => setPickerOpen(false)}
+                    onClick={(event) => {
+                      setPickerOpen(false);
+                      if (active) event.preventDefault();
+                    }}
                     className={cn(
                       "block rounded-md px-2.5 py-2 text-[13px] font-medium",
                       active

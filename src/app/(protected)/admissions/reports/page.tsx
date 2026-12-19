@@ -24,6 +24,57 @@ function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
 }
 
+const METADATA_CACHE_TTL_MS = 60_000;
+type ReportFilterMetadata = {
+  programmes: Array<{ id: string; code: string; name: string }>;
+  awardingUniversities: Array<{ id: string; code: string; name: string }>;
+  counsellors: Array<{ id: string; full_name: string; email: string; role_code: string }>;
+};
+const reportMetadataCache = new Map<string, { at: number; data: ReportFilterMetadata }>();
+
+async function loadReportFilterMetadata(
+  institutionId: string,
+  canViewTeamReports: boolean,
+): Promise<ReportFilterMetadata> {
+  const key = `${institutionId}:${canViewTeamReports ? "team" : "self"}`;
+  const cached = reportMetadataCache.get(key);
+  if (cached && Date.now() - cached.at <= METADATA_CACHE_TTL_MS) {
+    return cached.data;
+  }
+
+  const supabase = await createAuthenticatedServerClient();
+  const [programmeRows, staff, universities] = await Promise.all([
+    supabase
+      .from("programmes")
+      .select("id, code, name")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .order("code"),
+    canViewTeamReports
+      ? listAssignableLeadStaff({ includeWorkloadCounts: false })
+      : Promise.resolve([]),
+    listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
+  ]);
+
+  const data: ReportFilterMetadata = {
+    programmes: (programmeRows.data ?? []) as ReportFilterMetadata["programmes"],
+    awardingUniversities: universities.map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+    })),
+    counsellors: staff,
+  };
+  if (reportMetadataCache.size > 100) {
+    const now = Date.now();
+    for (const [k, entry] of reportMetadataCache.entries()) {
+      if (now - entry.at > METADATA_CACHE_TTL_MS) reportMetadataCache.delete(k);
+    }
+  }
+  reportMetadataCache.set(key, { at: Date.now(), data });
+  return data;
+}
+
 export default async function AdmissionsReportsPage({
   searchParams,
 }: {
@@ -63,17 +114,9 @@ export default async function AdmissionsReportsPage({
 
   if (configured) {
     try {
-      const supabase = await createAuthenticatedServerClient();
-      const [reportResult, programmeRows, staff, universities, sourceLeadOptions] = await Promise.all([
+      const [reportResult, metadata, sourceLeadOptions] = await Promise.all([
         getAdmissionsReport(reportId, params),
-        supabase
-          .from("programmes")
-          .select("id, code, name")
-          .eq("institution_id", ctx.session.user.institution_id)
-          .eq("status", "ACTIVE")
-          .order("code"),
-        ctx.canViewTeamReports ? listAssignableLeadStaff() : Promise.resolve([]),
-        listAwardingUniversities({ status: "ACTIVE" }).catch(() => []),
+        loadReportFilterMetadata(ctx.session.user.institution_id, ctx.canViewTeamReports),
         reportId === "SOURCE_LEAD"
           ? listSourceLeadFilterOptions().catch(() => ({
               sources: [],
@@ -83,13 +126,9 @@ export default async function AdmissionsReportsPage({
           : Promise.resolve({ sources: [], leadStatuses: [], callStatuses: [] }),
       ]);
       report = reportResult;
-      programmes = (programmeRows.data ?? []) as typeof programmes;
-      awardingUniversities = universities.map((row) => ({
-        id: row.id,
-        code: row.code,
-        name: row.name,
-      }));
-      counsellors = staff;
+      programmes = metadata.programmes;
+      awardingUniversities = metadata.awardingUniversities;
+      counsellors = metadata.counsellors;
       sourceOptions = sourceLeadOptions.sources;
       leadStatusOptions = sourceLeadOptions.leadStatuses;
       callStatusOptions = sourceLeadOptions.callStatuses;

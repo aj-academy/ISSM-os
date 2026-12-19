@@ -21,14 +21,25 @@ import { enrichNewLeadNotificationBodies } from "@/server/services/notifications
 import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { createServiceRoleClient, isServiceRoleConfigured } from "@/server/db/service-role-client";
 import { canAccessAssignedApplication } from "@/server/services/admissions/application-access";
+import { applyLeadReadAccess, loadServiceLeadReadAccess } from "@/server/services/admissions/lead-read-access";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import { broadcastUserRealtimeSignal } from "@/server/services/notifications/service";
 import { isValidPushEndpointUrl } from "@/server/services/notifications/web-push-crypto";
+import {
+  parseNotificationDateOnly,
+  parseNotificationDatePreset,
+  parseNotificationSourceCode,
+  resolveNotificationDateRange,
+} from "@/lib/notifications/notification-filters";
+import { ADMISSION_LEAD_SOURCES, admissionLeadSourceLabel } from "@/types/admissions";
 import type {
   NotificationCategoryV1,
+  NotificationDatePreset,
   NotificationItemV1,
   NotificationPreferenceRow,
+  NotificationSourceOption,
   PaginatedNotificationsResult,
   PushDeviceItem,
 } from "@/types/notifications";
@@ -124,16 +135,178 @@ export async function isNotificationsEnabledForCurrentUser(
   }
 }
 
+type NotificationDbRow = {
+  id: string;
+  title: string;
+  body_text: string;
+  cta_path: string | null;
+  importance: string | null;
+  event_type: string | null;
+  category: string | null;
+  priority: string | null;
+  target_type: string | null;
+  target_id: string | null;
+  read_at: string | null;
+  created_at: string;
+};
+
+function mapNotificationRow(row: NotificationDbRow): NotificationItemV1 {
+  return {
+    id: String(row.id),
+    title: String(row.title),
+    bodyText: String(row.body_text),
+    ctaPath: isSafeRelativeAppPath(row.cta_path)
+      ? rewriteLegacyAcademicPath(String(row.cta_path))
+      : null,
+    importance: row.importance === "IMPORTANT" ? "IMPORTANT" : "NORMAL",
+    eventType: row.event_type ? String(row.event_type) : null,
+    category: row.category ? String(row.category) : "GENERAL",
+    priority: (row.priority as NotificationPriority) ?? "NORMAL",
+    targetType: row.target_type ? String(row.target_type) : null,
+    targetId: row.target_id ? String(row.target_id) : null,
+    readAt: row.read_at ? String(row.read_at) : null,
+    createdAt: String(row.created_at),
+    leadSourceCode: null,
+    leadSourceLabel: null,
+  };
+}
+
+/**
+ * Lists all lead sources for the current user's institution, automatically
+ * including newly imported and newly created sources in admission_lead_sources
+ * alongside built-in ADMISSION_LEAD_SOURCES.
+ */
+export async function listAdmissionsNotificationSourceOptions(): Promise<NotificationSourceOption[]> {
+  if (!isPublicSupabaseConfigured()) return [];
+  const session = await requireActiveUser();
+  const supabase = await createAuthenticatedServerClient();
+  const institutionId = session.user.institution_id;
+
+  const { data: catalogue } = await supabase
+    .from("admission_lead_sources")
+    .select("code, name")
+    .eq("institution_id", institutionId)
+    .order("name");
+
+  const sourceMap = new Map<string, string>();
+  for (const code of ADMISSION_LEAD_SOURCES) {
+    sourceMap.set(code, admissionLeadSourceLabel(code));
+  }
+  for (const row of (catalogue ?? []) as Array<{ code?: string | null; name?: string | null }>) {
+    const normalized = String(row.code ?? "").trim().toUpperCase();
+    if (!normalized) continue;
+    sourceMap.set(normalized, String(row.name ?? "").trim() || admissionLeadSourceLabel(normalized));
+  }
+
+  return [...sourceMap.entries()]
+    .map(([code, name]) => ({ code, name }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function attachLeadSourcesToNotifications(input: {
+  institutionId: string;
+  actorUserId: string;
+  items: NotificationItemV1[];
+}): Promise<NotificationItemV1[]> {
+  const leadIds = Array.from(
+    new Set(
+      input.items
+        .filter((item) => item.targetType === "ADMISSION_LEAD" && item.targetId && UUID_RE.test(item.targetId))
+        .map((item) => String(item.targetId)),
+    ),
+  );
+  if (leadIds.length === 0) return input.items;
+
+  try {
+    const leadAccess = isServiceRoleConfigured()
+      ? await loadServiceLeadReadAccess(input.institutionId, input.actorUserId).catch(() => null)
+      : null;
+    if (leadAccess?.empty) return input.items;
+    const client = leadAccess?.supabase ?? (await createAuthenticatedServerClient());
+
+    let leadsQuery = client
+      .from("admission_leads")
+      .select("id, source, primary_source_id")
+      .eq("institution_id", input.institutionId)
+      .is("deleted_at", null)
+      .in("id", leadIds);
+    if (leadAccess) leadsQuery = applyLeadReadAccess(leadsQuery, leadAccess);
+
+    const { data: leads } = await leadsQuery;
+    const leadRows = (leads ?? []) as Array<{
+      id: string;
+      source?: string | null;
+      primary_source_id?: string | null;
+    }>;
+    if (leadRows.length === 0) return input.items;
+
+    const primarySourceIds = Array.from(
+      new Set(
+        leadRows
+          .map((row) => (typeof row.primary_source_id === "string" ? row.primary_source_id : null))
+          .filter((id): id is string => Boolean(id)),
+      ),
+    );
+    const sourceById = new Map<string, { code: string; name: string }>();
+    if (primarySourceIds.length > 0) {
+      const { data: sources } = await client
+        .from("admission_lead_sources")
+        .select("id, code, name")
+        .eq("institution_id", input.institutionId)
+        .in("id", primarySourceIds);
+      for (const s of (sources ?? []) as Array<{ id: string; code?: string | null; name?: string | null }>) {
+        const code = String(s.code ?? "").trim().toUpperCase();
+        if (s.id && code) {
+          sourceById.set(s.id, {
+            code,
+            name: String(s.name ?? "").trim() || admissionLeadSourceLabel(code),
+          });
+        }
+      }
+    }
+
+    const leadSourceMap = new Map<string, { code: string; label: string }>();
+    for (const lead of leadRows) {
+      const primary = lead.primary_source_id ? sourceById.get(lead.primary_source_id) : null;
+      const code = primary?.code || String(lead.source ?? "").trim().toUpperCase();
+      if (!code) continue;
+      const label = primary?.name || admissionLeadSourceLabel(code);
+      leadSourceMap.set(lead.id, { code, label });
+    }
+
+    return input.items.map((item) => {
+      if (item.targetType !== "ADMISSION_LEAD" || !item.targetId) return item;
+      const resolved = leadSourceMap.get(item.targetId);
+      if (!resolved) return item;
+      return {
+        ...item,
+        leadSourceCode: resolved.code,
+        leadSourceLabel: resolved.label,
+      };
+    });
+  } catch {
+    return input.items;
+  }
+}
+
 export async function listOwnNotificationsPaginated(options: {
   filter?: "all" | "unread";
   page?: number;
   pageSize?: number;
   /** Skip exact total count for lightweight dropdown/bell loads (uses limit+1 for hasMore). */
   skipTotal?: boolean;
+  datePreset?: NotificationDatePreset;
+  from?: string | null;
+  to?: string | null;
+  source?: string | null;
 } = {}): Promise<PaginatedNotificationsResult> {
   const pageSize = Math.min(Math.max(options.pageSize ?? 20, 1), 50);
   const page = Math.max(options.page ?? 1, 1);
   const skipTotal = Boolean(options.skipTotal);
+  const datePreset = parseNotificationDatePreset(options.datePreset);
+  const customFrom = parseNotificationDateOnly(options.from);
+  const customTo = parseNotificationDateOnly(options.to);
+  const sourceCode = parseNotificationSourceCode(options.source);
 
   if (!isNotificationsEnabled() || !isPublicSupabaseConfigured()) {
     return {
@@ -167,10 +340,175 @@ export async function listOwnNotificationsPaginated(options: {
       hasMore: false,
     };
   }
+
+  const institutionId = session.user.institution_id;
+  const userId = session.user.id;
+  const timeZone = datePreset === "ALL" ? null : await getInstitutionTimezone(institutionId);
+  const dateRange = resolveNotificationDateRange({
+    datePreset,
+    from: customFrom,
+    to: customTo,
+    timeZone,
+  });
+
   const from = (page - 1) * pageSize;
   const to = skipTotal ? from + pageSize : from + pageSize - 1;
   const nowIso = new Date().toISOString();
   const notExpiredFilter = `expires_at.is.null,expires_at.gt.${nowIso}`;
+
+  // Source-filtered path: match notifications whose associated ADMISSION_LEAD has the selected source
+  // (via primary_source_id catalogue code or legacy admission_leads.source). Notifications without an
+  // associated lead are cleanly excluded when a specific source filter is active.
+  if (sourceCode) {
+    const leadAccess = isServiceRoleConfigured()
+      ? await loadServiceLeadReadAccess(institutionId, userId).catch(() => null)
+      : null;
+    if (leadAccess?.empty) {
+      return {
+        enabled: true,
+        items: [],
+        unreadCount: 0,
+        total: 0,
+        page,
+        pageSize,
+        hasMore: false,
+      };
+    }
+    const leadClient = leadAccess?.supabase ?? supabase;
+
+    // Resolve any admission_lead_sources rows matching this sourceCode (handles newly created/imported sources).
+    const { data: matchingSourceRows } = await leadClient
+      .from("admission_lead_sources")
+      .select("id, code, name")
+      .eq("institution_id", institutionId)
+      .ilike("code", sourceCode);
+    const matchingSourceIds = (matchingSourceRows ?? [])
+      .map((row) => String((row as { id?: string }).id ?? ""))
+      .filter((id) => UUID_RE.test(id));
+    const matchedSourceLabel =
+      (matchingSourceRows ?? [])
+        .map((row) => String((row as { name?: string | null }).name ?? "").trim())
+        .find(Boolean) || admissionLeadSourceLabel(sourceCode);
+
+    // Fetch user's candidate lead-targeted notifications within the active date window.
+    const CANDIDATE_CHUNK = 1000;
+    const MAX_CANDIDATES = 10000;
+    const candidates: Array<{ id: string; target_id: string; read_at: string | null }> = [];
+    for (let offset = 0; offset < MAX_CANDIDATES; offset += CANDIDATE_CHUNK) {
+      let candQuery = supabase
+        .from("notifications")
+        .select("id, target_id, read_at")
+        .eq("user_id", userId)
+        .eq("institution_id", institutionId)
+        .eq("target_type", "ADMISSION_LEAD")
+        .not("target_id", "is", null)
+        .or(notExpiredFilter)
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(offset, offset + CANDIDATE_CHUNK - 1);
+      if (dateRange.fromIso) candQuery = candQuery.gte("created_at", dateRange.fromIso);
+      if (dateRange.toIso) candQuery = candQuery.lte("created_at", dateRange.toIso);
+      const { data: candRows, error: candError } = await candQuery;
+      if (candError) {
+        logger.error("Failed to filter own notifications by source", { code: candError.code ?? "UNKNOWN" });
+        throw new AppError("INTERNAL_ERROR");
+      }
+      const batch = (candRows ?? []) as Array<{ id: string; target_id: string; read_at: string | null }>;
+      candidates.push(...batch);
+      if (batch.length < CANDIDATE_CHUNK) break;
+    }
+
+    const distinctLeadIds = Array.from(
+      new Set(candidates.map((c) => c.target_id).filter((id) => UUID_RE.test(id))),
+    );
+    const matchedLeadIds = new Set<string>();
+    const LEAD_CHUNK = 200;
+    for (let i = 0; i < distinctLeadIds.length; i += LEAD_CHUNK) {
+      const slice = distinctLeadIds.slice(i, i + LEAD_CHUNK);
+      let leadQuery = leadClient
+        .from("admission_leads")
+        .select("id, source, primary_source_id")
+        .eq("institution_id", institutionId)
+        .is("deleted_at", null)
+        .in("id", slice);
+      if (leadAccess) leadQuery = applyLeadReadAccess(leadQuery, leadAccess);
+      const { data: leadRows, error: leadErr } = await leadQuery;
+      if (leadErr) {
+        logger.error("Failed to resolve lead sources for notifications", { code: leadErr.code ?? "UNKNOWN" });
+        throw new AppError("INTERNAL_ERROR");
+      }
+      for (const lead of (leadRows ?? []) as Array<{
+        id: string;
+        source?: string | null;
+        primary_source_id?: string | null;
+      }>) {
+        const matchesPrimary =
+          Boolean(lead.primary_source_id) && matchingSourceIds.includes(String(lead.primary_source_id));
+        const matchesLegacy = String(lead.source ?? "").trim().toUpperCase() === sourceCode;
+        if (matchesPrimary || matchesLegacy) {
+          matchedLeadIds.add(lead.id);
+        }
+      }
+    }
+
+    const allMatching = candidates.filter((c) => matchedLeadIds.has(c.target_id));
+    const unreadCount = allMatching.filter((c) => !c.read_at).length;
+    const filteredMatching =
+      options.filter === "unread" ? allMatching.filter((c) => !c.read_at) : allMatching;
+    const total = filteredMatching.length;
+    const pageSlice = filteredMatching.slice(from, from + pageSize);
+    const hasMore = from + pageSlice.length < total;
+
+    if (pageSlice.length === 0) {
+      return {
+        enabled: true,
+        items: [],
+        unreadCount,
+        total,
+        page,
+        pageSize,
+        hasMore: false,
+      };
+    }
+
+    const pageIds = pageSlice.map((c) => c.id);
+    const { data: fullRows, error: fullErr } = await supabase
+      .from("notifications")
+      .select(
+        "id, title, body_text, cta_path, importance, event_type, category, priority, target_type, target_id, read_at, created_at",
+      )
+      .eq("user_id", userId)
+      .eq("institution_id", institutionId)
+      .in("id", pageIds);
+    if (fullErr) {
+      logger.error("Failed to hydrate source-filtered notifications", { code: fullErr.code ?? "UNKNOWN" });
+      throw new AppError("INTERNAL_ERROR");
+    }
+
+    const byId = new Map<string, NotificationDbRow>();
+    for (const row of (fullRows ?? []) as NotificationDbRow[]) {
+      byId.set(String(row.id), row);
+    }
+    const orderedMapped: NotificationItemV1[] = pageIds
+      .map((id) => byId.get(id))
+      .filter((row): row is NotificationDbRow => Boolean(row))
+      .map((row) => ({
+        ...mapNotificationRow(row),
+        leadSourceCode: sourceCode,
+        leadSourceLabel: matchedSourceLabel,
+      }));
+
+    const items = await enrichNewLeadNotificationBodies(institutionId, orderedMapped);
+    return {
+      enabled: true,
+      items,
+      unreadCount,
+      total,
+      page,
+      pageSize,
+      hasMore,
+    };
+  }
 
   let listQuery = supabase
     .from("notifications")
@@ -178,8 +516,8 @@ export async function listOwnNotificationsPaginated(options: {
       "id, title, body_text, cta_path, importance, event_type, category, priority, target_type, target_id, read_at, created_at",
       skipTotal ? undefined : { count: "exact" },
     )
-    .eq("user_id", session.user.id)
-    .eq("institution_id", session.user.institution_id)
+    .eq("user_id", userId)
+    .eq("institution_id", institutionId)
     .or(notExpiredFilter)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
@@ -188,17 +526,20 @@ export async function listOwnNotificationsPaginated(options: {
   if (options.filter === "unread") {
     listQuery = listQuery.is("read_at", null);
   }
+  if (dateRange.fromIso) listQuery = listQuery.gte("created_at", dateRange.fromIso);
+  if (dateRange.toIso) listQuery = listQuery.lte("created_at", dateRange.toIso);
 
-  const [listRes, unreadRes] = await Promise.all([
-    listQuery,
-    supabase
-      .from("notifications")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", session.user.id)
-      .eq("institution_id", session.user.institution_id)
-      .or(notExpiredFilter)
-      .is("read_at", null),
-  ]);
+  let unreadQuery = supabase
+    .from("notifications")
+    .select("id", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("institution_id", institutionId)
+    .or(notExpiredFilter)
+    .is("read_at", null);
+  if (dateRange.fromIso) unreadQuery = unreadQuery.gte("created_at", dateRange.fromIso);
+  if (dateRange.toIso) unreadQuery = unreadQuery.lte("created_at", dateRange.toIso);
+
+  const [listRes, unreadRes] = await Promise.all([listQuery, unreadQuery]);
 
   if (listRes.error || unreadRes.error) {
     logger.error("Failed to list own notifications", {
@@ -207,33 +548,29 @@ export async function listOwnNotificationsPaginated(options: {
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const rawRows = listRes.data ?? [];
+  const rawRows = (listRes.data ?? []) as NotificationDbRow[];
   const hasMore = skipTotal
     ? rawRows.length > pageSize
     : from + rawRows.length < (listRes.count ?? 0);
   const pageRows = skipTotal ? rawRows.slice(0, pageSize) : rawRows;
   const total = skipTotal ? from + pageRows.length + (hasMore ? 1 : 0) : (listRes.count ?? 0);
-  const mapped: NotificationItemV1[] = pageRows.map((row) => ({
-    id: String(row.id),
-    title: String(row.title),
-    bodyText: String(row.body_text),
-    ctaPath: isSafeRelativeAppPath(row.cta_path)
-      ? rewriteLegacyAcademicPath(String(row.cta_path))
-      : null,
-    importance: row.importance === "IMPORTANT" ? "IMPORTANT" : "NORMAL",
-    eventType: row.event_type ? String(row.event_type) : null,
-    category: row.category ? String(row.category) : "GENERAL",
-    priority: (row.priority as NotificationPriority) ?? "NORMAL",
-    targetType: row.target_type ? String(row.target_type) : null,
-    targetId: row.target_id ? String(row.target_id) : null,
-    readAt: row.read_at ? String(row.read_at) : null,
-    createdAt: String(row.created_at),
-  }));
+  const mapped: NotificationItemV1[] = pageRows.map(mapNotificationRow);
 
-  const items = await enrichNewLeadNotificationBodies(
-    session.user.institution_id,
-    mapped,
-  );
+  const [enrichedBodies, withLeadSources] = await Promise.all([
+    enrichNewLeadNotificationBodies(institutionId, mapped),
+    skipTotal
+      ? Promise.resolve(mapped)
+      : attachLeadSourcesToNotifications({
+          institutionId,
+          actorUserId: userId,
+          items: mapped,
+        }),
+  ]);
+  const items = enrichedBodies.map((item, idx) => ({
+    ...item,
+    leadSourceCode: withLeadSources[idx]?.leadSourceCode ?? null,
+    leadSourceLabel: withLeadSources[idx]?.leadSourceLabel ?? null,
+  }));
 
   return {
     enabled: true,

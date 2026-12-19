@@ -128,12 +128,27 @@ export type NotificationCategoryV1 =
   | "ADMISSIONS_STATUS"
   | "OPERATIONS_ALERTS";
 
+export type NotificationDatePreset =
+  | "ALL"
+  | "TODAY"
+  | "YESTERDAY"
+  | "LAST_7_DAYS"
+  | "LAST_30_DAYS"
+  | "CUSTOM";
+
+export type NotificationSourceOption = {
+  code: string;
+  name: string;
+};
+
 export type NotificationItemV1 = NotificationItem & {
   eventType: string | null;
   category: string;
   priority: NotificationPriorityV1;
   targetType: string | null;
   targetId: string | null;
+  leadSourceCode?: string | null;
+  leadSourceLabel?: string | null;
 };
 
 export type PaginatedNotificationsResult = {
