@@ -1636,7 +1636,6 @@ export async function listDeletedAcademicSetupRecords(): Promise<DeletedAcademic
       .select("entity, entity_id, deleted_at, deleted_by, deletion_reason")
       .eq("institution_id", institutionId)
       .eq("campus_id", campus.id)
-      .not("deleted_at", "is", null)
       .limit(500),
   ]);
   for (const result of campusResults) {
@@ -1691,7 +1690,7 @@ export async function listDeletedAcademicSetupRecords(): Promise<DeletedAcademic
     }
   }
 
-  const hides = hideResult.data ?? [];
+  const hides = (hideResult.data ?? []).filter((row) => row.deleted_at != null);
   for (const source of SHARED_DELETED_SOURCES) {
     const ids = hides
       .filter((row) => row.entity === source.entity)

@@ -63,9 +63,8 @@ export async function loadCampusHiddenAcademicSetupIds(
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
     .from("academic_setup_campus_removals")
-    .select("entity, entity_id")
+    .select("entity, entity_id, deleted_at")
     .eq("campus_id", campusId)
-    .not("deleted_at", "is", null)
     .limit(2000);
   if (error) {
     if (isMissingCampusRemovalRelation(error)) return emptyHidden();
@@ -75,6 +74,7 @@ export async function loadCampusHiddenAcademicSetupIds(
 
   const hidden = emptyHidden();
   for (const row of data ?? []) {
+    if (row.deleted_at == null) continue;
     const entity = String(row.entity ?? "") as SharedAcademicSetupEntity;
     const id = String(row.entity_id ?? "");
     if (!id || !(entity in hidden)) continue;
