@@ -108,7 +108,7 @@ describe("phase-1 P0 gap closures (invariants)", () => {
 
   it("vendor batch summary is wired exactly-once via finalize + unique upsert", () => {
     const ack = read("src/server/services/admissions/vendor-acknowledgements.ts");
-    const worker = read("src/app/api/internal/admissions-intake-worker/route.ts");
+    const worker = read("src/app/api/internal/admissions-vendor-ack-worker/route.ts");
     expect(ack).toContain("maybeFinalizeVendorBatchAcknowledgement");
     expect(ack).toContain("finalizePendingVendorBatchAcknowledgements");
     expect(ack).toContain("vendor-ack:batch:");
@@ -131,7 +131,7 @@ describe("phase-1 P0 gap closures (invariants)", () => {
   it("wires handover / intake / vendor-ack backlog staff alerts", () => {
     const handover = read("src/server/services/admissions/student-handover.ts");
     const ack = read("src/server/services/admissions/vendor-acknowledgements.ts");
-    const worker = read("src/app/api/internal/admissions-intake-worker/route.ts");
+    const worker = read("src/app/api/internal/admissions-vendor-ack-worker/route.ts");
     expect(handover).toContain("notifyStaffHandoverNeedsAttention");
     expect(ack).toContain("notifyStaffCriticalIntakeFailure");
     expect(ack).toContain("notifyVendorProcessingFailure");

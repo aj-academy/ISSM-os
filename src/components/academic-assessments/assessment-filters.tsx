@@ -15,6 +15,7 @@ import {
   hasActiveAssessmentFilters,
   type AssessmentListFilters,
 } from "@/lib/academic/assessment-ui";
+import { softReplaceUrl } from "@/lib/academics/soft-desk-page-cache";
 import {
   ACADEMIC_ASSESSMENT_STATUS_LABELS,
   ACADEMIC_ASSESSMENT_STATUSES,
@@ -65,6 +66,7 @@ export function AssessmentFilters({
   scopeFields = ALL_SCOPE_FIELDS,
   showStatus = true,
   preservedParams = {},
+  onSoftApply,
 }: {
   basePath: string;
   filters: AssessmentListFilters;
@@ -75,6 +77,8 @@ export function AssessmentFilters({
   showStatus?: boolean;
   /** Query values kept on Apply and Clear, such as the active Student tab. */
   preservedParams?: Record<string, string>;
+  /** Soft desk: update URL + parent data without RSC remount. */
+  onSoftApply?: (next: AssessmentListFilters) => void | Promise<void>;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -87,15 +91,31 @@ export function AssessmentFilters({
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const href = withQueryParams(assessmentListHref(basePath, local, { page: 1 }), preservedParams);
+    if (onSoftApply) {
+      softReplaceUrl(href);
+      startTransition(() => {
+        void onSoftApply({ ...local, page: 1 });
+      });
+      return;
+    }
     startTransition(() => {
-      router.push(withQueryParams(assessmentListHref(basePath, local, { page: 1 }), preservedParams));
+      router.push(href);
     });
   }
 
   function clear() {
     setLocal(EMPTY_ASSESSMENT_FILTERS);
+    const href = withQueryParams(basePath, preservedParams);
+    if (onSoftApply) {
+      softReplaceUrl(href);
+      startTransition(() => {
+        void onSoftApply({ ...EMPTY_ASSESSMENT_FILTERS });
+      });
+      return;
+    }
     startTransition(() => {
-      router.push(withQueryParams(basePath, preservedParams));
+      router.push(href);
     });
   }
 

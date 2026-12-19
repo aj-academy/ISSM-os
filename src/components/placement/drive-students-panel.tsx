@@ -860,8 +860,8 @@ export function DriveStudentsPanel({
                 type="button"
                 disabled={actionPending || addPicked.length === 0}
                 onClick={() => markParticipating(addPicked)}
-              >
-                {actionPending ? "Adding…" : "Add Selected Students"}
+               loading={actionPending} loadingLabel="Adding…">
+                Add Selected Students
               </Button>
             </PlacementModalFooter>
           </div>

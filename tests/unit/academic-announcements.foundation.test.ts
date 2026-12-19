@@ -24,19 +24,11 @@ function read(file: string) {
 }
 
 describe("Academic Announcements foundation", () => {
-  it("adds Announcements routes and nav for all academic roles", () => {
-    expect(academicsAdminNavLinks.find((l) => l.key === "announcements")?.href).toBe(
-      "/academics/admin/announcements",
-    );
-    expect(coordinatorNavLinks.find((l) => l.key === "announcements")?.href).toBe(
-      "/academics/coordinator/announcements",
-    );
-    expect(facultyNavLinks.find((l) => l.key === "announcements")?.href).toBe(
-      "/academics/faculty/announcements",
-    );
-    expect(studentNavLinks.find((l) => l.key === "announcements")?.href).toBe(
-      "/academics/student/announcements",
-    );
+  it("preserves Announcements routes while temporarily hiding nav links", () => {
+    expect(academicsAdminNavLinks.find((l) => l.key === "announcements")).toBeUndefined();
+    expect(coordinatorNavLinks.find((l) => l.key === "announcements")).toBeUndefined();
+    expect(facultyNavLinks.find((l) => l.key === "announcements")).toBeUndefined();
+    expect(studentNavLinks.find((l) => l.key === "announcements")).toBeUndefined();
     for (const file of [
       "src/app/(protected)/academics/admin/announcements/page.tsx",
       "src/app/(protected)/coordinator/announcements/page.tsx",
@@ -91,6 +83,8 @@ describe("Academic Announcements foundation", () => {
 
     const ui = read("src/components/academic-announcements/announcements-workspace.tsx");
     expect(ui).toContain("createAcademicAnnouncementDraftAction");
-    expect(ui).not.toMatch(/Announcement published|mock announcement/i);
+    expect(ui).toContain("publishAcademicAnnouncementAction");
+    expect(ui).toContain("archiveAcademicAnnouncementAction");
+    expect(ui).not.toMatch(/mock announcement|fake publish/i);
   });
 });

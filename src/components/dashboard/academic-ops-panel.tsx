@@ -10,12 +10,13 @@ export function AcademicOpsPanel({
   assessmentsHref,
   marksHref,
   notificationsHref,
-  announcementsHref,
+  announcementsHref: _announcementsHref,
   documentsHref,
+  documentsLabel = "Documents",
   resultsHref,
   showMarksWorkflow = true,
   showPublishedResults = false,
-  showQuickActions = true,
+  showQuickActions = false,
   roleVariant = "admin",
 }: {
   ops: AcademicOpsSummaryDto;
@@ -24,6 +25,7 @@ export function AcademicOpsPanel({
   notificationsHref: string;
   announcementsHref: string;
   documentsHref: string;
+  documentsLabel?: string;
   resultsHref?: string;
   showMarksWorkflow?: boolean;
   showPublishedResults?: boolean;
@@ -109,8 +111,7 @@ export function AcademicOpsPanel({
             label={showPublishedResults ? "Results" : "Marks"}
             variant="outline"
           />
-          <QuickAction href={announcementsHref} label="Announcements" variant="outline" />
-          <QuickAction href={documentsHref} label="Documents" variant="outline" />
+          <QuickAction href={documentsHref} label={documentsLabel} variant="outline" />
           <QuickAction href={notificationsHref} label="Notifications" variant="outline" />
         </div>
       ) : null}

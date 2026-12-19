@@ -13,6 +13,7 @@ const workspace = read("src/components/admissions/lead-imports-workspace.tsx");
 const detail = read("src/components/admissions/lead-import-batch-detail.tsx");
 const nav = read("src/lib/navigation/module-links.ts");
 const leadsWorkspace = read("src/components/admissions/leads-workspace.tsx");
+const leadDeskSubnav = read("src/components/admissions/lead-desk-subnav.tsx");
 
 describe("admissions lead import UI contracts", () => {
   it("wires the imports list route with staff auth and real batch data", () => {
@@ -35,7 +36,10 @@ describe("admissions lead import UI contracts", () => {
   });
 
   it("shows upload/preview history with the required columns and gates mutations behind canManageLeadOps", () => {
-    expect(workspace).toContain("previewLeadImportAction");
+    expect(workspace).toContain("uploadWithProgress");
+    expect(workspace).toContain("/api/admissions/imports/preview");
+    expect(workspace).toContain("inspectLeadImportFileLocally");
+    expect(workspace).toContain("IMPORT_FILE_MAX_ROWS");
     expect(workspace).toContain("canManageLeadOps");
     expect(workspace).toContain("File");
     expect(workspace).toContain("Uploaded");
@@ -48,19 +52,47 @@ describe("admissions lead import UI contracts", () => {
     expect(workspace).not.toMatch(/dummy|mock data|fake lead/i);
   });
 
+  it("exposes the FormData preview API for real upload progress", () => {
+    const previewRoute = read("src/app/api/admissions/imports/preview/route.ts");
+    expect(previewRoute).toContain("previewLeadImport");
+    expect(previewRoute).toContain("formData");
+    expect(previewRoute).toContain("maxDuration");
+  });
+
   it("shows the row-level preview summary, confirm import, and rejected export", () => {
     expect(detail).toContain("confirmLeadImportAction");
     expect(detail).toContain("discardLeadImportOptionalFieldsAction");
-    expect(detail).toContain("exportLeadImportRejectedCsvAction");
-    expect(detail).toContain("exportLeadImportDuplicateCsvAction");
+    expect(detail).toContain("continueLeadImportAction");
     expect(detail).toContain("Download Invalid Rows");
     expect(detail).toContain("Download Duplicate Rows");
+    expect(detail).toContain("/export?kind=invalid");
+    expect(detail).toContain("/export?kind=duplicates");
     expect(detail).toContain("NEEDS_REVIEW");
     expect(detail).toContain("Resolve Issues to Continue");
     expect(detail).toContain("Import without optional fields");
+    expect(detail).toContain("Record ${duplicates} Duplicates");
+    expect(detail).toContain("duplicates > 0");
     expect(detail).toContain("Counsellor");
     expect(detail).toContain("canManageLeadOps");
     expect(detail).not.toMatch(/dummy|mock data|fake lead/i);
+  });
+
+  it("loads batch detail through the paged import RPC", () => {
+    const service = read("src/server/services/admissions/lead-import.ts");
+    expect(service).toContain("get_admission_lead_import_page");
+    expect(service).toContain("delete_admission_lead_import_batches");
+  });
+
+  it("drains preview duplicates before finalize and continues under a multi-chunk budget", () => {
+    const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
+    const service = read("src/server/services/admissions/lead-import.ts");
+    expect(chunks).toContain("Drain every remaining preview-DUPLICATE");
+    expect(chunks).toContain("processPreviewDuplicateRows");
+    expect(service).toContain("CONTINUE_BUDGET_MS");
+    expect(service).toContain("ROW_INSERT_CHUNK");
+    expect(service).toContain("collectBoundedPages");
+    expect(service).toContain("loadExistingLeadsByField");
+    expect(service).toContain("DUPLICATE_LOOKUP_IN_CHUNK");
   });
 
   it("adds the Imports link to the Operations nav group for admins", () => {
@@ -72,7 +104,10 @@ describe("admissions lead import UI contracts", () => {
   });
 
   it("links leads workspace to bulk imports for lead-ops managers", () => {
-    expect(leadsWorkspace).toContain("/admissions/imports");
-    expect(leadsWorkspace).toContain("canManageLeadOps");
+    expect(leadsWorkspace).toContain("LeadDeskSubnav");
+    expect(leadsWorkspace).toContain("canManageLeadOps={canManageLeadOps}");
+    expect(leadDeskSubnav).toContain('href: "/admissions/imports"');
+    expect(leadDeskSubnav).toContain("show: canManageLeadOps");
+    expect(leadDeskSubnav).toContain("Import leads");
   });
 });

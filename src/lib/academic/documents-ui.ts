@@ -3,7 +3,7 @@ import { academicsPath } from "@/lib/modules/paths";
 
 export const ADMIN_DOCUMENTS_PATH = "/academics/admin/documents";
 export const COORDINATOR_DOCUMENTS_PATH = "/academics/coordinator/documents";
-export const FACULTY_DOCUMENTS_PATH = "/academics/faculty/documents";
+export const FACULTY_DOCUMENTS_PATH = "/academics/faculty/teaching-materials";
 export const STUDENT_DOCUMENTS_PATH = "/academics/student/documents";
 
 export function documentsBasePathForRole(role: AcademicDocumentAccessRole) {

@@ -42,6 +42,8 @@ export type AssessmentListItem = {
   endsAt: string | null;
   maximumMarks: number;
   studentVisibleAt: string | null;
+  marksStatus?: "DRAFT" | "SUBMITTED" | "LOCKED" | null;
+  resultsPublishedAt?: string | null;
 };
 
 export type AssessmentDetail = AssessmentListItem & {

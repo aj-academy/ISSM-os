@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsApplicationsWorkspace } from "@/components/admissions/applications-workspace";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -28,6 +29,7 @@ import {
   getInstitutionProgrammes,
 } from "@/server/services/admissions/reference-data";
 import { applicationsScopeLabel } from "@/server/services/admissions/business-journey-analytics";
+import { resolveInstitutionDateRange } from "@/lib/admissions/institution-date-range";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import type { ApplicationsOperationsAnalyticsViewModel } from "@/components/admissions/applications-ops-analytics-view";
 
@@ -40,51 +42,7 @@ function first(value: string | string[] | undefined) {
 }
 
 function ApplicationsWorkspaceSkeleton() {
-  return (
-    <div
-      className="max-w-full min-w-0 space-y-3 overflow-x-hidden"
-      aria-busy="true"
-      aria-label="Loading Applications"
-    >
-      <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="h-6 w-36 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-          <div className="mt-1 h-3.5 w-48 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-        </div>
-        <div className="h-4 w-20 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-      </div>
-
-      <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] p-2.5 shadow-[var(--issm-shadow-soft)]">
-        <div className="h-9 w-full animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <div className="h-9 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-          <div className="h-9 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-          <div className="h-9 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-        </div>
-      </div>
-
-      <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4 shadow-[var(--issm-shadow-soft)]">
-        <div className="flex items-center justify-between pb-3">
-          <div className="h-5 w-28 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-          <div className="h-4 w-20 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-        </div>
-        <div className="space-y-2.5 pt-2">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div
-              key={i}
-              className="flex items-center justify-between rounded-md border border-[var(--issm-line)]/50 p-3"
-            >
-              <div className="space-y-1.5">
-                <div className="h-4 w-40 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-                <div className="h-3 w-56 animate-pulse rounded bg-[var(--issm-surface-muted)]" />
-              </div>
-              <div className="h-6 w-20 animate-pulse rounded-full bg-[var(--issm-surface-muted)]" />
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
+  return <AdmissionsRoutePending label="Opening applications…" />;
 }
 
 async function ApplicationsWorkspaceLoader({
@@ -96,6 +54,10 @@ async function ApplicationsWorkspaceLoader({
 }) {
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
+  const datePresetParam = first(params.datePreset);
+  const fromParam = first(params.from);
+  const toParam = first(params.to);
+  const explicitDateWindow = Boolean(datePresetParam || fromParam || toParam);
   const query = admissionsApplicationsListQuerySchema.parse({
     page: first(params.page),
     pageSize: first(params.pageSize),
@@ -112,6 +74,15 @@ async function ApplicationsWorkspaceLoader({
   });
   const applicantSearch = (first(params.applicantSearch) ?? "").trim().slice(0, 80);
   const initialMode = first(params.mode) === "new" ? "new" : "list";
+  const datePreset =
+    datePresetParam &&
+    ["ALL", "TODAY", "YESTERDAY", "LAST_7_DAYS", "LAST_30_DAYS", "THIS_MONTH", "LAST_MONTH", "LAST_2_MONTHS", "LAST_3_MONTHS", "CUSTOM"].includes(
+      datePresetParam,
+    )
+      ? datePresetParam
+      : explicitDateWindow
+        ? "CUSTOM"
+        : "LAST_30_DAYS";
 
   let loadError: string | undefined;
   let applications = {
@@ -143,6 +114,27 @@ async function ApplicationsWorkspaceLoader({
     try {
       const institutionId = ctx.session.user.institution_id;
       const commandFilters = parseCommandCenterFilters(params);
+      let submittedWindow: { submittedFrom?: string; submittedTo?: string } = {};
+      timeZone = await getInstitutionTimezone(institutionId).catch(() => null);
+      // Default desk window = last 30 days (Lead Desk pattern). ALL skips the bound.
+      const effectivePreset =
+        datePreset === "CUSTOM" && commandFilters.datePreset !== "ALL"
+          ? commandFilters.datePreset
+          : datePreset;
+      if (effectivePreset !== "ALL") {
+        const range = resolveInstitutionDateRange({
+          preset:
+            effectivePreset === "CUSTOM"
+              ? "CUSTOM"
+              : (effectivePreset as Parameters<typeof resolveInstitutionDateRange>[0]["preset"]),
+          customFrom: fromParam ?? commandFilters.from,
+          customTo: toParam ?? commandFilters.to,
+          timeZone,
+        });
+        if (range.fromIso && range.toIso) {
+          submittedWindow = { submittedFrom: range.fromIso, submittedTo: range.toIso };
+        }
+      }
       const suppressions = commandCenterListSuppressions(commandFilters);
       const needsDrill = !isCommandCenterFilterEmpty(commandFilters);
 
@@ -167,10 +159,9 @@ async function ApplicationsWorkspaceLoader({
         offeringUnivRows,
         awardingUnivRows,
         campus,
-        tz,
       ] = await Promise.all([
         listApplications(
-          query,
+          { ...query, ...submittedWindow },
           drill
             ? {
                 applicationIds: drill.applicationIds,
@@ -204,9 +195,6 @@ async function ApplicationsWorkspaceLoader({
         needsCreateChrome
           ? getOperationalCampus().catch(() => null)
           : Promise.resolve(null),
-        needsCreateChrome
-          ? getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null)
-          : Promise.resolve(null),
       ]);
 
       applications = apps;
@@ -222,7 +210,6 @@ async function ApplicationsWorkspaceLoader({
         code: row.code,
       }));
       campusLabel = campus?.name ?? "";
-      timeZone = tz;
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
@@ -268,6 +255,9 @@ async function ApplicationsWorkspaceLoader({
         reachedRound: query.reachedRound,
         roundStatus: query.roundStatus,
         applicantSearch,
+        datePreset,
+        from: fromParam ?? "",
+        to: toParam ?? "",
       }}
       cycles={cycles}
       intakes={intakes}
@@ -285,7 +275,7 @@ async function ApplicationsWorkspaceLoader({
       scopeLabel={scopeLabel}
       analytics={drillJourney}
       analyticsScope={scope}
-      deferAnalytics={!drillJourney}
+      deferAnalytics={false}
       deferFilterChrome={initialMode !== "new" && !applicantSearch}
       initialMode={initialMode}
       timeZone={timeZone}

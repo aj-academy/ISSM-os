@@ -8,8 +8,9 @@ import {
   ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS,
   ADMISSION_INTAKE_PROCESSING_STALE_SECONDS,
   describeIntakeReceiptDisposition,
-  safeIntakeErrorMessage,
+  isAutoRetryableIntakeResult,
 } from "@/lib/admissions/intake-policy";
+import { safeIntakeErrorMessage } from "@/server/services/admissions/intake/safe-intake-error-message";
 import {
   applyFieldMappings,
   canonicalIntakeMobile,
@@ -560,12 +561,69 @@ export async function getAdmissionIntakeReceipt(institutionId: string, eventId: 
  * idempotency key return the stored outcome, and retryable outcomes are
  * re-attempted on the same receipt.
  */
+/**
+ * One bounded automatic reclaim after a transient sync-path failure.
+ * Awaited on the request path (durable for that invocation) — not Next.js
+ * `after()` and not dependent on GitHub Actions cadence.
+ * Claim fencing + idempotency keys keep retries from creating a second lead.
+ */
+export async function reclaimRetryableIntakeReceipt(input: {
+  institutionId: string;
+  eventId: string;
+  delayMs?: number;
+}): Promise<AdmissionLeadIntakeResult | null> {
+  try {
+    await new Promise((resolve) => setTimeout(resolve, input.delayMs ?? 750));
+    requireConfigured();
+    const store = createSupabaseIntakeStore(createServiceRoleClient());
+    const receipt = await store.getReceipt(input.institutionId, input.eventId);
+    if (!receipt) return null;
+    const disposition = describeIntakeReceiptDisposition(receipt, { manual: false });
+    if (disposition !== "CLAIMABLE") return null;
+    return reprocessReceipt(receipt, { manual: false, deferred: true });
+  } catch (error) {
+    logger.warn("Inline intake reclaim failed", {
+      eventId: input.eventId,
+      message: error instanceof Error ? safeIntakeErrorMessage(error.message) : "unknown",
+    });
+    return null;
+  }
+}
+
+/** @deprecated Use reclaimRetryableIntakeReceipt — kept name alias for older tests. */
+export async function scheduleDeferredIntakeRetry(input: {
+  institutionId: string;
+  eventId: string;
+}): Promise<void> {
+  await reclaimRetryableIntakeReceipt(input);
+}
+
 export async function processAdmissionLeadIntake(
   payload: AdmissionLeadIntakePayload,
   options: IntakeProcessOptions = {},
 ): Promise<AdmissionLeadIntakeResult> {
-  const result = await getAdmissionIntakeEngine().process(payload, options);
+  let result = await getAdmissionIntakeEngine().process(payload, options);
+
+  // Sync-path recovery: one awaited reclaim when the first attempt left a
+  // retryable receipt. Durable for this request; skipped for operator retries
+  // and for the reclaim pass itself so we never recurse.
+  if (
+    !options.manual &&
+    !options.deferred &&
+    result.intakeEventId &&
+    result.retryEligible === true &&
+    isAutoRetryableIntakeResult(result.result)
+  ) {
+    const recovered = await reclaimRetryableIntakeReceipt({
+      institutionId: payload.institutionId,
+      eventId: result.intakeEventId,
+    });
+    if (recovered) result = recovered;
+  }
+
   // Acknowledgement is decoupled from lead finalization — never rolls back intake.
+  // Queued only for the final outcome after reclaim, so a recovered CREATED does
+  // not miss ack and a transient FAILED does not enqueue outbound mail early.
   try {
     const { maybeQueueVendorAckAfterIntake } = await import(
       "@/server/services/admissions/vendor-acknowledgements"
@@ -583,6 +641,44 @@ export async function processAdmissionLeadIntake(
     });
   } catch {
     logger.warn("Vendor acknowledgement queue skipped after intake");
+  }
+  // College bulk import creates hundreds/thousands of leads per chunk. Flushing
+  // notifications synchronously per row dominates wall time; domain-event worker
+  // still drains LEAD_CREATED / LEAD_ASSIGNED for MANUAL_IMPORT asynchronously.
+  if (result.result === "CREATED" && result.leadId && payload.provider !== "MANUAL_IMPORT") {
+    try {
+      const { flushNotificationsForAggregateBestEffort } = await import(
+        "@/server/services/notifications/admissions-events"
+      );
+      await flushNotificationsForAggregateBestEffort(payload.institutionId, result.leadId);
+    } catch {
+      // Never block or roll back intake receipts.
+    }
+  }
+  if (
+    result.result === "AUTH_ERROR" ||
+    result.result === "PROVIDER_ERROR" ||
+    result.result === "PERMANENT_FAILURE"
+  ) {
+    try {
+      const { notifyAdmissionsOperationalFailure } = await import(
+        "@/server/services/notifications/admissions-events"
+      );
+      await notifyAdmissionsOperationalFailure({
+        institutionId: payload.institutionId,
+        scopeId: (result as { scopeId?: string | null }).scopeId ?? null,
+        eventType: "WEBSITE_INTEGRATION_FAILURE",
+        sourceEntityType: "ADMISSION_INTEGRATION_INTAKE",
+        sourceEntityId: result.intakeEventId ?? payload.integrationId ?? payload.institutionId,
+        title: "Lead integration delivery failure",
+        bodyText: `An inbound lead integration (${payload.provider}) reported ${result.result.toLowerCase().replace(/_/g, " ")}.`,
+        ctaPath: "/admissions/integrations/history",
+        targetType: "INTEGRATIONS",
+        cooldownKey: `intake-fail:${payload.provider}:${payload.integrationId ?? "default"}`,
+      });
+    } catch {
+      // Never block or roll back intake receipts because notifications failed.
+    }
   }
   return result;
 }

@@ -1,3 +1,4 @@
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import { addCivilDays, mondayOfCivilWeek } from "@/lib/timetable/day-of-week";
 import { isCivilDate } from "@/lib/placement/reports-query";
 import {
@@ -5,21 +6,6 @@ import {
   type PlacementReportPeriod,
   type PlacementReportsPageQuery,
 } from "@/lib/placement/reports-page-query";
-
-const SHORT_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
 
 const FULL_MONTHS = [
   "January",
@@ -74,26 +60,15 @@ export function weekCivilRange(monday: string): { dateFrom: string; dateTo: stri
   return { dateFrom: start, dateTo: addCivilDays(start, 6) };
 }
 
-function splitCivil(date: string): [number, number, number] {
-  const [year, month, day] = date.split("-").map(Number) as [number, number, number];
-  return [year, month, day];
-}
-
 export function formatPlacementCivilDate(date: string): string {
-  const [year, month, day] = splitCivil(date);
-  return `${day} ${SHORT_MONTHS[month - 1] ?? ""} ${year}`;
+  return formatDisplayDate(date, { fallback: date });
 }
 
-/** Monday–Sunday label. Same year keeps one year; a year boundary shows both. */
+/** Monday–Sunday label in DD/MM/YY. Month names stay on month-period labels only. */
 export function formatPlacementWeekLabel(monday: string): string {
   const start = mondayOfCivilWeek(monday);
   const end = addCivilDays(start, 6);
-  const [y1, m1, d1] = splitCivil(start);
-  const [y2, m2, d2] = splitCivil(end);
-  const left = `${d1} ${SHORT_MONTHS[m1 - 1] ?? ""}`;
-  const right = `${d2} ${SHORT_MONTHS[m2 - 1] ?? ""}`;
-  if (y1 === y2) return `${left} – ${right} ${y1}`;
-  return `${left} ${y1} – ${right} ${y2}`;
+  return `${formatDisplayDate(start)} – ${formatDisplayDate(end)}`;
 }
 
 export function formatPlacementMonthLabel(yearMonth: string): string {

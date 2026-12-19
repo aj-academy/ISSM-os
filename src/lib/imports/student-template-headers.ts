@@ -5,6 +5,8 @@ export const STUDENT_IMPORT_HEADERS = [
   "official_email",
   "mobile",
   "status",
+  "campus_code",
+  "academic_year",
   "programme_code",
   "batch_code",
   "semester_name",

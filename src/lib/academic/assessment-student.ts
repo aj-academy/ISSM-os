@@ -8,6 +8,7 @@ import {
   isUpcomingAssessment,
 } from "@/lib/academic/assessment-upcoming";
 import { isCivilDate } from "@/lib/academic/faculty-access";
+import { formatDisplayDate, formatDisplayTime } from "@/lib/datetime/display-format";
 import { isValidIanaTimeZone } from "@/lib/placement/institution-datetime";
 import type {
   AcademicAssessment,
@@ -157,6 +158,7 @@ export type StudentAssessmentRecord = Pick<
   | "instructions"
   | "cancellation_reason"
   | "student_visible_at"
+  | "results_published_at"
 > & {
   subjectLabel: string;
   programmeLabel: string;
@@ -198,6 +200,7 @@ export type StudentAssessmentListItem = {
   endsAt: string | null;
   maximumMarks: number;
   hasInstructions: boolean;
+  resultsPublishedAt?: string | null;
 };
 
 export type StudentAssessmentDetail = Omit<StudentAssessmentListItem, "subjectId" | "hasInstructions"> & {
@@ -221,6 +224,7 @@ export function toStudentAssessmentItem(record: StudentAssessmentRecord): Studen
     endsAt: record.ends_at,
     maximumMarks: record.maximum_marks,
     hasInstructions: (record.instructions?.trim() ?? "") !== "",
+    resultsPublishedAt: record.results_published_at ?? null,
   };
 }
 
@@ -417,14 +421,12 @@ function validZone(timeZone: string | null): timeZone is string {
 
 export function formatStudentAssessmentDate(iso: string | null, timeZone: string | null) {
   if (!iso || !validZone(timeZone) || Number.isNaN(Date.parse(iso))) return "—";
-  return new Intl.DateTimeFormat("en-IN", { timeZone, dateStyle: "medium" }).format(new Date(iso));
+  return formatDisplayDate(iso, { timeZone });
 }
 
 export function formatStudentAssessmentTime(iso: string | null, timeZone: string | null) {
   if (!iso || !validZone(timeZone) || Number.isNaN(Date.parse(iso))) return "—";
-  return new Intl.DateTimeFormat("en-IN", { timeZone, timeStyle: "short", hourCycle: "h23" }).format(
-    new Date(iso),
-  );
+  return formatDisplayTime(iso, { timeZone });
 }
 
 /** "Today" / "Tomorrow" in institution time; null when the timezone is unknown or it is later. */

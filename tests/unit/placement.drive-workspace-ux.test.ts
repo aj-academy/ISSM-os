@@ -215,10 +215,10 @@ describe("admin drive journey presentation", () => {
 
   it("formats drive header instants without the host timezone", () => {
     expect(formatDriveHeaderInstant("2026-09-30T06:00:00.000Z", null)).toBe(
-      "30 Sep 2026 • 6:00 AM",
+      "30/09/26, 06:00",
     );
     expect(formatDriveHeaderInstant("2026-09-30T06:00:00.000Z", "UTC")).toBe(
-      "30 Sep 2026 • 6:00 AM",
+      "30/09/26, 06:00",
     );
     expect(formatDriveHeaderInstant(null, "UTC")).toBe("—");
   });

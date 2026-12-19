@@ -18,6 +18,11 @@ return [
     'outbox_path' => __DIR__ . '/outbox.jsonl',
     'landing_page' => 'https://issm.in/Application.php',
     /**
+     * Default offering code used when university selection is blank/optional.
+     */
+    'default_offering_code' => 'MBA-2027',
+    'default_programme_code' => 'MBA',
+    /**
      * When true, allow forward without programme/offering when location2 is set.
      * Default false = fail closed with UNKNOWN_PROGRAMME until Admissions maps codes.
      */

@@ -207,7 +207,7 @@ describe("report page query parsing", () => {
     expect(query.dateTo).toBeNull();
     expect(query.search).toHaveLength(100);
     expect(query.page).toBe(1);
-    expect(query.pageSize).toBe(100);
+    expect(query.pageSize).toBe(200);
   });
 
   it("ignores client-supplied institutionId entirely", () => {
@@ -469,6 +469,13 @@ vi.mock("@/server/authz/modules", () => ({
 }));
 vi.mock("@/server/services/timetable/timezone", () => ({
   getInstitutionTimezone: async () => "Asia/Kolkata",
+}));
+vi.mock("@/server/services/placement/campus-scope", () => ({
+  resolvePlacementSelectedCampusContext: async () => ({
+    campusId: "campus-alu",
+    campusCode: "ALU",
+  }),
+  loadCampusScopedIdentityIds: async () => new Set<string>(),
 }));
 vi.mock("@/server/db/authenticated-client", () => ({
   createAuthenticatedServerClient: async () => ({

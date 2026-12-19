@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
@@ -125,6 +126,7 @@ export function AdmissionsTeamWorkspace({
   reassignmentTargets,
   statusCounts,
   configured,
+  canVerifyIdentity,
   loadError,
 }: {
   rows: AdmissionsStaffMembershipListItem[];
@@ -137,6 +139,7 @@ export function AdmissionsTeamWorkspace({
   reassignmentTargets: AdmissionLeadEligibleCounsellor[];
   statusCounts: AdmissionsStaffStatusCounts | null;
   configured: boolean;
+  canVerifyIdentity: boolean;
   loadError?: string;
 }) {
   const router = useRouter();
@@ -363,8 +366,8 @@ export function AdmissionsTeamWorkspace({
               </select>
             </AdmissionsField>
             <div className="flex items-end">
-              <Button type="submit" variant="secondary" disabled={!configured || pending}>
-                {assignPending ? "Assigning role..." : "Assign Role"}
+              <Button type="submit" variant="secondary" disabled={!configured || pending} loading={assignPending} loadingLabel="Assigning role...">
+                Assign Role
               </Button>
             </div>
           </form>
@@ -613,6 +616,7 @@ export function AdmissionsTeamWorkspace({
       <AddStaffInviteModal
         open={addOpen}
         sessionKey={inviteSessionKey}
+        canVerifyIdentity={canVerifyIdentity}
         onClose={closeAddStaff}
         onSuccess={() => {
           closeAddStaff();
@@ -674,7 +678,7 @@ export function AdmissionsTeamWorkspace({
                 <p className="m-0 font-semibold text-[var(--issm-ink)]">{historyTitle(item.action)}</p>
                 {detail ? <p className="m-0 mt-0.5 text-[var(--issm-muted)]">{detail}</p> : null}
                 <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
-                  {new Date(item.created_at).toLocaleString()}
+                  {formatDisplayDateTime(item.created_at)}
                   {item.actor_name ? ` · By: ${item.actor_name}` : ""}
                 </p>
               </li>
@@ -710,28 +714,38 @@ function StatusBadge({ status }: { status: AdmissionsMembershipStatus }) {
 function AddStaffInviteModal({
   open,
   sessionKey,
+  canVerifyIdentity,
   onClose,
   onSuccess,
 }: {
   open: boolean;
   sessionKey: number;
+  canVerifyIdentity: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }) {
   if (!open) return null;
   return (
-    <AddStaffInviteSession key={sessionKey} onClose={onClose} onSuccess={onSuccess} />
+    <AddStaffInviteSession
+      key={sessionKey}
+      canVerifyIdentity={canVerifyIdentity}
+      onClose={onClose}
+      onSuccess={onSuccess}
+    />
   );
 }
 
 function AddStaffInviteSession({
+  canVerifyIdentity,
   onClose,
   onSuccess,
 }: {
+  canVerifyIdentity: boolean;
   onClose: () => void;
   onSuccess: () => void;
 }) {
   const [email, setEmail] = useState("");
+  const [verifiedIdentity, setVerifiedIdentity] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState<string | null>(null);
   const [clientError, setClientError] = useState<string | null>(null);
   const [inviteResult, inviteAction, invitePending] = useActionState(
@@ -794,8 +808,8 @@ function AddStaffInviteSession({
             form="add-staff-form"
             className="w-full sm:w-auto"
             disabled={invitePending}
-          >
-            {invitePending ? "Sending invitation..." : "Send Invitation"}
+           loading={invitePending} loadingLabel="Sending invitation...">
+            Send Invitation
           </Button>
         </AdmissionsDialogActions>
       }
@@ -844,6 +858,7 @@ function AddStaffInviteSession({
             disabled={invitePending}
             onChange={(event) => {
               setEmail(event.target.value);
+              setVerifiedIdentity(false);
               setClientError(null);
             }}
           />
@@ -875,6 +890,19 @@ function AddStaffInviteSession({
             ))}
           </select>
         </AdmissionsField>
+        {canVerifyIdentity ? (
+          <label className="flex items-start gap-2 text-xs text-[var(--issm-muted)]">
+            <input
+              type="checkbox"
+              name="verifiedIdentity"
+              value="yes"
+              checked={verifiedIdentity}
+              disabled={invitePending}
+              onChange={(event) => setVerifiedIdentity(event.target.checked)}
+            />
+            I verified that this email belongs to a current institutional staff member.
+          </label>
+        ) : null}
         <p className="m-0 text-[12px] leading-snug text-[var(--issm-muted)]">
           Staff members can access features based on their assigned role and permissions.
         </p>
@@ -1079,8 +1107,8 @@ function ChangeRoleModal({
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" form="change-role-form" disabled={pending || !row}>
-            {pending ? "Updating role..." : "Update Role"}
+          <Button type="submit" form="change-role-form" disabled={pending || !row} loading={pending} loadingLabel="Updating role...">
+            Update Role
           </Button>
         </AdmissionsDialogActions>
       }
@@ -1287,8 +1315,8 @@ function RemoveStaffModalBody({
               type="submit"
               form="remove-staff-form"
               disabled={pending || previewPending || !reassignTo}
-            >
-              {pending ? "Reassigning..." : "Reassign & Remove"}
+             loading={pending} loadingLabel="Reassigning...">
+              {"Reassign & Remove"}
             </Button>
           ) : (
             <Button
@@ -1296,8 +1324,8 @@ function RemoveStaffModalBody({
               form="remove-staff-form"
               disabled={pending || previewPending || !canRemove}
               className="bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
-            >
-              {pending ? "Removing..." : "Remove from Admissions"}
+             loading={pending} loadingLabel="Removing...">
+              Remove from Admissions
             </Button>
           )}
         </AdmissionsDialogActions>

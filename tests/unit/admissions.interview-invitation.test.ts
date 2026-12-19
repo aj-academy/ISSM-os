@@ -53,7 +53,7 @@ describe("interview invitation content", () => {
   it("uses the institution timezone and not a server fallback", () => {
     const schedule = formatInterviewSchedule("2026-10-01T04:30:00.000Z", "Asia/Kolkata");
     expect(schedule).toEqual({
-      interview_date: "1 Oct 2026",
+      interview_date: "01/10/26",
       interview_time: "10:00",
       interview_timezone: "Asia/Kolkata",
     });
@@ -63,7 +63,7 @@ describe("interview invitation content", () => {
 
   it("keeps the institution-local date when the interview is near midnight", () => {
     const schedule = formatInterviewSchedule("2026-10-01T18:30:00.000Z", "Asia/Kolkata");
-    expect(schedule?.interview_date).toBe("2 Oct 2026");
+    expect(schedule?.interview_date).toBe("02/10/26");
     expect(schedule?.interview_time).toBe("00:00");
     expect(schedule?.interview_timezone).toBe("Asia/Kolkata");
   });
@@ -245,7 +245,7 @@ describe("worker reads the saved interview", () => {
     const { buildTemplateVars } = await import("@/server/services/admissions/communications/worker");
     const vars = await buildTemplateVars(client as never, job() as never);
     expect(vars.institution_name).toBe("Institute A");
-    expect(vars.interview_date).toBe("2 Oct 2026");
+    expect(vars.interview_date).toBe("02/10/26");
     expect(vars.interview_time).toBe("00:00");
     expect(vars.interview_timezone).toBe("Asia/Kolkata");
     expect(vars.interview_mode).toBe("Online");
@@ -268,7 +268,7 @@ describe("worker reads the saved interview", () => {
     expect(queued.meeting_link).toBeNull();
     expect(queued.interview_access).toContain("Hall A");
     expect(queued.interview_access).not.toContain("https://");
-    expect(queued.interview_date).toBe("1 Nov 2026");
+    expect(queued.interview_date).toBe("01/11/26");
   });
 
   it("does not read an interview saved for another institution", async () => {

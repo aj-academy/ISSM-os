@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
@@ -49,7 +48,6 @@ function selectClassName() {
 }
 
 export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSelectOptions }) {
-  const router = useRouter();
   const toast = useAcademicToast();
   const { ask } = useGuardedMutation();
   const [pending, startTransition] = useTransition();
@@ -201,7 +199,7 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
       }
       toast.success(result.message);
       close();
-      router.refresh();
+      // inviteAcademicsStaffAction already revalidatePath.
     });
   }
 
@@ -250,8 +248,8 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
                   Continue
                 </Button>
               ) : (
-                <Button type="button" size="compact" disabled={pending} onClick={submit}>
-                  {pending ? "Creating..." : "Create Invitation"}
+                <Button type="button" size="compact" disabled={pending} onClick={submit} loading={pending} loadingLabel="Creating...">
+                  Create Invitation
                 </Button>
               )}
             </>
@@ -317,7 +315,9 @@ export function AcademicsStaffInviteWizard({ options }: { options: StaffInviteSe
                     className={selectClassName()}
                   >
                     <option value="">Select role</option>
-                    {ACADEMICS_STAFF_INVITE_ROLES.map((code) => (
+                    {ACADEMICS_STAFF_INVITE_ROLES.filter(
+                      (code) => code !== "FACULTY_COORDINATOR",
+                    ).map((code) => (
                       <option key={code} value={code}>
                         {ACADEMICS_STAFF_ROLE_LABELS[code]}
                       </option>

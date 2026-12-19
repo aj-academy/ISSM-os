@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useActionState, useId, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -61,14 +62,7 @@ function formatWhen(value: string | null | undefined) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function CopyJobId({ jobId }: { jobId: string }) {
@@ -487,8 +481,8 @@ export function EmailDiagnosticsWorkspace({
               </span>
             </label>
             <input type="hidden" name="confirmSend" value={confirmSend ? "true" : "false"} />
-            <Button type="submit" size="sm" disabled={!sendEnabled || pending}>
-              {pending ? "Queuing…" : "Send test email"}
+            <Button type="submit" size="sm" disabled={!sendEnabled || pending} loading={pending} loadingLabel="Queuing…">
+              Send test email
             </Button>
             {!configReady ? (
               <p className="m-0 text-sm text-[var(--issm-amber)]" role="status">

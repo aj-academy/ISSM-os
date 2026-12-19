@@ -167,6 +167,39 @@ export async function generateCollegeduniaApiKeyAction(
   }
 }
 
+/**
+ * Generates a dedicated Shiksha partner API key without enabling the integration.
+ * Never reuses Collegedunia / Website / NoPaperForms secrets.
+ * Keep disabled until QA tests and partner contract confirmation complete.
+ */
+export async function generateShikshaApiKeyAction(
+  formData: FormData,
+): Promise<AdmissionsIntegrationActionResult> {
+  const integrationId = String(formData.get("integrationId") ?? "");
+  try {
+    const integration = await getIntegration(integrationId);
+    if (integration.provider !== "SHIKSHA") {
+      return { ok: false, message: "This action is only for Shiksha connections." };
+    }
+    const apiKey = generateWebsiteApiKey();
+    await upsertIntegrationSecrets({
+      integrationId,
+      secrets: { api_key: apiKey },
+    });
+    // Intentionally leave enabled=false / not CONNECTED.
+    revalidateIntegrationPaths(integrationId);
+    return {
+      ok: true,
+      message:
+        "API key generated. Copy it now — it will not be shown again. Connection stays disabled until you enable it after QA.",
+      apiKeyOnce: apiKey,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
 export async function saveFieldMappingsAction(
   formData: FormData,
 ): Promise<AdmissionsIntegrationActionResult> {

@@ -8,7 +8,7 @@ import { logger } from "@/lib/logger/logger";
 import { forgotPasswordSchema, loginSchema } from "@/lib/validation/auth";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
-import { resolveLoginEmail } from "@/server/auth/resolve-login-email";
+import { AUTH_SERVICE_UNAVAILABLE, signInWithResolvedPassword } from "@/server/auth/password-sign-in";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { loadVendorPortalAccessState } from "@/server/authz/vendor-portal";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -17,6 +17,10 @@ import {
   resolveAuthSessionIdentity,
   stampSessionPolicyStart,
 } from "@/server/auth/session-policy-cookies";
+import {
+  clearRecoveryCookies,
+  clearRecoveryResetDoneCookie,
+} from "@/server/auth/recovery-state-cookies";
 import { isVendorAppPath, safeReturnPath } from "@/lib/modules/paths";
 import type { ActionResult } from "@/server/auth/actions";
 
@@ -47,25 +51,11 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     return { ok: false, message: "Enter a valid email or username and password." };
   }
 
-  const email = await resolveLoginEmail(parsed.data.email);
-  if (!email) {
-    return safeAuthFailure();
-  }
-
-  const supabase = await createAuthenticatedServerClient();
-  const { error } = await supabase.auth.signInWithPassword({
-    email,
-    password: parsed.data.password,
-  });
-
-  if (error) {
-    logger.warn("Vendor login failed", {
-      reason: error.name,
-      status: error.status ?? null,
-      code: error.code ?? null,
-    });
-    return safeAuthFailure();
-  }
+  const result = await signInWithResolvedPassword(parsed.data.email, parsed.data.password);
+  if (result.kind === "invalid") return safeAuthFailure();
+  if (result.kind === "unavailable") return { ok: false, message: AUTH_SERVICE_UNAVAILABLE };
+  const { supabase } = result;
+  let sessionPrepared = false;
 
   try {
     // Stamp before authz so a leftover absolute cookie cannot fail a fresh login.
@@ -79,6 +69,9 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
       };
     }
     await stampSessionPolicyStart(identity);
+    await clearRecoveryCookies();
+    await clearRecoveryResetDoneCookie();
+    sessionPrepared = true;
     const session = await requireAuthenticatedUser();
     if (session.user.status !== "ACTIVE") {
       await supabase.auth.signOut({ scope: "local" });
@@ -131,8 +124,12 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     if (isLoginNavigationRedirect(error)) {
       throw error;
     }
-    await supabase.auth.signOut({ scope: "local" });
-    await clearSessionPolicyCookies();
+    if (!sessionPrepared || (error instanceof AppError && (error.code === "FORBIDDEN" || error.code === "UNAUTHENTICATED"))) {
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
+    } else {
+      await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+    }
     if (error instanceof AppError && error.code === "FORBIDDEN") {
       return { ok: false, message: error.safeMessage };
     }
@@ -173,12 +170,36 @@ export async function vendorForgotPasswordAction(formData: FormData): Promise<Ac
   const redirectTo = `${redirectOrigin}/auth/callback?next=${encodeURIComponent("/reset-password?module=VENDOR")}`;
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, { redirectTo });
   if (error) {
-    logger.warn("Vendor forgot password failed", { code: error.code ?? null });
+    const code = String(error.code ?? "").toLowerCase();
+    const msg = String(error.message ?? "").toLowerCase();
+    const status = error.status ?? null;
+    const isRateLimit = status === 429 || code === "over_email_send_rate_limit" || /rate.?limit/.test(`${code} ${msg}`);
+    const isSmtpOrProviderOutage =
+      !isRateLimit &&
+      ((status !== null && status >= 500) ||
+        /smtp|error sending|unable to send|unexpected_failure|timeout|fetch failed/.test(`${code} ${msg}`));
+
+    logger.warn("Vendor forgot password failed", {
+      reason: isRateLimit
+        ? "VENDOR_RECOVERY_RATE_LIMITED"
+        : isSmtpOrProviderOutage
+          ? "VENDOR_RECOVERY_EMAIL_DELIVERY_FAILED"
+          : "VENDOR_RECOVERY_REQUEST_FAILED",
+      status,
+    });
+
+    if (isSmtpOrProviderOutage) {
+      return {
+        ok: false,
+        message:
+          "Password reset emails are temporarily unavailable. Please try again shortly.",
+      };
+    }
   }
   // Always generic — do not reveal whether the email exists.
   return {
     ok: true,
-    message: "If an account exists for that email, password reset instructions have been sent.",
+    message: "If an account exists for this email address, a password reset link will be sent.",
   };
 }
 

@@ -62,6 +62,8 @@ export type AdmissionLeadSourceAttributionView = {
   last_seen_at: string;
   import_batch_id: string | null;
   form_or_campaign: string | null;
+  captured_by_user_id?: string | null;
+  captured_by_name?: string | null;
   source_code?: string | null;
   source_name?: string | null;
 };

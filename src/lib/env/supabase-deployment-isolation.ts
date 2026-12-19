@@ -271,7 +271,7 @@ export function evaluateSupabaseDeploymentIsolation(
     { label: "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key: input.publishableKey },
   ];
   if (input.checkSecretKey) {
-    keyChecks.push({ label: "SUPABASE_SECRET_KEY", key: input.secretKey });
+    keyChecks.push({ label: "secret key", key: input.secretKey });
   }
 
   for (const { label, key } of keyChecks) {

@@ -6,7 +6,12 @@ import { useActionState, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { Button } from "@/components/ui/button";
-import { AdmissionsEmptyState, AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsEmptyState,
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import {
   getSecureDocumentUrlAction,
   markDocumentUnderReviewAction,
@@ -47,6 +52,7 @@ export function ApplicationDocumentsPanel({
   canRequestDocuments = false,
   formAttachments = [],
   documentRecoveryEnabled = false,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
@@ -58,8 +64,10 @@ export function ApplicationDocumentsPanel({
   formAttachments?: AdmissionFormAttachment[];
   /** Server-evaluated Phase 4 quarantine gate. Default off. */
   documentRecoveryEnabled?: boolean;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const { report } = useGuardedMutation();
   const { confirm } = useIssmConfirm();
   const [message, setMessage] = useState<string | null>(null);
@@ -75,7 +83,7 @@ export function ApplicationDocumentsPanel({
       if (result.ok) {
         setError(null);
         setMessage(result.message);
-        router.refresh();
+        refresh();
       } else {
         setMessage(null);
         setError(result.message);
@@ -94,7 +102,7 @@ export function ApplicationDocumentsPanel({
         setMessage(result.message);
         setRejectingId(null);
         setQuarantiningId(null);
-        router.refresh();
+        refresh();
       } else {
         setMessage(null);
         setError(result.message);
@@ -115,7 +123,7 @@ export function ApplicationDocumentsPanel({
       if (result.ok) {
         setError(null);
         setMessage(result.message);
-        router.refresh();
+        refresh();
       } else {
         setMessage(null);
         setError(result.message);
@@ -343,21 +351,21 @@ export function ApplicationDocumentsPanel({
                     <input type="hidden" name="applicationId" value={applicationId} />
                     <input type="hidden" name="documentId" value={current.id} />
                     <input type="hidden" name="idempotencyKey" value={quarantineKey} />
-                    <label
-                      className="block text-xs font-semibold uppercase"
-                      htmlFor={`quarantine-reason-${current.id}`}
-                    >
-                      Reason for removal
-                    </label>
-                    <textarea
+                    <AdmissionsField
                       id={`quarantine-reason-${current.id}`}
-                      name="reason"
+                      label="Reason for removal"
                       required
-                      minLength={10}
-                      rows={2}
-                      className="w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
-                      placeholder="Why is this document being removed? (min. 10 characters)"
-                    />
+                    >
+                      <textarea
+                        id={`quarantine-reason-${current.id}`}
+                        name="reason"
+                        required
+                        minLength={10}
+                        rows={2}
+                        className={admissionsTextareaClassName}
+                        placeholder="Why is this document being removed? (min. 10 characters)"
+                      />
+                    </AdmissionsField>
                     <p className="m-0 text-xs text-[var(--issm-muted)]">
                       The file is retained in quarantine and is not permanently deleted.
                     </p>
@@ -452,18 +460,21 @@ export function ApplicationDocumentsPanel({
                     <input type="hidden" name="applicationId" value={applicationId} />
                     <input type="hidden" name="id" value={current.id} />
                     <input type="hidden" name="toStatus" value="REJECTED" />
-                    <label className="block text-xs font-semibold uppercase" htmlFor={`reason-${current.id}`}>
-                      Rejection reason
-                    </label>
-                    <textarea
+                    <AdmissionsField
                       id={`reason-${current.id}`}
-                      name="reason"
+                      label="Rejection reason"
                       required
-                      minLength={3}
-                      rows={3}
-                      className="w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
-                      placeholder="Explain what must be corrected for resubmission."
-                    />
+                    >
+                      <textarea
+                        id={`reason-${current.id}`}
+                        name="reason"
+                        required
+                        minLength={3}
+                        rows={3}
+                        className={admissionsTextareaClassName}
+                        placeholder="Explain what must be corrected for resubmission."
+                      />
+                    </AdmissionsField>
                     <Button type="submit" disabled={pending}>
                       Confirm rejection
                     </Button>

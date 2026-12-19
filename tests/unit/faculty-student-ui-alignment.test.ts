@@ -13,7 +13,8 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
   const shell = read("src/components/layout/dashboard-shell.tsx");
   const css = read("src/app/globals.css");
   const facultyDash = read("src/app/(protected)/faculty/page.tsx");
-  const facultyClasses = read("src/app/(protected)/faculty/classes/page.tsx");
+  const facultyTimetable = read("src/app/(protected)/faculty/timetable/page.tsx");
+  const facultyClassesRedirect = read("src/app/(protected)/faculty/classes/page.tsx");
   const facultyProfile = read("src/app/(protected)/faculty/profile/page.tsx");
   const studentDash = read("src/app/(protected)/student/page.tsx");
   const studentProfile = read("src/app/(protected)/student/profile/page.tsx");
@@ -53,17 +54,19 @@ describe("Faculty + Student UI alignment with Academic Admin", () => {
     expect(css).toMatch(/\.issm-shell-academics \.issm-content\s*\{[\s\S]*padding:\s*14px 16px/);
   });
 
-  it("FACULTY-UI-06 Faculty strict typography applied", () => {
+  it("FACULTY-UI-06 Faculty Timetable remains; obsolete Classes route redirects", () => {
     expect(css).toMatch(/--academic-body-size:\s*13px/);
     expect(css).toMatch(/--academic-table-size:\s*13px/);
-    expect(facultyClasses).toContain("academic-table");
+    expect(facultyTimetable).toContain("MyTimetableCalendar");
+    expect(facultyClassesRedirect).toContain("redirect");
+    expect(facultyClassesRedirect).toContain("/academics/faculty/timetable");
   });
 
   it("FACULTY-UI-07 Faculty duplicate headings removed", () => {
     const facultyLayout = read("src/app/(protected)/faculty/layout.tsx");
     expect(facultyLayout).toContain("suppressPageTitle");
-    expect(facultyClasses).not.toContain("Active assignments");
-    expect(facultyClasses).not.toContain("These come only from ACTIVE faculty_assignments");
+    expect(facultyClassesRedirect).not.toContain("Active assignments");
+    expect(facultyClassesRedirect).not.toContain("These come only from ACTIVE faculty_assignments");
     expect(facultyProfile).not.toContain("cannot be edited here");
   });
 

@@ -20,6 +20,8 @@ import {
 } from "@/server/services/admissions/student-handover";
 import { getStudentCurrentCampusLabel } from "@/server/services/campuses/transfer-display";
 import { listStudentCampusTransferHistory } from "@/server/services/campuses/transfer";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+
 
 export const dynamic = "force-dynamic";
 
@@ -27,13 +29,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function confirmationCampusSnapshotLabel(confirmation: {

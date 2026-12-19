@@ -209,6 +209,9 @@ export async function loadVendorPortalAccessState(userId: string, institutionId:
       .eq("user_id", userId)
       .maybeSingle();
   }
+  if (membershipResolved.error) {
+    throw new AppError("INTERNAL_ERROR", "Vendor access could not be checked. Please retry.", { cause: membershipResolved.error });
+  }
   const membershipRow = membershipResolved.data;
 
   if (!membershipRow) {
@@ -234,6 +237,9 @@ export async function loadVendorPortalAccessState(userId: string, institutionId:
       .eq("id", membership.vendor_id)
       .eq("institution_id", institutionId)
       .maybeSingle();
+  }
+  if (vendorResolved.error) {
+    throw new AppError("INTERNAL_ERROR", "Vendor access could not be checked. Please retry.", { cause: vendorResolved.error });
   }
   const vendorRow = vendorResolved.data;
 

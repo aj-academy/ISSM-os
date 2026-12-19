@@ -55,4 +55,98 @@
 20261120140000_admissions_collegedunia_lead_source_seed.sql
 20261120141000_admissions_programme_mappings_service_role_select.sql
 20261120142000_admissions_lead_source_attributions_service_role_grants.sql
+# PR #373 Notifications V1 (Admissions + Operations + Realtime + Web Push) — Stage 2B sequential apply-one allowlist:
+20261121140000_issm_notifications_v1.sql
+20261124120000_data_scopes_service_role_select.sql
+20261124150000_notifications_v1_service_role_least_privilege_grants.sql
+# P0 Lead attribution — recover import uploader on created_by + contributor filter index:
+20261130153000_admissions_lead_created_by_import_backfill.sql
+# PR #379 Shiksha partner lead intake — Production apply-one allowlist:
+20261130120000_admissions_shiksha_lead_source_seed.sql
+# P0 Unified lead operational notifications — extend notification_events key check:
+20261130180000_admissions_lead_operational_notification_events.sql
+# Lead deletion history, RPC audit, LEAD_DELETED notifications, Admissions Admin monitor:
+20261201040000_admissions_lead_deletion_history_notify.sql
+20261201044500_admissions_lead_deletion_p0_hardening.sql
+20261201053000_admissions_lead_deletion_remove_archive_defaults.sql
+20261201060000_admissions_lead_bulk_archive_perf.sql
+20261201061500_admissions_lead_bulk_archive_setbased.sql
+# PR #381 emergency performance RC — dashboard period lead-count RPC (merged via main):
+20261201043000_dashboard_lead_count_in_range_rpc.sql
+# Unassigned visibility Admin-only + set-based bulk CRM import (Prod only after explicit approval).
+# 20261201120000 CREATE OR REPLACE overlays count_admission_leads_created_in_range so Managers
+# cannot count unassigned leads after the #381 dashboard RPC is applied.
+20261201120000_admissions_unassigned_visibility_admin_only.sql
+20261201121000_admissions_bulk_lead_import_setbased.sql
+20261201122000_admissions_bulk_lead_import_p0_hardening.sql
+20261202132107_admissions_bulk_import_safe_updates.sql
+# PR #378 student invite leases + service_role faculty/offering least-privilege grants:
+20261126170000_student_auth_invite_leases.sql
+20261130184500_service_role_faculty_profiles_and_offerings_grants.sql
+# P0 Admissions import history and paginated batch results.
+20261201150000_admissions_lead_import_history.sql
+# Verified Admissions staff invitation.
+20261202140948_verified_admissions_staff_invite.sql
+# PR #400 P0 CRM activity persistence, atomic RPCs, RLS InitPlan, and composite indexes (owner-approved).
+20261203120000_crm_activity_persistence_performance_p0.sql
+# P0 Bulk import hotfix: optimize get_admission_lead_import_page RPC + 25 MB staging bucket.
+20261203190000_admissions_bulk_import_page_rpc_and_staging_bucket.sql
+# P0 Bulk import processing hotfix: key-scoped chunk duplicate matching + covering counts index.
+20261203203000_admissions_bulk_import_processing_perf.sql
+# PR #383 MBA 2027-2029 optional cycle/intake dates, application window timestamps, and seat capacity.
+20261130230000_admissions_masters_optional_dates_and_capacity.sql
+# PR #411 application ownership isolation + admin assignee hardening + lead select portfolio admin-only
+# (NIKHILESH authorized controlled Production apply 2026-12-08; apply-one only, in this order).
+# Compat helper must precede ownership migrations when Production lacks admissions_operational_row_visible:
+20261207110000_admissions_operational_row_visible_compat.sql
+20261207120000_admissions_application_ownership_isolation.sql
+20261207180000_admissions_ownership_admin_assignee_hardening.sql
+20261207183000_admissions_lead_select_portfolio_admin_only.sql
+# Manager operational portfolio parity with Admin (visibility + assign/reassign).
+# NIKHILESH authorized controlled Production apply after QA validation.
+20261208180000_admissions_manager_portfolio_parity.sql
+# PR #412 least-privilege service_role SELECT grants for website awarding university resolution.
+20261208161500_service_role_awarding_universities_select_grants.sql
+# PR #412 durable website application payment/intake receipt storage (already present in Prod).
+20261208183000_service_role_website_application_receipts.sql
+# WhatsApp Template Manager V1 — additive template fields + marketing consent.
+# NIKHILESH authorized controlled Production apply after QA validation (2026-12-09/10).
+20261209180000_admissions_whatsapp_template_manager_v1.sql
 
+# PR #416 Academics and Placements multi-campus release.
+# Apply-one only, in listed order.
+# Separate Production write approval and rollback validation required.
+20261210110000_user_campus_multi_membership.sql
+20261210120000_placements_multi_campus_membership.sql
+20261210130000_academics_multi_campus_rls_and_overview_rpc.sql
+
+# PR #419 scoped bulk_lead_import capability (counsellor grant without Lead Ops elevation).
+# NIKHILESH: apply-one only after QA verify + explicit Production write approval.
+20261211170000_admissions_bulk_lead_import_capability.sql
+
+# PR #425 New Lead college name + college degree (nullable columns + length checks).
+20261212183000_admissions_lead_college_name_degree.sql
+
+# Bulk import college stamp helper (fills college_name/degree after ACCEPTED rows).
+20261214130000_admissions_bulk_import_stamp_college_fields.sql
+
+# Security hardening: revoke anon/authenticated EXECUTE on bulk import college stamp RPC.
+20261214163000_admissions_bulk_import_stamp_college_fields_grants_lockdown.sql
+
+# [NIKHILESH] P0 Admissions call outcome 12-value frontend/DB compatibility hotfix (authorized 2026-12-16).
+20261216120000_admissions_call_outcomes_12_compat_hotfix.sql
+
+# [NIKHILESH] P0 Production performance optimization: RLS InitPlan wrapping on notifications and admissions_staff_memberships.
+20261217130131_p0_notifications_and_memberships_rls_initplan.sql
+
+# Owner-approved Academics database release 2026-12-16.
+# Apply-one only, in this order, after ledger reconcile. Do not reapply atomic timetable or class labels.
+20261215210000_academic_teaching_materials.sql
+20261215220000_academics_notification_event_keys.sql
+
+# PR #457 Academics Admin campus write RLS (already applied on Production — keep listed for audit).
+20261218140000_academics_admin_write_rls_and_isolation.sql
+
+# P0 Academic Setup institution-master write RLS for Academics Admin (programmes/years/semesters/subjects/specializations)
+# plus reasserted batches/sections campus write. Apply-one only after owner merge.
+20261218180000_academic_setup_masters_admin_write.sql

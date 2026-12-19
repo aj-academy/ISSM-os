@@ -37,7 +37,7 @@ describe("WhatsApp composer capability (no simulated send)", () => {
 
   it("documents My Work route loading skeleton", () => {
     const loading = read("src/app/(protected)/admissions/work/loading.tsx");
-    expect(loading).toContain("AdmissionsPageSkeleton");
-    expect(loading).toContain("Loading My Work");
+    expect(loading).toContain("AdmissionsRoutePending");
+    expect(loading).toContain("Opening work queue");
   });
 });

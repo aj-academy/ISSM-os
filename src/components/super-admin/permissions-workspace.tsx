@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -125,7 +126,7 @@ export function SuperAdminPermissionsWorkspace({
         <p className="mt-1 text-xs">
           Scope meanings: Full = institution/platform · Campus = assigned campus · Assigned =
           programme/section/faculty assignment · Self = own records · None = no access
-          {pending ? " · Updating…" : ""}
+          <IssmPendingLabel pending={pending} label=" · Updating…"></IssmPendingLabel>
         </p>
       </div>
 

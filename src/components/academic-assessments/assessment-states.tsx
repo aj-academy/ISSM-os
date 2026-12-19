@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AcademicsRouteLoading } from "@/components/academics/desk/academics-route-loading";
 import { Button } from "@/components/ui/button";
 import { canCreateAssessment, type AssessmentWorkspaceRole } from "@/lib/academic/assessment-ui";
 
@@ -12,7 +13,7 @@ const EMPTY_MESSAGE: Record<AssessmentWorkspaceRole, string> = {
 export function AssessmentEmptyState({
   role,
   message,
-  createHref = "",
+  createHref: _createHref = "",
   filtered = false,
   canCreate = role ? canCreateAssessment(role) : false,
 }: {
@@ -38,15 +39,10 @@ export function AssessmentEmptyState({
         <p className="text-[13px] text-[var(--issm-muted)]">
           Adjust or clear the filters to see more assessments.
         </p>
-      ) : canCreate && createHref ? (
-        <>
-          <p className="text-[13px] text-[var(--issm-muted)]">
-            Create an assessment to schedule work for your classes.
-          </p>
-          <Button asChild size="compact">
-            <Link href={createHref}>Create Assessment</Link>
-          </Button>
-        </>
+      ) : canCreate ? (
+        <p className="text-[13px] text-[var(--issm-muted)]">
+          Use Create Assessment in the action navigation above to schedule work for your classes.
+        </p>
       ) : (
         <p className="text-[13px] text-[var(--issm-muted)]">
           {role === "FACULTY"
@@ -99,44 +95,22 @@ export function AssessmentAccessNotice({
   );
 }
 
-export function AssessmentNotFoundState({ backHref }: { backHref: string }) {
+export function AssessmentNotFoundState({ backHref }: { backHref?: string }) {
   return (
     <div className="flex flex-col items-start gap-2 rounded-md border border-[var(--issm-line)] bg-white px-4 py-6">
       <p className="text-[14px] font-semibold text-[var(--issm-ink)]">Assessment not found.</p>
       <p className="text-[13px] text-[var(--issm-muted)]">
         It may not exist or may be outside your academic scope.
       </p>
-      <Button asChild size="compact" variant="outline">
-        <Link href={backHref}>Back to Assessments</Link>
-      </Button>
+      {backHref ? (
+        <Button asChild size="compact" variant="outline">
+          <Link href={backHref}>Back to Assessments</Link>
+        </Button>
+      ) : null}
     </div>
   );
-}
-
-function SkeletonBar({ className }: { className: string }) {
-  return <span className={`block animate-pulse rounded bg-[#eef1f5] ${className}`} />;
 }
 
 export function AssessmentListSkeleton() {
-  return (
-    <div className="space-y-3" role="status" aria-live="polite" aria-busy="true">
-      <span className="sr-only">Loading assessments…</span>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5" aria-hidden>
-        {Array.from({ length: 5 }, (_, index) => (
-          <div key={index} className="space-y-2 rounded-md border border-[var(--issm-line)] bg-white px-3 py-2">
-            <SkeletonBar className="h-3 w-20" />
-            <SkeletonBar className="h-4 w-10" />
-          </div>
-        ))}
-      </div>
-      <div className="rounded-md border border-[var(--issm-line)] bg-white p-2" aria-hidden>
-        <SkeletonBar className="h-8 w-full" />
-      </div>
-      <div className="space-y-2 rounded-[10px] border border-[var(--issm-line)] bg-white p-3" aria-hidden>
-        {Array.from({ length: 6 }, (_, index) => (
-          <SkeletonBar key={index} className="h-6 w-full" />
-        ))}
-      </div>
-    </div>
-  );
+  return <AcademicsRouteLoading title="Assessments" />;
 }

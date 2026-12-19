@@ -66,19 +66,26 @@ describe("admissions lead assignment UI contracts", () => {
   });
 
   it("separates Assign vs Reassign actions, blocks mixed bulk submissions, and exposes Assignment History", () => {
+    const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
     expect(leadsWorkspace).toContain("Unassigned Leads");
     expect(leadsWorkspace).toContain("Assigned Leads");
     expect(leadsWorkspace).toContain("Reassignment History");
-    expect(leadsWorkspace).toContain("Assign {unassignedSelected.length} Unassigned");
-    expect(leadsWorkspace).toContain("Reassign {assignedSelected.length} Assigned");
-    expect(leadsWorkspace).toContain('lead.assigned_to_user_id ? "Reassign" : "Assign"');
+    expect(leadsWorkspace).toContain("Assign {unassignedIds.length} Unassigned");
+    expect(leadsWorkspace).toContain("Reassign {assignedIds.length} Assigned");
+    expect(leadsWorkspace).toContain('lead.assigned_to_name ? "Reassign" : "Assign"');
+    // Desk Actions column no longer has Assign text; Assigned column uses a pencil.
+    expect(deskTable).toContain('lead.assigned_to_name ? "Reassign lead" : "Assign lead"');
+    expect(deskTable).toContain("Pencil");
+    expect(deskTable).not.toContain('{lead.assigned_to_user_id ? "Reassign" : "Assign"}');
     expect(assignDialog).toContain("Mixed selection detected");
     expect(assignDialog).toContain("process first assignments and reassignments separately");
     expect(leadsPage).toContain("listAssignmentHistoryPage");
   });
 
   it("shows lead assignment history and a reassign form gated by canManageLeadOps", () => {
-    expect(detail).toContain("assignmentEvents.map");
+    const timeline = read("src/lib/admissions/lead-activity-timeline.ts");
+    expect(detail).toContain("buildLeadActivityEntries");
+    expect(timeline).toContain("assignmentEvents.map");
     expect(detail).toContain("LeadAssignDialog");
     expect(detail).toContain("canManageLeadOps");
     expect(detailPage).toContain("listAssignmentEvents");

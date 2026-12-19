@@ -1,5 +1,7 @@
 import { MarksHubView } from "@/components/academic-marks/marks-hub-view";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import type { MarksBucket } from "@/lib/academic/marks-ui";
+import { adminMarksSubnav } from "@/lib/academics/role-desk-nav";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadMarksListPage } from "@/server/services/academic-marks/workspace";
 
@@ -21,11 +23,18 @@ export default async function AdminMarksPage({
         : null;
 
   return (
-    <MarksHubView
-      {...data}
-      sheetRows={data.sheetRows}
-      demoPreview={data.demoPreview}
-      bucket={normalized}
-    />
+    <AcademicsDeskPageChrome
+      title="Marks"
+      backFallbackHref="/academics/admin"
+      subnavItems={adminMarksSubnav()}
+      subnavAriaLabel="Marks"
+    >
+      <MarksHubView
+        {...data}
+        sheetRows={data.sheetRows}
+        demoPreview={data.demoPreview}
+        bucket={normalized}
+      />
+    </AcademicsDeskPageChrome>
   );
 }

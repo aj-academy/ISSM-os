@@ -3,7 +3,7 @@ import "server-only";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { templateKeyForEvent } from "@/lib/notifications/templates";
-import { requireTimetableManager } from "@/server/authz/timetable-access";
+import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { NotificationEventKey, NotificationImportance } from "@/types/notifications";
 
@@ -23,7 +23,10 @@ export async function recordNotificationEvent(input: {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
-  await requireTimetableManager();
+  // Authz is enforced by record_notification_event_fanout
+  // (notification_caller_can_manage_assignments). Do not require timetable
+  // managers only — faculty assessment/marks publishers must be able to emit.
+  await requireActiveUser();
   if (input.assignmentIds.length === 0) {
     throw new AppError("VALIDATION_ERROR", "Notification recipients could not be resolved.");
   }

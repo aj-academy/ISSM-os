@@ -29,8 +29,12 @@ import type {
 
 /** Automatic attempts per receipt before it becomes PERMANENT_FAILURE. */
 export const ADMISSION_INTAKE_MAX_AUTO_ATTEMPTS = 5;
-/** A PROCESSING receipt older than this is considered abandoned (crash). */
-export const ADMISSION_INTAKE_PROCESSING_STALE_SECONDS = 600;
+/**
+ * A PROCESSING receipt older than this is considered abandoned (crash).
+ * Kept short enough that deferred request-path recovery and the intake worker
+ * can reclaim stuck claims without waiting ten minutes for partner redelivery.
+ */
+export const ADMISSION_INTAKE_PROCESSING_STALE_SECONDS = 180;
 /** Outbound provider request timeout. */
 export const ADMISSION_INTAKE_PROVIDER_TIMEOUT_MS = 10_000;
 
@@ -205,11 +209,3 @@ export function classifyProviderNetworkFailure(error: unknown): AdmissionIntakeP
   };
 }
 
-/** Redacts credentials / query strings and bounds length for safe persistence. */
-export function safeIntakeErrorMessage(message: string) {
-  return message
-    .replace(/https?:\/\/\S+/gi, "[url]")
-    .replace(/(access_token|token|secret|password|api[_-]?key|key)\s*[=:]\s*\S+/gi, "$1=[redacted]")
-    .replace(/\b(sb_secret_|sbp_|EAA)[A-Za-z0-9_-]+/g, "[redacted]")
-    .slice(0, 240);
-}

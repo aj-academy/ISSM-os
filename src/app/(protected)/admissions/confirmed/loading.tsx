@@ -1,7 +1,5 @@
-import { AdmissionsPageSkeleton } from "@/components/admissions/ui";
+﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-export default function AdmissionsConfirmedLoading() {
-  return (
-    <AdmissionsPageSkeleton label="Loading Confirmed" showStats={false} showTable />
-  );
+export default function Loading() {
+  return <AdmissionsRoutePending label="Opening confirmed…" />;
 }

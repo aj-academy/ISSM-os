@@ -67,11 +67,13 @@ describe("Faculty → Admin marks path (mocked / source contracts)", () => {
     expect(canPublishMarks("ACADEMIC_ADMIN", "SUBMITTED")).toBe(false);
   });
 
-  it("Assessment Center chrome links Academic Admin into Marks", () => {
+  it("Assessment Center chrome stays separated from Marks", () => {
     const views = read("src/components/academic-assessments/assessment-views.tsx");
-    expect(views).toContain("Assessment Center");
-    expect(views).toContain("Assessment library");
-    expect(views).toContain("/academics/admin/marks");
-    expect(views).toContain("data-nav=\"assessment-marks\"");
+    const center = read(
+      "src/components/academic-assessments/academic-assessment-center-workspace.tsx",
+    );
+    expect(views).toContain('data-assessment-center="academic"');
+    expect(views).toContain("AcademicAssessmentCenterWorkspace");
+    expect(center).toContain("Assessment library");
   });
 });

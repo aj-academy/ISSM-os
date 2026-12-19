@@ -25,6 +25,7 @@ vi.mock("@/server/db/authenticated-client", () => ({
 }));
 vi.mock("@/server/db/service-role-client", () => ({
   createServiceRoleClient: () => h.client,
+  isServiceRoleConfigured: () => false,
 }));
 vi.mock("@/lib/env/public", async (orig) => ({
   ...(await orig<typeof import("@/lib/env/public")>()),
@@ -48,29 +49,48 @@ vi.mock("@/server/authz/admissions", () => ({
   },
   requireAdmissionsAssignLeads: async () => {
     if (!h.leadOpsAllowed) {
-      throw new AppError("FORBIDDEN", "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.");
+      throw new AppError(
+        "FORBIDDEN",
+        "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
+      );
     }
     return h.ctx;
   },
   requireAdmissionsReassignLeads: async () => {
     if (!h.leadOpsAllowed) {
-      throw new AppError("FORBIDDEN", "Only a Global Super Admin, Admissions Admin, or Admissions Manager can assign or reassign leads.");
+      throw new AppError(
+        "FORBIDDEN",
+        "Only a Global Super Admin or Admissions Admin can assign or reassign leads.",
+      );
     }
     return h.ctx;
   },
 }));
 
-function ctxFor(userId: string, canManageLeadOps: boolean) {
+function ctxFor(
+  userId: string,
+  canManageLeadOps: boolean,
+  options: { canViewUnassignedLeads?: boolean; admissionsRole?: string } = {},
+) {
+  const canViewUnassignedLeads =
+    options.canViewUnassignedLeads ?? false;
+  const admissionsRole =
+    options.admissionsRole ??
+    (canManageLeadOps ? "ADMISSIONS_MANAGER" : "COUNSELLOR");
   return {
     session: {
       user: { id: userId, institution_id: INST },
       roles: [canManageLeadOps ? "MODULE_ADMIN" : "COUNSELLOR"],
     },
     canManageLeadOps,
-    admissionsRole: canManageLeadOps ? "ADMISSIONS_MANAGER" : "COUNSELLOR",
+    canAssignLeads: canViewUnassignedLeads,
+    canViewUnassignedLeads,
+    admissionsRole,
   } as {
     session: { user: { id: string; institution_id: string }; roles: string[] };
     canManageLeadOps: boolean;
+    canAssignLeads: boolean;
+    canViewUnassignedLeads: boolean;
     admissionsRole: string;
   };
 }
@@ -119,7 +139,7 @@ beforeEach(() => {
 });
 
 describe("counsellor lead access helpers", () => {
-  it("allows lead-ops managers any assignment and counsellors only their own", async () => {
+  it("limits portfolio browse to Admin/Manager/GSA and the current assignee", async () => {
     const {
       canAccessAssignedLead,
       assertCanAccessAssignedLead,
@@ -129,19 +149,32 @@ describe("counsellor lead access helpers", () => {
 
     type ScopeCtx = Parameters<typeof canAccessAssignedLead>[0];
     const counsellor = ctxFor(COUNSELLOR_A, false) as unknown as ScopeCtx;
-    const manager = ctxFor(MANAGER, true) as unknown as ScopeCtx;
+    const manager = ctxFor(MANAGER, true, {
+      canViewUnassignedLeads: true,
+      admissionsRole: "ADMISSIONS_MANAGER",
+    }) as unknown as ScopeCtx;
+    const admin = ctxFor(MANAGER, true, {
+      canViewUnassignedLeads: true,
+      admissionsRole: "ADMISSIONS_ADMIN",
+    }) as unknown as ScopeCtx;
 
     expect(canAccessAssignedLead(counsellor, COUNSELLOR_A)).toBe(true);
     expect(canAccessAssignedLead(counsellor, COUNSELLOR_B)).toBe(false);
     expect(canAccessAssignedLead(counsellor, null)).toBe(false);
     expect(canAccessAssignedLead(manager, COUNSELLOR_B)).toBe(true);
+    expect(canAccessAssignedLead(manager, MANAGER)).toBe(true);
     expect(canAccessAssignedLead(manager, null)).toBe(true);
+    expect(canAccessAssignedLead(admin, null)).toBe(true);
+    expect(canAccessAssignedLead(admin, COUNSELLOR_B)).toBe(true);
 
     expect(() => assertCanAccessAssignedLead(counsellor, COUNSELLOR_B)).toThrowError(AppError);
     expect(isCounsellorLeadScoped(counsellor)).toBe(true);
     expect(isCounsellorLeadScoped(manager)).toBe(false);
     expect(resolveCounsellorListOwnerFilter(counsellor).forcedOwnerId).toBe(COUNSELLOR_A);
+    expect(resolveCounsellorListOwnerFilter(counsellor).rejectUnassignedQueue).toBe(true);
     expect(resolveCounsellorListOwnerFilter(manager).forcedOwnerId).toBeNull();
+    expect(resolveCounsellorListOwnerFilter(manager).rejectUnassignedQueue).toBe(false);
+    expect(resolveCounsellorListOwnerFilter(admin).rejectUnassignedQueue).toBe(false);
   });
 });
 
@@ -175,8 +208,22 @@ describe("list/get lead isolation", () => {
     expect(lead.id).toBe(LEAD_A);
   });
 
-  it("manager can still read any institution lead", async () => {
-    h.ctx = ctxFor(MANAGER, true);
+  it("manager can read any institution lead with portfolio parity", async () => {
+    h.ctx = ctxFor(MANAGER, true, {
+      canViewUnassignedLeads: true,
+      admissionsRole: "ADMISSIONS_MANAGER",
+    });
+    const { getLead, listLeads } = await import("@/server/services/admissions/leads");
+    await expect(getLead(LEAD_B)).resolves.toMatchObject({ id: LEAD_B });
+    const listed = await listLeads({ page: 1, pageSize: 50, queue: "ALL" });
+    expect(listed.rows.some((row) => row.id === LEAD_B)).toBe(true);
+  });
+
+  it("admissions admin can read any institution lead", async () => {
+    h.ctx = ctxFor(MANAGER, true, {
+      canViewUnassignedLeads: true,
+      admissionsRole: "ADMISSIONS_ADMIN",
+    });
     const { getLead, listLeads } = await import("@/server/services/admissions/leads");
     await expect(getLead(LEAD_B)).resolves.toMatchObject({ id: LEAD_B });
     const listed = await listLeads({ page: 1, pageSize: 50, queue: "ALL" });
@@ -291,11 +338,16 @@ describe("migration + UI contracts", () => {
     expect(canAccessAssignedLead(misTagged, null)).toBe(false);
   });
 
-  it("leads workspace hides unassigned queue for non–lead-ops", () => {
+  it("leads workspace gates unassigned queue on portfolio visibility", () => {
     const workspace = readFileSync("src/components/admissions/leads-workspace.tsx", "utf8");
+    const subnav = readFileSync("src/components/admissions/lead-desk-subnav.tsx", "utf8");
     expect(workspace).toContain('canManageLeadOps ? "All" : "My Assigned Leads"');
-    expect(workspace).toContain('entries.push({ key: "UNASSIGNED"');
-    expect(workspace).toContain('href="/admissions/leads/inactive"');
+    expect(workspace).toContain("if (canViewUnassignedLeads)");
+    expect(workspace).toContain('key: "UNASSIGNED"');
+    expect(workspace).toContain("LeadDeskSubnav");
+    expect(workspace).toContain("canManageLeadOps={canManageLeadOps}");
+    expect(subnav).toContain('href: "/admissions/leads/inactive"');
+    expect(subnav).toContain("Inactive Leads");
   });
 
   it("inactive leads page redirects counsellors", () => {

@@ -32,7 +32,9 @@ describe("P0 intake ignores archived leads", () => {
     expect(leads).toContain("Matches an archived lead");
     expect(leads).toContain("hidden from Lead Management");
     expect(leads).toContain('outcome === "DUPLICATE"');
-    expect(actions).toContain("not visible in Lead Management");
+    expect(actions).toContain(
+      "This lead already exists in the ISSM Admissions CRM. The concerned team members will be notified. Please contact the Admissions Admin if reassignment is required.",
+    );
     expect(actions).toContain("!existingId || !result.lead");
   });
 
@@ -41,13 +43,14 @@ describe("P0 intake ignores archived leads", () => {
     expect(leads).toContain("mobile_canonical.eq.");
     expect(leads).toContain('.is("deleted_at", null)');
     const importer = read("src/server/services/admissions/lead-import.ts");
-    const mobileLookup = importer.slice(
-      importer.indexOf('.select("id, mobile_canonical")'),
-      importer.indexOf('.select("id, email_normalized")'),
+    expect(importer).toContain('loadExistingLeadsByField');
+    expect(importer).toContain('field: "mobile_canonical" | "email_normalized"');
+    const lookup = importer.slice(
+      importer.indexOf("async function loadExistingLeadsByField"),
+      importer.indexOf("export async function inspectLeadImportFile"),
     );
-    expect(mobileLookup).toContain('.is("deleted_at", null)');
-    const emailLookup = importer.slice(importer.indexOf('.select("id, email_normalized")'));
-    expect(emailLookup).toContain('.is("deleted_at", null)');
+    expect(lookup).toContain('.is("deleted_at", null)');
+    expect(lookup).toContain(".in(field, keyChunk)");
   });
 
   it("create success navigates to lead detail so filters cannot hide it", () => {
@@ -74,9 +77,14 @@ describe("P0 intake ignores archived leads", () => {
     expect(restore).toContain("grant execute on function public.restore_admission_deleted_lead");
   });
 
-  it("post-create optional field patch uses authorized service client", () => {
-    expect(leads).toContain("Manual lead post-create patch failed after create");
-    expect(leads).toContain(".is(\"deleted_at\", null)");
-    expect(leads).toContain("assignment or follow-up details could not be saved");
+  it("commits optional manual fields with the new lead through the authorized service RPC", () => {
+    const staffIntake = read(
+      "supabase/migrations/20261202135537_admissions_manual_lead_ownership_and_conversion_event.sql",
+    );
+    expect(leads).toContain('service.rpc("admissions_create_staff_manual_lead"');
+    expect(staffIntake).toContain("public.admissions_intake_resolve_and_create_lead(");
+    expect(staffIntake).toContain("alternate_mobile = p_alternate_mobile");
+    expect(staffIntake).toContain("next_follow_up_at = p_next_follow_up_at");
+    expect(staffIntake).toContain("to service_role;");
   });
 });

@@ -16,8 +16,12 @@ import {
   type WhatsAppSessionMediaType,
 } from "@/lib/admissions/communications/whatsapp-security";
 import { loadCommunicationChannelSecrets } from "@/server/services/admissions/communications/channels";
-import { loadWhatsAppConsentStatus } from "@/server/services/admissions/communications/whatsapp-consent";
+import {
+  loadWhatsAppConsentBundle,
+  loadWhatsAppConsentStatus,
+} from "@/server/services/admissions/communications/whatsapp-consent";
 import { evaluateWhatsAppQaDiagnosticOnlyOutbound } from "@/server/services/admissions/communications/whatsapp-qa-diagnostic-only";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 
 export type WhatsAppSendResult =
   | { ok: true; providerMessageId: string | null }
@@ -88,10 +92,35 @@ async function resolveConsent(input: {
   });
 }
 
+async function loadTemplateSendMeta(input: {
+  institutionId: string;
+  templateCode?: string | null;
+  templateName?: string | null;
+}): Promise<{ metaCategory: string | null; metaStatus: string | null }> {
+  const code = String(input.templateCode ?? "").trim();
+  const name = String(input.templateName ?? "").trim();
+  if (!code && !name) return { metaCategory: null, metaStatus: null };
+  const service = createServiceRoleClient();
+  let query = service
+    .from("admission_communication_templates")
+    .select("meta_category, meta_status")
+    .eq("institution_id", input.institutionId)
+    .eq("channel", "WHATSAPP")
+    .limit(1);
+  query = code ? query.eq("code", code) : query.eq("whatsapp_template_name", name);
+  const { data, error } = await query.maybeSingle();
+  if (error || !data) return { metaCategory: null, metaStatus: null };
+  return {
+    metaCategory: typeof data.meta_category === "string" ? data.meta_category : null,
+    metaStatus: typeof data.meta_status === "string" ? data.meta_status : null,
+  };
+}
+
 async function enforceCommonGates(input: {
   institutionId: string;
   leadId?: string | null;
   consentStatus?: WhatsAppConsentStatus | null;
+  marketingConsentStatus?: WhatsAppConsentStatus | null;
   diagnosticExplicitConsent?: boolean;
   dataClass?: string | null;
   to: string;
@@ -100,9 +129,30 @@ async function enforceCommonGates(input: {
   /** Required for template sends when QA diagnostic-only mode is active. */
   triggerSource?: string | null;
   templateCode?: string | null;
+  templateName?: string | null;
+  requireMetaApproved?: boolean;
+  metaCategory?: string | null;
+  metaStatus?: string | null;
 }): Promise<{ channel: LoadedChannel; to: string } | WhatsAppSendResult> {
   const channel = await loadWhatsAppChannel(input.institutionId);
   const consentStatus = await resolveConsent(input);
+  const consentBundle =
+    input.marketingConsentStatus !== undefined
+      ? { status: consentStatus, marketingStatus: input.marketingConsentStatus }
+      : await loadWhatsAppConsentBundle({
+          institutionId: input.institutionId,
+          leadId: input.leadId ?? null,
+        });
+  const templateMeta =
+    input.metaCategory != null || input.metaStatus != null
+      ? { metaCategory: input.metaCategory ?? null, metaStatus: input.metaStatus ?? null }
+      : input.requireMetaApproved || input.templateCode || input.templateName
+        ? await loadTemplateSendMeta({
+            institutionId: input.institutionId,
+            templateCode: input.templateCode,
+            templateName: input.templateName,
+          })
+        : { metaCategory: null, metaStatus: null };
   const blocked = gateToResult(
     evaluateWhatsAppSendGate({
       channelEnabled: channel.enabled,
@@ -112,6 +162,10 @@ async function enforceCommonGates(input: {
       hasPhoneNumberId: Boolean(channel.phoneNumberId),
       diagnosticExplicitConsent: input.diagnosticExplicitConsent === true,
       dataClass: input.dataClass,
+      metaCategory: templateMeta.metaCategory,
+      marketingConsentStatus: consentBundle.marketingStatus,
+      metaStatus: templateMeta.metaStatus,
+      requireMetaApproved: input.requireMetaApproved === true,
     }),
   );
   if (blocked) return blocked;
@@ -301,6 +355,8 @@ export async function sendWhatsAppTemplate(input: {
     isSessionMessage: false,
     triggerSource: input.triggerSource,
     templateCode: input.templateCode,
+    templateName: input.templateName,
+    requireMetaApproved: input.diagnosticExplicitConsent !== true,
   });
   if ("ok" in gated && gated.ok === false) return gated;
   const { channel, to } = gated as { channel: LoadedChannel; to: string };

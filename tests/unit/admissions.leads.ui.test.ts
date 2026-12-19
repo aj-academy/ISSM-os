@@ -22,14 +22,27 @@ const assignmentService = read("src/server/services/admissions/lead-assignment.t
 
 describe("admissions leads UI contracts", () => {
   it("supports create flow with duplicate awareness and operational queues", () => {
-    expect(newLeadModal).toContain("Check duplicates");
+    expect(newLeadModal).not.toContain("Check duplicates");
+    expect(newLeadModal).not.toContain("Validation runs automatically after 10 digits.");
+    expect(newLeadModal).not.toContain("Possible existing lead found");
+    expect(newLeadModal).not.toContain('id="draftMobile"');
     expect(newLeadModal).toContain("Open Existing Lead");
     expect(newLeadModal).toContain("Create Lead");
     expect(newLeadModal).toContain("Possible existing lead");
+    expect(newLeadModal).toContain("AdmissionsAlertDialog");
+    expect(newLeadModal).toContain("digits.length === 10");
+    expect(newLeadModal).toContain("onBlur");
+    expect(newLeadModal).toContain("canonicalIntakeMobile");
+    expect(newLeadModal).toContain("validateCreateFields");
+    expect(newLeadModal).toContain("First name is required.");
+    expect(newLeadModal).toContain("AdmissionsDatePicker");
+    expect(newLeadModal).not.toContain('type="datetime-local"');
+    expect(newLeadModal).toContain('size="xl"');
+    expect(newLeadModal).toContain("rounded-[2px]");
     expect(newLeadModal).toContain('name="alternateMobile"');
     expect(newLeadModal).toContain("Alternate mobile");
     expect(newLeadModal).toContain("router.push(`/admissions/leads/${result.id}`)");
-    expect(leadsService).toContain("if (data.alternateMobile) patch.alternate_mobile = data.alternateMobile");
+    expect(leadsService).toContain("p_alternate_mobile: data.alternateMobile");
     expect(workspace).toContain("My Leads");
     expect(workspace).toContain("Overdue");
     expect(workspace).toContain("Unassigned");
@@ -41,30 +54,40 @@ describe("admissions leads UI contracts", () => {
   });
 
   it("keeps command desk table actions hierarchical", () => {
+    const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
+    const rowActions = read("src/components/admissions/lead-desk-row-actions.tsx");
     expect(workspace).not.toMatch(/>\s*Desk\s*</);
-    expect(workspace).toContain("Open Lead Desk");
-    expect(workspace).toContain("PanelRightOpen");
-    expect(contactActions).toContain("MessageCircle");
-    expect(contactActions).toContain("Mail");
-    expect(contactActions).toContain("Phone");
-    expect(contactActions).toContain("tel:");
-    expect(workspace).toContain("LeadListContactActions");
-    expect(workspace).toContain("LeadRowMoreMenu");
-    const moreMenu = read("src/components/admissions/lead-row-more-menu.tsx");
-    expect(moreMenu).toContain("deleteLeadAction");
-    expect(moreMenu).toContain("Archive");
-    expect(moreMenu).toContain("canManageLeads");
-    expect(workspace).toContain("bulkDeleteLeadsAction");
-    expect(workspace).toContain("handleBulkDelete");
+    expect(workspace).toContain("LeadDeskDataTable");
+    expect(deskTable).toContain("LeadDeskRowActions");
+    expect(deskTable).toContain('tab: "journey"');
+    expect(deskTable).not.toContain("LeadListContactActions");
+    expect(deskTable).not.toContain("LeadRowMoreMenu");
+    expect(deskTable).not.toContain("PanelRightOpen");
+    expect(rowActions).toContain("Dashboard");
+    expect(rowActions).toContain("Convert");
+    expect(rowActions).toContain("LeadDeleteDialog");
+    expect(rowActions).toContain("canManageLeads");
+    expect(workspace).toContain("LeadDeskRowActions");
+    expect(workspace).toContain("LeadDeleteDialog");
+    expect(workspace).toContain("handleBulkDeleteOpen");
     const leadsActions = read("src/server/actions/admissions-leads.ts");
     expect(leadsActions).toContain("deleteLeadAction");
     expect(leadsActions).toContain("bulkDeleteLeadsAction");
     expect(workspace).toContain("leadListJourney");
     expect(workspace).toContain("formatLeadListSource");
-    expect(workspace).toContain("stickyHeader");
+    expect(workspace).toContain("LeadReassignmentHistoryPanel");
+    expect(read("src/components/admissions/lead-reassignment-history-panel.tsx")).toContain(
+      "stickyHeader",
+    );
     expect(workspace).toContain("No leads match these filters");
+    expect(workspace).toContain("No leads yet");
+    expect(workspace).toContain("Failed loads must never paint as a successful zero-record empty state");
+    expect(workspace).toContain("loadError ? null : isBusy && liveLeads.length === 0");
+    expect(workspace).toContain("fetchLeadDeskPageClient");
+    expect(workspace).toContain("goToDeskPage");
     expect(workspace).toContain("min-[1025px]:hidden");
-    expect(contactActions).toContain("WhatsApp");
+    expect(contactActions).toContain("WhatsAppBrandIcon");
+    expect(contactActions).toContain("tel:");
     expect(workspace).not.toMatch(/title="Call"\s*>\s*Call\s*</);
     expect(workspace).not.toMatch(/title="WhatsApp"\s*>\s*WhatsApp\s*</);
   });
@@ -81,23 +104,50 @@ describe("admissions leads UI contracts", () => {
     expect(assignDialog).toContain("Search team member");
     expect(leadsService).toContain("assertCanSetLeadOwner");
     expect(assignmentService).toContain("bulkAssignLeads");
-    expect(listPage).toContain("countLeadQueues");
     expect(listPage).toContain("Promise.allSettled");
     expect(listPage).toContain("queueCountsUnavailable");
-    expect(listPage).toContain("await listLeads(query, drillOpts)");
-    expect(listPage).toContain("await Promise.allSettled([countLeadQueues(drillOpts, filterQuery)])");
+    expect(listPage).toContain("listLeads");
+    expect(listPage).toContain("skipAttribution: true");
+    expect(listPage).toContain("skipCount: true");
+    expect(listPage).toContain("bootstrapClient");
+    expect(listPage).not.toContain("query.page + 1");
+    expect(workspace).toContain("prefetchDeskPage");
+    expect(listPage).toContain("desk-bootstrap");
+    expect(listPage).not.toContain("countLeadQueues");
+    expect(listPage).not.toContain("LeadQueueSummaryCardsStreamed");
     expect(listPage).toContain("Suspense");
-    expect(listPage).toContain("queueSummarySlot");
-    expect(listPage).toContain("LeadQueueSummaryCardsSkeleton");
-    expect(listPage).not.toMatch(
-      /Promise\.allSettled\(\[\s*listLeads\(query,\s*drillOpts\),\s*countLeadQueues\(drillOpts\),\s*\]\)/,
-    );
+    expect(listPage).toContain("AdmissionsLeadsWorkspaceLoader");
+    const bootstrapRoute = read("src/app/api/admissions/leads/desk-bootstrap/route.ts");
+    expect(bootstrapRoute).toContain("countLeadQueues");
+    expect(leadsService).toContain("LEAD_DESK_PAGE_SELECT");
+    expect(leadsService).toContain("hydrateLeadDeskPageRows");
+    expect(leadsService).toContain("isServiceRoleConfigured");
+    expect(leadsService).toContain("loadServiceLeadReadAccess");
+    expect(leadsService).toContain("countLeadQueuesByIndexedHeadCounts");
+    expect(leadsService).toContain('count: "exact"');
     expect(workspace).toContain("queueCountsUnavailable");
-    expect(workspace).toContain("Counts unavailable — retry");
+    expect(read("src/components/admissions/lead-queue-cards.tsx")).toContain(
+      "queueCountsUnavailable",
+    );
     expect(workspace).toContain("queueSummarySlot");
+    expect(workspace).toContain("LeadDeskQueueCountsSyncProvider");
     expect(leadsService).toContain("Never coerce a failed count query into a genuine zero");
-    expect(leadsService).toContain("Two-phase indexed page fetch");
+    expect(leadsService).toContain('count: "exact"');
+    expect(leadsService).toContain("totalExact");
+    expect(leadsService).toContain("has-more heuristic");
+    expect(leadsService).toContain("PGRST103");
+    expect(leadsService).toContain("admissions_count_lead_queues_filtered");
     expect(leadsService).toContain("Two waves instead of seven concurrent exact counts");
+    expect(leadsService).toContain("includeWorkloadCounts");
+    expect(leadsService).toContain("isPostgresStatementTimeout");
+    expect(leadsService).toContain("isTransientUpstreamTimeout");
+    expect(leadsService).toContain(
+      "Only SQLSTATE 57014 / explicit statement cancellation — never generic fetch \"timeout\".",
+    );
+    expect(leadsService).toContain(
+      "Leads could not be loaded because the connection timed out. Please retry.",
+    );
+    expect(leadsService).toContain("Successful empty reads must surface as empty-state UI");
   });
 
   it("supports follow-up logging and conversion with applicant reuse", () => {
@@ -121,7 +171,7 @@ describe("admissions leads UI contracts", () => {
   it("wires protected routes, navigation and dashboard counts", () => {
     expect(listPage).toContain("guardAdmissionsStaffRoute");
     expect(listPage).toContain("deskData");
-    expect(listPage).toContain("loadDeskData");
+    expect(listPage).toContain("loadLeadWorkspaceDeskData");
     expect(detailPage).toContain("getLead");
     expect(nav).toContain('href: "/admissions/leads"');
     expect(nav).toContain('label: "Leads"');
@@ -130,6 +180,7 @@ describe("admissions leads UI contracts", () => {
     expect(commandCenter).toContain("/admissions/leads");
     expect(workspace).toContain("Lead Command Desk");
     expect(workspace).toContain("AdmissionsLeadWorkspaceDrawer");
-    expect(workspace).toContain("desk=");
+    expect(workspace).toContain('set("desk"');
+    expect(workspace).toContain("fetchLeadDeskDrawerClient");
   });
 });

@@ -60,6 +60,8 @@ export async function loadAttendanceReportWorkspace(input: {
   searchParams: Record<string, string | string[] | undefined>;
   today: string;
   tab: ReportTabId;
+  /** Soft JSON enrichment may request shortage counters after first paint. */
+  includeShortage?: boolean;
 }) {
   let filterError: string | undefined;
   let filter;
@@ -76,7 +78,7 @@ export async function loadAttendanceReportWorkspace(input: {
     );
   }
 
-  const filterOptions = await listAttendanceReportFilterOptions().catch(() => ({
+  const filterOptionsPromise = listAttendanceReportFilterOptions().catch(() => ({
     programmes: [],
     batches: [],
     semesters: [],
@@ -95,19 +97,20 @@ export async function loadAttendanceReportWorkspace(input: {
   };
 
   if (filterError) {
-    return { filter, filterOptions, filterError, ...empty };
+    return { filter, filterOptions: await filterOptionsPromise, filterError, ...empty };
   }
 
-  try {
+  // Run filter options in parallel with the active report tab instead of sequentially.
+  const tabResultPromise = (async () => {
     switch (input.tab) {
       case "overview": {
-        const metrics = await getAttendanceOverviewMetrics(filter);
+        // RSC first paint omits shortage embeds; soft JSON may pass includeShortage.
+        const metrics = await getAttendanceOverviewMetrics(filter, {
+          includeShortage: input.includeShortage === true,
+        });
         return {
-          filter,
-          filterOptions,
-          filterError,
-          columns: [],
-          rows: [],
+          columns: [] as string[],
+          rows: [] as string[][],
           total: 0,
           page: 1,
           pageCount: 1,
@@ -120,18 +123,24 @@ export async function loadAttendanceReportWorkspace(input: {
             { label: "Faculty Leave", value: metrics.facultyLeave },
             { label: "College Leave", value: metrics.collegeLeave },
             { label: "Cancelled", value: metrics.cancelled },
-            { label: "Students Below 75%", value: metrics.studentsBelow75 },
-            { label: "No Attendance Data", value: metrics.noAttendanceData },
+            {
+              label: "Students Below 75%",
+              value: metrics.studentsBelow75Incomplete ? "…" : metrics.studentsBelow75,
+            },
+            {
+              label: "No Attendance Data",
+              value: metrics.noAttendanceDataIncomplete ? "…" : metrics.noAttendanceData,
+            },
           ],
+          metricsIncomplete: Boolean(
+            metrics.studentsBelow75Incomplete || metrics.noAttendanceDataIncomplete,
+          ),
           noDataCount: undefined,
         };
       }
       case "shortage": {
         const result = await listAttendanceShortageReport(filter);
         return {
-          filter,
-          filterOptions,
-          filterError,
           columns: [
             "Register No.",
             "Student",
@@ -173,9 +182,6 @@ export async function loadAttendanceReportWorkspace(input: {
       case "subject": {
         const result = await listSubjectAttendanceReport(filter);
         return {
-          filter,
-          filterOptions,
-          filterError,
           columns: [
             "Register No.",
             "Student",
@@ -209,18 +215,13 @@ export async function loadAttendanceReportWorkspace(input: {
       case "section": {
         if (!filter.sectionId) {
           return {
-            filter,
-            filterOptions,
-            filterError: "Select a section for this report.",
             ...empty,
+            filterError: "Select a section for this report.",
             emptyMessage: "Select a section for this report.",
           };
         }
         const result = await listSectionAttendanceReport(filter);
         return {
-          filter,
-          filterOptions,
-          filterError,
           columns: ["Register No.", "Student", "Present", "OD", "Absent", "%", "Status"],
           rows: result.rows.map((row) => [
             row.registerNumber,
@@ -242,9 +243,6 @@ export async function loadAttendanceReportWorkspace(input: {
       case "period": {
         const result = await listPeriodSessionReport(filter);
         return {
-          filter,
-          filterOptions,
-          filterError,
           columns: [
             "Date",
             "Period",
@@ -274,9 +272,6 @@ export async function loadAttendanceReportWorkspace(input: {
       case "daily": {
         const result = await listDailyPresenceReport(filter);
         return {
-          filter,
-          filterOptions,
-          filterError,
           columns: ["Date", "Register No.", "Student", "Morning", "Afternoon"],
           rows: result.rows.map((row) => [
             row.attendanceDate,
@@ -296,9 +291,6 @@ export async function loadAttendanceReportWorkspace(input: {
       case "pending": {
         const result = await listPendingAttendanceReport(filter);
         return {
-          filter,
-          filterOptions,
-          filterError,
           columns: ["Date", "Period", "Subject", "Section", "State"],
           rows: result.rows.map((row) => [
             row.attendanceDate,
@@ -318,9 +310,6 @@ export async function loadAttendanceReportWorkspace(input: {
       case "corrections": {
         const result = await listAttendanceCorrectionsReport(filter);
         return {
-          filter,
-          filterOptions,
-          filterError,
           columns: [
             "Requested",
             "Student",
@@ -356,9 +345,23 @@ export async function loadAttendanceReportWorkspace(input: {
         };
       }
       default:
-        return { filter, filterOptions, filterError, ...empty };
+        return empty;
     }
+  })();
+
+  try {
+    const [filterOptions, tabData] = await Promise.all([
+      filterOptionsPromise,
+      tabResultPromise,
+    ]);
+    return {
+      filter,
+      filterOptions,
+      filterError,
+      ...tabData,
+    };
   } catch (error) {
+    const filterOptions = await filterOptionsPromise;
     const message =
       error instanceof Error ? error.message : "You do not have access to this attendance data.";
     return {

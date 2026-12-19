@@ -1,16 +1,5 @@
-import { AutomationShell } from "@/components/admissions/automation/automation-shell";
-import {
-  AdmissionsSkeletonPageHeader,
-  AdmissionsSkeletonStatRow,
-  AdmissionsSkeletonTable,
-} from "@/components/admissions/ui";
+﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-export default function EmailCenterLoading() {
-  return (
-    <AutomationShell>
-      <AdmissionsSkeletonPageHeader />
-      <AdmissionsSkeletonStatRow />
-      <AdmissionsSkeletonTable rows={6} />
-    </AutomationShell>
-  );
+export default function Loading() {
+  return <AdmissionsRoutePending label="Opening email-center…" />;
 }

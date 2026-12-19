@@ -12,6 +12,8 @@ import {
 } from "@/server/services/placement/journey-student-display";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { listPlacementSelectionStagesForDrive } from "@/server/services/placement/selection-stages";
+import { resolvePlacementSelectedCampusContext } from "@/server/services/placement/campus-scope";
+import { canManagePlacementSelectionDecisions } from "@/server/authz/placement";
 import type {
   PlacementSelectionCandidate,
   PlacementSelectionDecision,
@@ -93,6 +95,10 @@ export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundR
   const supabase = await createAuthenticatedServerClient();
   const stageIds = stages.map((stage) => stage.id);
   const institutionId = session.user.institution_id;
+  const campusCode = canManagePlacementSelectionDecisions(session.roles)
+    ? (await resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }))
+        .campusCode
+    : null;
 
   const [candidatesResult, decisionsResult] = await Promise.all([
     supabase
@@ -141,7 +147,14 @@ export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundR
   );
 
   const candidatesByStage = new Map<string, PlacementSelectionCandidate[]>();
+  const allowedStudentIds = new Set<string>();
   for (const row of candidatesResult.data ?? []) {
+    const resolvedCampus =
+      snapshots.get(driveStudentCampusKey(String(row.drive_id), String(row.student_id))) ?? null;
+    if (campusCode && resolvedCampus !== campusCode) {
+      continue;
+    }
+    allowedStudentIds.add(String(row.student_id));
     const mapped = mapCandidate({
       ...(row as Record<string, unknown>),
       student_profiles: journeyProfileLabel(displays.get(String(row.student_id))),
@@ -149,9 +162,7 @@ export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundR
     if (mapped.student_profiles) {
       mapped.student_profiles = {
         ...mapped.student_profiles,
-        campus:
-          snapshots.get(driveStudentCampusKey(String(row.drive_id), String(row.student_id))) ??
-          null,
+        campus: resolvedCampus,
       };
     }
     const list = candidatesByStage.get(mapped.stage_id) ?? [];
@@ -161,6 +172,9 @@ export async function loadDriveRoundRoster(driveId: string): Promise<DriveRoundR
 
   const decisionsByStage = new Map<string, PlacementSelectionDecision[]>();
   for (const row of decisionsResult.data ?? []) {
+    if (campusCode && !allowedStudentIds.has(String(row.student_id))) {
+      continue;
+    }
     const mapped = mapDecision({
       ...(row as Record<string, unknown>),
       student_profiles: journeyProfileLabel(displays.get(String(row.student_id))),

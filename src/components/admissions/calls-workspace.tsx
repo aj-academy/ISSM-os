@@ -22,6 +22,7 @@ import {
   type AdmissionDateRangePreset,
 } from "@/lib/admissions/date-range-presets";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import { followUpDisplayLabel } from "@/lib/admissions/follow-up-display";
 import {
   ADMISSION_LEAD_CALL_OUTCOME_LABELS,
   ADMISSION_LEAD_CALL_OUTCOMES,
@@ -61,27 +62,28 @@ function formatPercent(rate: number | null) {
   return `${(rate * 100).toFixed(1)}%`;
 }
 
-function followUpLabel(value: string | null | undefined) {
-  if (!value) return { text: "—", tone: "muted" as const };
-  const due = new Date(value);
-  if (Number.isNaN(due.getTime())) return { text: "—", tone: "muted" as const };
-  const now = new Date();
-  const startToday = new Date(now);
-  startToday.setHours(0, 0, 0, 0);
-  const startTomorrow = new Date(startToday);
-  startTomorrow.setDate(startTomorrow.getDate() + 1);
-  const startDayAfter = new Date(startTomorrow);
-  startDayAfter.setDate(startDayAfter.getDate() + 1);
-  if (due < startToday) return { text: `Overdue · ${formatAdmissionDateTime(value)}`, tone: "danger" as const };
-  if (due < startTomorrow) return { text: `Today · ${formatAdmissionDateTime(value)}`, tone: "warning" as const };
-  if (due < startDayAfter) return { text: `Tomorrow · ${formatAdmissionDateTime(value)}`, tone: "info" as const };
-  return { text: formatAdmissionDateTime(value), tone: "muted" as const };
+function followUpLabel(value: string | null | undefined, timeZone?: string | null) {
+  const fu = followUpDisplayLabel(value, timeZone);
+  if (!fu.label) return { text: "—", tone: "muted" as const };
+  return {
+    text: fu.label,
+    tone: fu.tone === "neutral" ? ("muted" as const) : fu.tone,
+  };
 }
 
 function outcomeTone(outcome: string) {
-  if (outcome === "CONNECTED") return "success" as const;
-  if (outcome === "CALLBACK_REQUESTED") return "info" as const;
-  if (outcome === "NO_ANSWER" || outcome === "BUSY") return "warning" as const;
+  if (outcome === "CONNECTED" || outcome === "INTERESTED") return "success" as const;
+  if (outcome === "CALLBACK_REQUESTED" || outcome === "FOLLOW_UP_REQUIRED") return "info" as const;
+  if (
+    outcome === "NO_ANSWER" ||
+    outcome === "BUSY" ||
+    outcome === "VOICEMAIL" ||
+    outcome === "CALL_DISCONNECTED" ||
+    outcome === "SWITCH_OFF"
+  ) {
+    return "warning" as const;
+  }
+  if (outcome === "NOT_INTERESTED" || outcome === "WRONG_NUMBER") return "danger" as const;
   return "neutral" as const;
 }
 
@@ -618,11 +620,11 @@ export function AdmissionsCallsWorkspace({
                           {call.remarks ?? "—"}
                         </td>
                         <td
-                          className={`hidden text-xs lg:table-cell ${
+                          className={`hidden text-xs font-normal lg:table-cell ${
                             fu.tone === "danger"
-                              ? "font-semibold text-red-700"
+                              ? "text-red-700"
                               : fu.tone === "warning"
-                                ? "font-semibold text-amber-700"
+                                ? "text-amber-700"
                                 : ""
                           }`}
                         >

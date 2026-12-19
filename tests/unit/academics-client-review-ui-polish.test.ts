@@ -11,7 +11,7 @@ describe("Academics final client-review UI polish", () => {
     const workspace = read("src/components/academic/academic-workspace.tsx");
     expect(workspace).not.toContain("ArchiveDummyProgrammesButton");
     expect(workspace).not.toContain("Client review cleanup");
-    expect(workspace).toContain("ISSM currently offers MBA and PGPM");
+    expect(workspace).toContain("Programmes are shared institution-wide masters"); expect(workspace).toContain("MBA, PGPM"); expect(workspace).toContain("scoped to your active campus");
   });
 
   it("supports collapsible academics sidebar + accordion groups", () => {
@@ -41,14 +41,18 @@ describe("Academics final client-review UI polish", () => {
     expect(icons).toContain("AcademicIconLink");
     expect(icons).toContain("aria-label");
 
-    expect(read("src/components/people/people-workspace.tsx")).toContain("AcademicIconActions");
+    expect(read("src/components/people/people-workspace.tsx")).toContain("PeopleDeskDataTable");
+    expect(read("src/components/academics/desk/people-desk-data-table.tsx")).toContain("AcademicIconActions");
     expect(read("src/components/academic/academic-workspace.tsx")).toContain("AcademicIconAction");
     expect(read("src/components/academic-marks/marks-list-view.tsx")).toContain("AcademicIconAction");
   });
 
   it("role dashboards use metric bars and fewer clutter actions", () => {
+    expect(read("src/app/(protected)/academics/admin/page.tsx")).toContain("AdminDashboardDesk");
+    const adminDesk = read("src/components/dashboard/admin-dashboard-desk.tsx");
+    expect(adminDesk).toContain("DashboardMetricBars");
+    expect(adminDesk).not.toContain('title="Do next"');
     for (const file of [
-      "src/app/(protected)/academics/admin/page.tsx",
       "src/app/(protected)/coordinator/page.tsx",
       "src/app/(protected)/faculty/page.tsx",
       "src/app/(protected)/student/page.tsx",

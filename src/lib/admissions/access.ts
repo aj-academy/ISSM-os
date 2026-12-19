@@ -74,7 +74,7 @@ export function assertCanManageAdmissionsTeam(canManageTeam: boolean) {
   if (!canManageTeam) {
     throw new AppError(
       "FORBIDDEN",
-      "Only a Global Super Admin or Admissions Admin can manage Admissions team access.",
+      "Only a Global Super Admin or Admissions Module Admin can manage Admissions team access. Staff role Admissions Admin cannot invite or manage team members.",
     );
   }
 }
@@ -87,6 +87,18 @@ export function isAdmissionsAdminRoles(
     isGlobalSuperAdminRole(roles) ||
     hasModuleAdminFor(moduleRoles, "ADMISSIONS") ||
     (isModuleAdminRole(roles) && hasModuleAdminFor(moduleRoles, "ADMISSIONS"))
+  );
+}
+
+/** Institution-wide application analytics are reserved for effective admin roles. */
+export function canViewAdmissionsDashboardApplicationMetrics(
+  admissionsRole: string | null | undefined,
+): boolean {
+  return (
+    admissionsRole === "GLOBAL_SUPER_ADMIN" ||
+    admissionsRole === "SUPER_ADMIN" ||
+    admissionsRole === "MODULE_ADMIN" ||
+    admissionsRole === "ADMISSIONS_ADMIN"
   );
 }
 
@@ -459,6 +471,60 @@ export function canManageAdmissionsLeadOps(
   return staffRole === "ADMISSIONS_ADMIN" || staffRole === "ADMISSIONS_MANAGER";
 }
 
+/** Lead Ops managers always import; others need an explicit capability grant. */
+export function canBulkImportAdmissionsLeads(input: {
+  canManageLeadOps: boolean;
+  hasBulkImportCapability: boolean;
+}) {
+  return input.canManageLeadOps || input.hasBulkImportCapability;
+}
+
+export function assertCanBulkImportAdmissionsLeads(canBulkImportLeads: boolean) {
+  if (!canBulkImportLeads) {
+    throw new AppError(
+      "FORBIDDEN",
+      "You do not have permission to bulk import leads.",
+    );
+  }
+}
+
+/**
+ * Assign / reassign is Admin + Manager + GSA / Admissions module admin.
+ * Counsellors and other staff cannot change lead ownership.
+ */
+export function canAssignOrReassignAdmissionsLeads(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  if (canManageAdmissionsTeam(roles, hasAdmissionsModule, moduleRoles)) {
+    return true;
+  }
+  if (!hasAdmissionsModule) return false;
+  return staffRole === "ADMISSIONS_ADMIN" || staffRole === "ADMISSIONS_MANAGER";
+}
+
+/**
+ * Unassigned-lead visibility matches assign/reassign portfolio authority:
+ * Super Admin / Admissions Admin / Admissions Manager.
+ * Counsellors, officers, and other staff see zero unassigned leads until
+ * an authorized assign operation grants portfolio ownership.
+ */
+export function canViewUnassignedAdmissionsLeads(
+  roles: RoleCode[],
+  hasAdmissionsModule: boolean,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+) {
+  return canAssignOrReassignAdmissionsLeads(
+    roles,
+    hasAdmissionsModule,
+    moduleRoles,
+    staffRole,
+  );
+}
+
 export function assertCanManageAdmissionsLeadOps(
   canManageLeadOps: boolean,
   context: "assign" | "reassign" | "settings" | "default" = "default",
@@ -477,12 +543,76 @@ export function assertCanManageAdmissionsLeadOps(
   }
 }
 
-export function assertCanAssignLeads(canManageLeadOps: boolean) {
-  assertCanManageAdmissionsLeadOps(canManageLeadOps, "assign");
+/**
+ * Lead assignment and reassignment:
+ * Super Admin, Admissions MODULE_ADMIN, ADMISSIONS_ADMIN, and ADMISSIONS_MANAGER.
+ * Counsellors and other non-portfolio staff roles are denied.
+ */
+export function canAssignLeads(
+  roles?: RoleCode[],
+  hasAdmissionsModule: boolean = true,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+): boolean {
+  if (!roles || !Array.isArray(roles)) return false;
+  if (!hasAdmissionsModule) return false;
+  if (isGlobalSuperAdminRole(roles)) return true;
+  if (hasModuleAdminFor(moduleRoles, "ADMISSIONS")) return true;
+  if (roles.includes("ADMISSIONS_ADMIN" as RoleCode)) return true;
+  if (roles.includes("ADMISSIONS_MANAGER" as RoleCode)) return true;
+  return staffRole === "ADMISSIONS_ADMIN" || staffRole === "ADMISSIONS_MANAGER";
 }
 
-export function assertCanReassignLeads(canManageLeadOps: boolean) {
-  assertCanManageAdmissionsLeadOps(canManageLeadOps, "reassign");
+export function canReassignLeads(
+  roles?: RoleCode[],
+  hasAdmissionsModule: boolean = true,
+  moduleRoles: ModuleRoleAssignment[] = [],
+  staffRole: string | null = null,
+): boolean {
+  return canAssignLeads(roles, hasAdmissionsModule, moduleRoles, staffRole);
+}
+
+export function assertCanAssignLeads(canAssign: boolean) {
+  if (!canAssign) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Super Admin, Admissions Admin, or Admissions Manager can assign leads.",
+    );
+  }
+}
+
+export function assertCanReassignLeads(canReassign: boolean) {
+  if (!canReassign) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Super Admin, Admissions Admin, or Admissions Manager can reassign leads.",
+    );
+  }
+}
+
+/**
+ * Deletion Requests module:
+ * Restricted strictly to Super Admin (GLOBAL_SUPER_ADMIN or SUPER_ADMIN).
+ * Admissions Admin, Admissions Manager, Counsellors, and all other non-Super-Admin
+ * roles are completely denied.
+ */
+export function canAccessAdmissionsDeletionRequests(
+  roles?: RoleCode[],
+): boolean {
+  return Boolean(roles && isGlobalSuperAdminRole(roles));
+}
+
+export function assertCanAccessAdmissionsDeletionRequests(allowedOrRoles: boolean | RoleCode[]) {
+  const allowed =
+    typeof allowedOrRoles === "boolean"
+      ? allowedOrRoles
+      : canAccessAdmissionsDeletionRequests(allowedOrRoles);
+  if (!allowed) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Super Admin can access or review admissions deletion requests.",
+    );
+  }
 }
 
 /**

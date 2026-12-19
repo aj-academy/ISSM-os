@@ -435,6 +435,7 @@ export function AdmissionsIntakeHistoryWorkspace({
                 <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
                   <tr>
                     <th className="px-2 py-2 font-semibold">Received</th>
+                    <th className="px-2 py-2 font-semibold">Processed</th>
                     <th className="px-2 py-2 font-semibold">Provider</th>
                     <th className="px-2 py-2 font-semibold">Integration</th>
                     <th className="px-2 py-2 font-semibold">Result</th>
@@ -465,6 +466,7 @@ export function AdmissionsIntakeHistoryWorkspace({
             <ul className="m-0 grid gap-2 p-0 md:hidden">
               {events.map((event) => {
                 const received = formatReceived(event.received_at, timeZone);
+                const processed = formatReceived(event.processed_at, timeZone);
                 const leadId = leadIdOf(event);
                 return (
                   <li key={event.id} className="list-none rounded-lg border border-[var(--issm-line)] bg-white p-3">
@@ -473,7 +475,10 @@ export function AdmissionsIntakeHistoryWorkspace({
                         <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
                           {received ? received.day : "—"}
                         </p>
-                        <p className="m-0 text-xs text-[var(--issm-muted)]">{received?.time ?? ""}</p>
+                        <p className="m-0 text-xs text-[var(--issm-muted)]">
+                          Received {received?.time ?? "—"}
+                          {processed ? ` · Processed ${processed.time}` : ""}
+                        </p>
                       </div>
                       <AdmissionsStatusBadge label={resultLabel(event.result)} tone={toneForResult(event.result)} />
                     </div>
@@ -680,6 +685,7 @@ function IntakeRow({
   onView: () => void;
 }) {
   const received = formatReceived(event.received_at, timeZone);
+  const processed = formatReceived(event.processed_at, timeZone);
   const leadId = leadIdOf(event);
   const retryable = isRetryable(event);
   return (
@@ -689,6 +695,16 @@ function IntakeRow({
           <div className="leading-tight">
             <div>{received.day}</div>
             <div className="text-xs text-[var(--issm-muted)]">{received.time}</div>
+          </div>
+        ) : (
+          "—"
+        )}
+      </td>
+      <td className="px-2 py-3">
+        {processed ? (
+          <div className="leading-tight">
+            <div>{processed.day}</div>
+            <div className="text-xs text-[var(--issm-muted)]">{processed.time}</div>
           </div>
         ) : (
           "—"
@@ -832,6 +848,8 @@ function ReceiptDetails({
           Processing
         </h3>
         <dl className="m-0 space-y-1.5">
+          <DetailLine label="Received">{formatDateTime(event.received_at, timeZone)}</DetailLine>
+          <DetailLine label="Processed">{formatDateTime(event.processed_at, timeZone)}</DetailLine>
           <DetailLine label="Attempts">{event.attempt_number ?? 0}</DetailLine>
           <DetailLine label="Last Attempt">{formatDateTime(event.last_attempt_at, timeZone)}</DetailLine>
           <DetailLine label="Reason">{event.error_summary ?? "—"}</DetailLine>

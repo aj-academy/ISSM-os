@@ -309,8 +309,8 @@ export function AttendanceWorkspace({
                   type="button"
                   disabled={bulkPending || counts.markPresent.length === 0}
                   onClick={markAllPresent}
-                >
-                  {bulkPending ? "Marking…" : "Mark All Present"}
+                 loading={bulkPending} loadingLabel="Marking…">
+                  Mark All Present
                 </Button>
               ) : null
             }

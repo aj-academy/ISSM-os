@@ -6,6 +6,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { loadCoordinatorScopes } from "@/server/authz/academic-access";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
 import { nameOf } from "@/server/services/dashboard/counts";
 import {
   emptyAcademicOpsSnapshot,
@@ -27,23 +28,52 @@ export async function getCoordinatorDashboard(): Promise<CoordinatorDashboardDto
     return emptyCoordinatorDashboard();
   }
   const session = await requireRole(["FACULTY_COORDINATOR"]);
+  let campusId: string | null = null;
+  if (session.activeCampusIds?.length === 1) {
+    campusId = session.activeCampusIds[0] ?? null;
+  } else if ((session.activeCampusIds?.length ?? 0) > 1) {
+    try {
+      campusId = await resolveActorCampusIdForSession(session);
+    } catch {
+      return emptyCoordinatorDashboard();
+    }
+  }
   const scopes = await loadCoordinatorScopes(session);
   if (!shouldQueryCoordinatorAggregates(scopes)) {
     return emptyCoordinatorDashboard();
   }
 
   const supabase = await createAuthenticatedServerClient();
+  const recentQuery = campusId
+    ? supabase
+        .from("faculty_assignments")
+        .select("created_at, subjects(name), sections!inner(campus_id)")
+        .eq("status", "ACTIVE")
+        .eq("sections.campus_id", campusId)
+        .order("created_at", { ascending: false })
+        .limit(5)
+    : supabase
+        .from("faculty_assignments")
+        .select("created_at, subjects(name)")
+        .eq("status", "ACTIVE")
+        .order("created_at", { ascending: false })
+        .limit(5);
+  const countsPromise: Promise<{ data: CoordinatorCounts | null; error: unknown }> = campusId
+    ? loadCampusScopedCoordinatorCounts(supabase, campusId)
+    : (async () => {
+        const res = await supabase.rpc("coordinator_dashboard_counts");
+        return {
+          data: (res.data ?? null) as CoordinatorCounts | null,
+          error: res.error,
+        };
+      })();
+
   const [{ data, error }, recentRows, labeledScopes, todaysClasses, academicOps] = await Promise.all([
-    supabase.rpc("coordinator_dashboard_counts"),
-    supabase
-      .from("faculty_assignments")
-      .select("created_at, subjects(name)")
-      .eq("status", "ACTIVE")
-      .order("created_at", { ascending: false })
-      .limit(5),
+    countsPromise,
+    recentQuery,
     loadScopeSummaries(scopes),
-    loadTodaysClassesMetric(session.user.institution_id),
-    loadAcademicOpsSnapshot(supabase, { userId: session.user.id }),
+    loadTodaysClassesMetric(session.user.institution_id, campusId),
+    loadAcademicOpsSnapshot(supabase, { userId: session.user.id, campusId }),
   ]);
 
   if (error || recentRows.error) {
@@ -125,5 +155,60 @@ export function emptyCoordinatorDashboard(): CoordinatorDashboardDto {
     recentAssignments: [],
     todaysClasses: emptyTodaysClasses(),
     academicOps: emptyAcademicOpsSnapshot(),
+  };
+}
+
+/**
+ * Campus-scoped equivalent of `public.coordinator_dashboard_counts()` (SECURITY INVOKER).
+ * Relies on the exact same RLS policies (`coordinator_has_scope`, institution, REAL/TEST)
+ * while additionally filtering by the Coordinator's active selected campus (`sections.campus_id`).
+ */
+async function loadCampusScopedCoordinatorCounts(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  campusId: string,
+): Promise<{ data: CoordinatorCounts | null; error: unknown }> {
+  const [enrolRes, assignRes] = await Promise.all([
+    supabase
+      .from("student_academic_enrolments")
+      .select("section_id, sections!inner(campus_id)")
+      .eq("status", "ACTIVE")
+      .eq("sections.campus_id", campusId)
+      .limit(5000),
+    supabase
+      .from("faculty_assignments")
+      .select("faculty_profile_id, section_id, subject_id, sections!inner(campus_id)")
+      .eq("status", "ACTIVE")
+      .eq("sections.campus_id", campusId)
+      .limit(2000),
+  ]);
+
+  if (enrolRes.error || assignRes.error) {
+    return { data: null, error: enrolRes.error ?? assignRes.error };
+  }
+
+  const enrolRows = enrolRes.data ?? [];
+  const assignRows = assignRes.data ?? [];
+  const facultyIds = new Set<string>();
+  const sectionIds = new Set<string>();
+  const subjectIds = new Set<string>();
+
+  for (const row of enrolRows) {
+    if (row.section_id) sectionIds.add(String(row.section_id));
+  }
+  for (const row of assignRows) {
+    if (row.faculty_profile_id) facultyIds.add(String(row.faculty_profile_id));
+    if (row.section_id) sectionIds.add(String(row.section_id));
+    if (row.subject_id) subjectIds.add(String(row.subject_id));
+  }
+
+  return {
+    data: {
+      studentsInScope: enrolRows.length,
+      assignmentsInScope: assignRows.length,
+      facultyTeachingInScope: facultyIds.size,
+      sectionsInScope: sectionIds.size,
+      subjectsAssignedInScope: subjectIds.size,
+    },
+    error: null,
   };
 }

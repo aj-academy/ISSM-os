@@ -23,8 +23,10 @@ import {
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
-import { requireAdmissionsLeadsWriter } from "@/server/authz/admissions";
-import { requireCanonicalGlobalSuperAdmin } from "@/server/authz/require-user";
+import {
+  requireCanonicalGlobalSuperAdmin,
+  requireGlobalSuperAdmin,
+} from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 
 const UUID_PATTERN =
@@ -87,7 +89,7 @@ export async function listDeletionRequestsForDataProtection(
   if (mode === "super-admin") {
     await requireCanonicalGlobalSuperAdmin();
   } else {
-    await requireAdmissionsLeadsWriter();
+    await requireGlobalSuperAdmin();
   }
   const supabase = await createAuthenticatedServerClient();
   const institutionId =
@@ -122,6 +124,7 @@ export async function listDeletionRequestsForDataProtection(
 
 export async function previewDeletionRequest(requestId: string): Promise<DeletionRequestPreview> {
   requireConfigured();
+  await requireGlobalSuperAdmin();
   assertUuid(requestId, "Request");
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("preview_data_protection_deletion_request", {
@@ -148,7 +151,7 @@ export async function createDeletionRequest(input: {
   clientRequestId: string;
 }): Promise<DeletionRequestMutationResult> {
   requireConfigured();
-  await requireAdmissionsLeadsWriter();
+  await requireGlobalSuperAdmin();
   assertUuid(input.leadId, "Lead");
   const reason = input.reason.trim();
   if (reason.length < 10) {
@@ -270,7 +273,7 @@ export async function cancelDeletionRequest(input: {
   clientRequestId: string;
 }): Promise<DeletionRequestMutationResult> {
   requireConfigured();
-  await requireAdmissionsLeadsWriter();
+  await requireGlobalSuperAdmin();
   assertUuid(input.requestId, "Request");
   if (!REQUEST_ID_PATTERN.test(input.clientRequestId)) {
     throw new AppError("VALIDATION_ERROR", "Request correlation id is not valid.");
@@ -311,6 +314,8 @@ export async function loadStaffAdmissionsDeletionRequestsWorkspace(query: {
   requestsLimit: number;
   requestsOffset: number;
 }): Promise<StaffAdmissionsDeletionRequestsWorkspaceLoad> {
+  requireConfigured();
+  await requireGlobalSuperAdmin();
   const [dateGroups, myRequests] = await Promise.all([
     listDeletedLeadDateGroups({
       search: query.search,
@@ -350,7 +355,7 @@ export async function listStaffDeletedLeadsForDeletionRequest(query: {
   offset?: number;
 }): Promise<StaffDeletedLeadList> {
   requireConfigured();
-  await requireAdmissionsLeadsWriter();
+  await requireGlobalSuperAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("list_admissions_deleted_leads_for_deletion_request", {
     p_search: query.search?.trim() || null,
@@ -377,7 +382,7 @@ export async function listDeletedLeadDateGroups(query: {
   offset?: number;
 }): Promise<DeletedLeadDateGroupList> {
   requireConfigured();
-  await requireAdmissionsLeadsWriter();
+  await requireGlobalSuperAdmin();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("list_admissions_deleted_lead_date_groups", {
     p_search: query.search?.trim() || null,
@@ -403,7 +408,7 @@ export async function listDeletedLeadsForDateGroup(query: {
   offset?: number;
 }): Promise<StaffDeletedLeadList> {
   requireConfigured();
-  await requireAdmissionsLeadsWriter();
+  await requireGlobalSuperAdmin();
   if (!DATE_PATTERN.test(query.archivedDate)) {
     throw new AppError("VALIDATION_ERROR", "Archived date is not valid.");
   }
@@ -432,7 +437,7 @@ export async function createDeletionRequestBatch(input: {
   clientRequestId: string;
 }): Promise<DeletionBatchMutationResult> {
   requireConfigured();
-  await requireAdmissionsLeadsWriter();
+  await requireGlobalSuperAdmin();
   const leadIds = [...new Set(input.leadIds.filter((id) => UUID_PATTERN.test(id)))];
   if (leadIds.length === 0) {
     throw new AppError("VALIDATION_ERROR", "Select at least one archived lead.");
@@ -498,7 +503,7 @@ export async function listDeletionRequestBatches(query: {
   if (mode === "super-admin") {
     await requireCanonicalGlobalSuperAdmin();
   } else {
-    await requireAdmissionsLeadsWriter();
+    await requireGlobalSuperAdmin();
   }
   const supabase = await createAuthenticatedServerClient();
   const institutionId =
@@ -524,6 +529,7 @@ export async function listDeletionRequestBatches(query: {
 
 export async function getDeletionRequestBatch(batchId: string): Promise<DeletionBatchDetail> {
   requireConfigured();
+  await requireGlobalSuperAdmin();
   assertUuid(batchId, "Batch");
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("get_data_protection_deletion_request_batch", {

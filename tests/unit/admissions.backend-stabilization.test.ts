@@ -26,7 +26,7 @@ describe("admissions backend stabilization", () => {
 
   it("manual createLead uses canonical intake resolve RPC", () => {
     const leads = read("src/server/services/admissions/leads.ts");
-    expect(leads).toContain("admissions_intake_resolve_and_create_lead");
+    expect(leads).toContain('rpc("admissions_create_staff_manual_lead"');
     expect(leads).toContain('outcome: "EXISTING_LEAD"');
     expect(leads).toContain('outcome: "AMBIGUOUS_DUPLICATE"');
     expect(leads).toContain("CreateAdmissionLeadResult");

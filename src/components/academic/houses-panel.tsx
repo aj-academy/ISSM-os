@@ -1,16 +1,21 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useMemo, useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Home } from "lucide-react";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { AcademicIconAction, AcademicIconActions } from "@/components/academic/academic-icon-action";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
+import { HouseStudentsDialog } from "@/components/academic/house-students-dialog";
+import { AdmissionsStatusBadge } from "@/components/admissions/ui";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ACADEMICS_DESK_PAGE_SIZES } from "@/lib/academics/desk-table";
+import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import {
   createAcademicHouseAction,
+  deleteAcademicHouseAction,
   setAcademicHouseStatusAction,
   updateAcademicHouseAction,
   type MappingActionResult,
@@ -20,93 +25,168 @@ import type { AcademicHouseRecord } from "@/types/academic-campus-setup";
 export function HousesPanel({
   houses,
   campusName,
+  openCreateSignal = 0,
 }: {
   houses: AcademicHouseRecord[];
   campusName: string;
+  openCreateSignal?: number;
 }) {
-  const router = useRouter();
+  const [viewing, setViewing] = useState<AcademicHouseRecord | null>(null);
   const [editing, setEditing] = useState<AcademicHouseRecord | null>(null);
   const [creating, setCreating] = useState(false);
+  const router = useRouter();
   const [statusTarget, setStatusTarget] = useState<AcademicHouseRecord | null>(null);
-
+  const [deleteTarget, setDeleteTarget] = useState<AcademicHouseRecord | null>(null);
+  const [rosterHouse, setRosterHouse] = useState<AcademicHouseRecord | null>(null);
+  const [syncedCreateSignal, setSyncedCreateSignal] = useState(openCreateSignal);
+  if (openCreateSignal !== syncedCreateSignal) {
+    setSyncedCreateSignal(openCreateSignal);
+    if (openCreateSignal > 0) setCreating(true);
+  }
+  const columns = useMemo<IssmDataTableColumn<AcademicHouseRecord>[]>(
+    () => [
+      { key: "name", label: "Name", getValue: (row) => row.name },
+      { key: "code", label: "Code", getValue: (row) => row.code },
+      { key: "campus", label: "Campus", getValue: (row) => row.campusName },
+      {
+        key: "mentor",
+        label: "Mentor",
+        getValue: (row) => row.mentor?.facultyName ?? "Unassigned",
+      },
+      { key: "students", label: "Students", getValue: (row) => String(row.studentCount) },
+      { key: "status", label: "Status", getValue: (row) => row.status },
+      {
+        key: "actions",
+        label: "Actions",
+        sortable: false,
+        getValue: () => "",
+        className: "academic-col-actions whitespace-nowrap",
+      },
+    ],
+    [],
+  );
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[13px] text-[var(--issm-muted)]">
-          Houses on {campusName}. Codes stay fixed. Deactivate a house instead of deleting it.
-        </p>
-        <Button size="compact" onClick={() => setCreating(true)}>
-          Add house
-        </Button>
-      </div>
-      {houses.length === 0 ? (
-        <p className="py-6 text-sm text-muted-foreground">No houses on this campus yet.</p>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {houses.map((house) => (
-            <article
-              key={house.id}
-              className="rounded-md border border-[var(--issm-line)] bg-white p-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-[15px] font-semibold text-[var(--issm-ink)]">{house.name}</h2>
-                  <p className="mt-0.5 text-[12px] text-[var(--issm-muted)]">Code {house.code}</p>
-                </div>
-                <Home className="h-4 w-4 text-[var(--issm-navy)]" aria-hidden="true" />
+      <p className="text-[13px] text-[var(--issm-muted)]">
+        Houses on {campusName}. Codes stay fixed. Delete removes an unused house from active use
+        (recoverable from Deleted Records).
+      </p>
+      <IssmDataTable
+        tableId="academics-setup-houses"
+        className="lead-desk-datatable"
+        mode="client"
+        columnSort={false}
+        rows={houses}
+        columns={columns}
+        getRowKey={(row) => row.id}
+        searchPlaceholder="Search name or code"
+        pageSizeOptions={ACADEMICS_DESK_PAGE_SIZES}
+        defaultPageSize={50}
+        emptyMessage="No houses on this campus yet. Use Add House above to create the first house."
+        noMatchMessage="No houses match this search."
+        renderRow={(house) => (
+          <>
+            <td className="text-[13px] font-medium text-[var(--issm-ink)]">{house.name}</td>
+            <td className="text-[13px]">{house.code}</td>
+            <td className="text-[13px]">{house.campusName}</td>
+            <td className="text-[13px]">{house.mentor?.facultyName ?? "Unassigned"}</td>
+            <td className="text-[13px]">{house.studentCount}</td>
+            <td>
+              <AdmissionsStatusBadge
+                label={house.status === "ACTIVE" ? "Active" : "Inactive"}
+                tone={house.status === "ACTIVE" ? "success" : "neutral"}
+              />
+            </td>
+            <td className="academic-col-actions">
+              <AcademicIconActions>
+                <AcademicIconAction
+                  label={`View ${house.name}`}
+                  icon="view"
+                  data-action="VIEW"
+                  data-record-id={house.id}
+                  onClick={() => setViewing(house)}
+                />
+                <AcademicIconAction
+                  label={`Edit ${house.name}`}
+                  icon="edit"
+                  data-action="EDIT"
+                  data-record-id={house.id}
+                  onClick={() => setEditing(house)}
+                />
+                <AcademicIconAction
+                  label={`Students in ${house.name}`}
+                  icon="enable"
+                  data-action="STUDENTS"
+                  data-record-id={house.id}
+                  onClick={() => setRosterHouse(house)}
+                />
+                {house.status !== "ACTIVE" ? (
+                  <AcademicIconAction
+                    label={`Activate ${house.name}`}
+                    icon="restore"
+                    data-action="REACTIVATE"
+                    data-record-id={house.id}
+                    onClick={() => setStatusTarget(house)}
+                  />
+                ) : null}
+                <AcademicIconAction
+                  label={`Delete ${house.name}`}
+                  icon="delete"
+                  data-action="DELETE"
+                  data-record-id={house.id}
+                  onClick={() => setDeleteTarget(house)}
+                />
+              </AcademicIconActions>
+            </td>
+          </>
+        )}
+      />
+      {rosterHouse ? (
+        <HouseStudentsDialog
+          houseId={rosterHouse.id}
+          houseName={rosterHouse.name}
+          campusName={campusName}
+          allowAllocate={rosterHouse.status === "ACTIVE"}
+          onClose={() => setRosterHouse(null)}
+        />
+      ) : null}
+      {viewing ? (
+        <AcademicDialog
+          title={`View ${viewing.name}`}
+          onClose={() => setViewing(null)}
+          footer={
+            <Button type="button" variant="outline" size="compact" onClick={() => setViewing(null)}>
+              Close
+            </Button>
+          }
+        >
+          <dl className="grid gap-3 sm:grid-cols-2">
+            {[
+              ["Name", viewing.name],
+              ["Code", viewing.code],
+              ["Campus", viewing.campusName],
+              ["Mentor", viewing.mentor?.facultyName ?? "Unassigned"],
+              ["Students", String(viewing.studentCount)],
+              ["Display order", String(viewing.displayOrder)],
+              ["Status", viewing.status === "ACTIVE" ? "Active" : "Inactive"],
+            ].map(([label, value]) => (
+              <div key={label} className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
+                <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                  {label}
+                </dt>
+                <dd className="mt-1 text-[13px] text-[var(--issm-ink)]">{value}</dd>
               </div>
-              <dl className="mt-3 space-y-1 text-[13px] text-[var(--issm-ink)]">
-                <div className="flex justify-between gap-3">
-                  <dt className="text-[var(--issm-muted)]">Campus</dt>
-                  <dd>{house.campusName}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-[var(--issm-muted)]">Mentor</dt>
-                  <dd>{house.mentor?.facultyName ?? "Unassigned"}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-[var(--issm-muted)]">Students</dt>
-                  <dd>{house.studentCount}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-[var(--issm-muted)]">Order</dt>
-                  <dd>{house.displayOrder}</dd>
-                </div>
-                <div className="flex justify-between gap-3">
-                  <dt className="text-[var(--issm-muted)]">Status</dt>
-                  <dd>{house.status === "ACTIVE" ? "Active" : "Inactive"}</dd>
-                </div>
-              </dl>
-              <div className="mt-3">
-                <AcademicIconActions>
-                  <AcademicIconAction label={`Edit ${house.name}`} icon="edit" onClick={() => setEditing(house)} />
-                  {house.status === "ACTIVE" ? (
-                    <AcademicIconAction
-                      label={`Deactivate ${house.name}`}
-                      icon="archive"
-                      onClick={() => setStatusTarget(house)}
-                    />
-                  ) : (
-                    <AcademicIconAction
-                      label={`Activate ${house.name}`}
-                      icon="restore"
-                      onClick={() => setStatusTarget(house)}
-                    />
-                  )}
-                </AcademicIconActions>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
-
+            ))}
+          </dl>
+        </AcademicDialog>
+      ) : null}
       {creating ? (
         <HouseFormDialog
           campusName={campusName}
           onClose={() => setCreating(false)}
           onSaved={() => {
             setCreating(false);
-            router.refresh();
+            // House create/update actions revalidatePath — no duplicate refresh.
           }}
         />
       ) : null}
@@ -117,7 +197,6 @@ export function HousesPanel({
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
-            router.refresh();
           }}
         />
       ) : null}
@@ -127,6 +206,16 @@ export function HousesPanel({
           onClose={() => setStatusTarget(null)}
           onSaved={() => {
             setStatusTarget(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
+      {deleteTarget ? (
+        <HouseDeleteConfirm
+          house={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onSaved={() => {
+            setDeleteTarget(null);
             router.refresh();
           }}
         />
@@ -166,7 +255,6 @@ function HouseFormDialog({
     },
     null,
   );
-
   return (
     <AcademicDialog
       title={editing ? `Edit ${house?.name}` : "Add house"}
@@ -233,35 +321,84 @@ function HouseStatusConfirm({
   onSaved: () => void;
 }) {
   const toast = useAcademicToast();
-  const nextStatus = house.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
   const [pending, setPending] = useState(false);
-
   return (
     <AcademicConfirmDialog
-      title={nextStatus === "INACTIVE" ? `Deactivate ${house.name}?` : `Activate ${house.name}?`}
-      message={
-        nextStatus === "INACTIVE"
-          ? "The house stays on file and can be activated later. It is not deleted."
-          : "The house becomes available for mentors and student assignment."
-      }
-      confirmLabel={nextStatus === "INACTIVE" ? "Deactivate" : "Activate"}
-      destructive={nextStatus === "INACTIVE"}
+      title={`Activate ${house.name}?`}
+      message="The house becomes available for mentors and student assignment."
+      confirmLabel="Activate"
       pending={pending}
       onClose={onClose}
       onConfirm={() => {
         setPending(true);
         const formData = new FormData();
         formData.set("houseId", house.id);
-        formData.set("status", nextStatus);
-        void setAcademicHouseStatusAction(formData).then((result) => {
-          setPending(false);
-          if (result.ok) {
-            toast.success(nextStatus === "INACTIVE" ? "House deactivated." : "House activated.");
-            onSaved();
-          } else {
-            toast.error(academicFeedbackMessage(result.message, "Unable to update this house. Please try again."));
-          }
-        });
+        formData.set("status", "ACTIVE");
+        if (house.campusId) formData.set("campusId", String(house.campusId));
+        void setAcademicHouseStatusAction(formData)
+          .then((result) => {
+            setPending(false);
+            if (result.ok) {
+              toast.success("House activated successfully.");
+              onSaved();
+            } else {
+              toast.error(
+                academicFeedbackMessage(result.message, "Unable to update this house. Please try again."),
+              );
+            }
+          })
+          .catch(() => {
+            setPending(false);
+            toast.error("Unable to update this house. Please try again.");
+          });
+      }}
+    />
+  );
+}
+
+function HouseDeleteConfirm({
+  house,
+  onClose,
+  onSaved,
+}: {
+  house: AcademicHouseRecord;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const toast = useAcademicToast();
+  const [pending, setPending] = useState(false);
+  return (
+    <AcademicConfirmDialog
+      title={`Delete ${house.name}?`}
+      message="This deletes the house from active use. You can restore it later from Deleted Records."
+      confirmLabel="Delete"
+      destructive
+      pending={pending}
+      onClose={() => {
+        if (!pending) onClose();
+      }}
+      onConfirm={() => {
+        if (pending) return;
+        setPending(true);
+        const formData = new FormData();
+        formData.set("houseId", house.id);
+        if (house.campusId) formData.set("campusId", String(house.campusId));
+        void deleteAcademicHouseAction(formData)
+          .then((result) => {
+            setPending(false);
+            if (result.ok) {
+              toast.success("House deleted successfully.");
+              onSaved();
+            } else {
+              toast.error(
+                academicFeedbackMessage(result.message, "Unable to delete this house. Please try again."),
+              );
+            }
+          })
+          .catch(() => {
+            setPending(false);
+            toast.error("Unable to delete this house. Please try again.");
+          });
       }}
     />
   );

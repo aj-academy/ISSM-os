@@ -49,12 +49,14 @@ export type WhatsAppSendGateReason =
   | "CONSENT_REQUIRED"
   | "OPTED_OUT"
   | "CONSENT_DENIED"
+  | "MARKETING_CONSENT_REQUIRED"
   | "CONFIG_ERROR"
   | "INVALID_RECIPIENT"
   | "RATE_LIMITED"
   | "SESSION_WINDOW_CLOSED"
   | "TEMPLATE_REQUIRED"
   | "INVALID_TEMPLATE"
+  | "TEMPLATE_NOT_APPROVED"
   | "INVALID_MEDIA"
   | "TEST_SCOPE_BLOCKED";
 
@@ -175,7 +177,8 @@ export function isSafeWhatsAppMediaLink(url: string | null | undefined): boolean
 
 /**
  * Hard gates evaluated immediately before any Meta send.
- * Consent must be GRANTED; OPTED_OUT / DENIED / UNKNOWN all refuse.
+ * Service consent must be GRANTED for utility/auth; MARKETING also needs marketing consent.
+ * OPTED_OUT / DENIED / UNKNOWN refuse. STOP blocks all categories.
  */
 export function evaluateWhatsAppSendGate(input: {
   channelEnabled: boolean;
@@ -190,6 +193,14 @@ export function evaluateWhatsAppSendGate(input: {
    * Never set for student/lead/applicant sends. Still requires channel + live + config.
    */
   diagnosticExplicitConsent?: boolean;
+  /** Meta template category when known. MARKETING requires separate marketing consent. */
+  metaCategory?: string | null;
+  /** Separate marketing consent status (defaults treated as UNKNOWN when null). */
+  marketingConsentStatus?: WhatsAppConsentStatus | null;
+  /** CRM/Meta lifecycle. Live template sends require APPROVED (never invent). */
+  metaStatus?: string | null;
+  /** When true, enforce metaStatus === APPROVED (template messages). */
+  requireMetaApproved?: boolean;
 }): WhatsAppSendGateResult {
   if (String(input.dataClass ?? "REAL").trim().toUpperCase() === "TEST") {
     return {
@@ -250,6 +261,52 @@ export function evaluateWhatsAppSendGate(input: {
       retryable: false,
     };
   }
+
+  const metaCategory = String(input.metaCategory ?? "")
+    .trim()
+    .toUpperCase();
+  if (metaCategory === "MARKETING") {
+    if (input.marketingConsentStatus === "OPTED_OUT") {
+      return {
+        allowed: false,
+        reason: "OPTED_OUT",
+        message: "Recipient has opted out of WhatsApp marketing messages.",
+        retryable: false,
+      };
+    }
+    if (input.marketingConsentStatus === "DENIED") {
+      return {
+        allowed: false,
+        reason: "CONSENT_DENIED",
+        message: "WhatsApp marketing consent was denied for this recipient.",
+        retryable: false,
+      };
+    }
+    if (input.marketingConsentStatus !== "GRANTED") {
+      return {
+        allowed: false,
+        reason: "MARKETING_CONSENT_REQUIRED",
+        message: "Recorded WhatsApp marketing opt-in is required before sending marketing templates.",
+        retryable: false,
+      };
+    }
+  }
+
+  if (input.requireMetaApproved) {
+    const metaStatus = String(input.metaStatus ?? "")
+      .trim()
+      .toUpperCase();
+    if (metaStatus !== "APPROVED") {
+      return {
+        allowed: false,
+        reason: "TEMPLATE_NOT_APPROVED",
+        message:
+          "WhatsApp template is not Meta-approved in CRM. Draft, pending, rejected, or paused templates cannot be sent.",
+        retryable: false,
+      };
+    }
+  }
+
   return { allowed: true };
 }
 

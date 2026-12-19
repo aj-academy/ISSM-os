@@ -1,3 +1,4 @@
+import { formatDisplayDate, formatDisplayDateTime, formatDisplayTime } from "@/lib/datetime/display-format";
 import { AppError } from "@/lib/errors/app-error";
 
 const NAIVE_CIVIL =
@@ -11,7 +12,7 @@ export function isValidIanaTimeZone(timeZone: string): boolean {
   const trimmed = timeZone.trim();
   if (!trimmed) return false;
   try {
-    new Intl.DateTimeFormat("en-US", { timeZone: trimmed }).format(new Date());
+    Intl.DateTimeFormat("en-GB", { timeZone: trimmed }).format(0);
     return true;
   } catch {
     return false;
@@ -147,32 +148,13 @@ export function formatInstantInTimeZone(iso: string | null | undefined, timeZone
   if (!zone || !isValidIanaTimeZone(zone)) {
     return new Date(ms).toISOString();
   }
-  return new Intl.DateTimeFormat("en-IN", {
-    timeZone: zone,
-    dateStyle: "medium",
-    timeStyle: "short",
-    hourCycle: "h23",
-  }).format(new Date(ms));
+  return formatDisplayDateTime(iso, { timeZone: zone, fallbackTimeZone: "UTC" });
 }
-
-const HEADER_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
 
 /**
  * Drive header dates must match on the server and in the browser.
  * A missing institution zone uses UTC, never the host local zone.
+ * Human text is DD/MM/YY, HH:mm.
  */
 export function formatDriveHeaderInstant(iso: string | null, timeZone: string | null) {
   if (!iso) return "—";
@@ -180,23 +162,10 @@ export function formatDriveHeaderInstant(iso: string | null, timeZone: string | 
   if (Number.isNaN(ms)) return "—";
   const trimmed = timeZone?.trim() ?? "";
   const zone = trimmed && isValidIanaTimeZone(trimmed) ? trimmed : "UTC";
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    day: "numeric",
-    month: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(new Date(ms));
-  const part = (type: Intl.DateTimeFormatPartTypes) =>
-    parts.find((item) => item.type === type)?.value ?? "";
-  const month = HEADER_MONTHS[Number(part("month")) - 1] ?? "";
-  const hour24 = Number(part("hour"));
-  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-  const suffix = hour24 >= 12 ? "PM" : "AM";
-  const minute = part("minute").padStart(2, "0");
-  return `${part("day")} ${month} ${part("year")} • ${hour12}:${minute} ${suffix}`;
+  const date = formatDisplayDate(iso, { timeZone: zone, fallbackTimeZone: "UTC", fallback: "" });
+  const time = formatDisplayTime(iso, { timeZone: zone, fallbackTimeZone: "UTC", fallback: "" });
+  if (!date || !time) return "—";
+  return `${date}, ${time}`;
 }
 
 export function toInstitutionInstant(

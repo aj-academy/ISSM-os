@@ -40,7 +40,8 @@ describe("College OS module gateway contracts", () => {
     expect(placementsLogin).toContain('module="PLACEMENTS"');
     expect(moduleLogin).toContain("LoginForm");
     expect(loginForm).toContain("loginAction");
-    expect(loginAction).toContain("signInWithPassword");
+    expect(loginAction).toContain("signInWithResolvedPassword");
+    expect(read("src/server/auth/password-sign-in.ts")).toContain("supabase.auth.signInWithPassword");
     expect(loginAction).toContain("resolvePostLoginLanding");
     expect(loginAction).not.toMatch(/from\(["']credentials["']\)/);
     expect(loginAction).not.toMatch(/create table.*passwords/i);

@@ -73,6 +73,7 @@ export type AcademicAttendanceSession = {
   submitted_at: string | null;
   created_at: string;
   updated_at: string;
+  scope_id?: string | null;
 };
 
 export type AcademicAttendanceEntry = {
@@ -181,6 +182,7 @@ export type FacultyPeriodClassOption = {
   subjectName: string;
   sectionName: string;
   programmeName: string;
+  batchName: string;
   semesterName: string;
   room: string | null;
   sessionId: string | null;

@@ -69,7 +69,17 @@ function ToneIcon({ tone }: { tone: AcademicToastTone }) {
   );
 }
 
-export function AcademicToastProvider({ children }: { children: ReactNode }) {
+export function AcademicToastProvider({
+  children,
+  defaultDurationMs,
+}: {
+  children: ReactNode;
+  /**
+   * When set, every tone uses this duration unless `push({ durationMs })` overrides.
+   * Admissions mounts a nested provider with 2000ms; Academics/Placements keep defaults.
+   */
+  defaultDurationMs?: number;
+}) {
   const [items, setItems] = useState<ToastItem[]>([]);
   const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -86,7 +96,8 @@ export function AcademicToastProvider({ children }: { children: ReactNode }) {
     (input: AcademicToastInput) => {
       const tone = input.tone ?? "info";
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const durationMs = input.durationMs ?? DEFAULT_DURATION[tone];
+      const durationMs =
+        input.durationMs ?? defaultDurationMs ?? DEFAULT_DURATION[tone];
       setItems((prev) => {
         // One final notification per burst — replace same-tone duplicates with identical message.
         const withoutDup = prev.filter((item) => !(item.tone === tone && item.message === input.message));
@@ -97,7 +108,7 @@ export function AcademicToastProvider({ children }: { children: ReactNode }) {
         timers.current.set(id, timer);
       }
     },
-    [dismiss],
+    [defaultDurationMs, dismiss],
   );
 
   useEffect(() => {
@@ -174,19 +185,40 @@ export function academicFeedbackMessage(
   const raw = (message ?? "").trim();
   if (!raw) return fallback;
   const lower = raw.toLowerCase();
+  // Preserve specific Academic Setup archive / campus / dependency guidance.
+  if (
+    lower.includes("cannot archive") ||
+    lower.includes("cannot deactivate") ||
+    lower.includes("cannot delete") ||
+    lower.includes("deleted successfully") ||
+    lower.includes("archive ") ||
+    lower.includes("archived successfully") ||
+    lower.includes("another campus") ||
+    lower.includes("campus scope") ||
+    lower.includes("active student") ||
+    lower.includes("active faculty") ||
+    lower.includes("active mentor") ||
+    lower.includes("class teacher") ||
+    lower.includes("timetable") ||
+    lower.includes("dependent") ||
+    lower.includes("referenced by other academic") ||
+    lower.includes("manage this record")
+  ) {
+    return raw.length <= 240 ? raw : `${raw.slice(0, 237)}...`;
+  }
   if (
     lower.includes("permission") ||
     lower.includes("forbidden") ||
     lower.includes("unauthorized") ||
     lower.includes("not allowed")
   ) {
-    return "You do not have permission to perform this action.";
+    return "You do not have permission to manage this record.";
   }
   if (lower.includes("duplicate") || lower.includes("already exists") || lower.includes("unique")) {
     return "This record already exists.";
   }
   if (lower.includes("conflict") || lower.includes("overlap")) {
-    return raw.length <= 120 ? raw : "This change conflicts with an existing record.";
+    return raw.length <= 180 ? raw : "This change conflicts with an existing record.";
   }
   if (
     lower.includes("supabase") ||
@@ -198,5 +230,5 @@ export function academicFeedbackMessage(
   ) {
     return fallback;
   }
-  return raw.length <= 160 ? raw : fallback;
+  return raw.length <= 200 ? raw : fallback;
 }

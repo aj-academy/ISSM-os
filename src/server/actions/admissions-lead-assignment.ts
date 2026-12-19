@@ -11,6 +11,8 @@ import {
   upsertAssignmentSettings,
   upsertProgrammeAssignmentRule,
 } from "@/server/services/admissions/lead-assignment";
+import { invalidateAdmissionsReportsForInstitution } from "@/server/services/admissions/reporting";
+import { invalidateWorkloadCountsForInstitution } from "@/server/services/admissions/workload-counts";
 
 export type AdmissionsLeadAssignmentActionResult =
   | { ok: true; message: string; id?: string }
@@ -64,16 +66,27 @@ export async function deactivateProgrammeAssignmentRuleAction(formData: FormData
 
 export async function reassignLeadAction(formData: FormData) {
   const leadId = String(formData.get("leadId") ?? "");
-  return run(
+  const institutionId = String(formData.get("institutionId") ?? "");
+  const res = await run(
     "Lead reassigned.",
     () => reassignLead(formObject(formData)),
     leadId ? [`${LEADS_PATH}/${leadId}`] : [],
   );
+  if (res.ok && institutionId) {
+    invalidateWorkloadCountsForInstitution(institutionId);
+    invalidateAdmissionsReportsForInstitution(institutionId);
+  }
+  return res;
 }
 
 export async function bulkAssignLeadsAction(formData: FormData) {
+  const institutionId = String(formData.get("institutionId") ?? "");
   try {
     const result = await bulkAssignLeads(formObject(formData));
+    if (institutionId) {
+      invalidateWorkloadCountsForInstitution(institutionId);
+      invalidateAdmissionsReportsForInstitution(institutionId);
+    }
     revalidatePath(LEADS_PATH);
     revalidatePath("/admissions/dashboard");
     return {

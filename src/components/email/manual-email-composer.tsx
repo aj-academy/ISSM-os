@@ -322,8 +322,8 @@ function ManualEmailComposerSession({
           <Button
             type="submit"
             disabled={pending || Boolean(result?.ok) || !canQueueSend}
-          >
-            {pending ? "Queueing…" : "Send"}
+           loading={pending} loadingLabel="Queueing…">
+            Send
           </Button>
         </div>
       </form>

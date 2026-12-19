@@ -299,8 +299,8 @@ export function DocumentsSetupPanel({
                 </p>
               ) : null}
               <div className="md:col-span-2">
-                <Button type="submit" disabled={reqPending || activeTypes.length === 0}>
-                  {reqPending ? "Saving…" : "Add requirement"}
+                <Button type="submit" disabled={reqPending || activeTypes.length === 0} loading={reqPending} loadingLabel="Saving…">
+                  Add requirement
                 </Button>
               </div>
             </form>

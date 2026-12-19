@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { toSafeClientError } from "@/lib/errors/app-error";
-import { guardRoleRoute } from "@/server/authz/guard-route";
+import { requireAcademicRole } from "@/server/authz/modules";
 import {
   getStudentImportTemplateCsv,
   getStudentImportTemplateXlsx,
@@ -9,12 +9,13 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  await guardRoleRoute(["SUPER_ADMIN"]);
   try {
+    await requireAcademicRole(["MODULE_ADMIN", "SUPER_ADMIN", "GLOBAL_SUPER_ADMIN"]);
     const url = new URL(request.url);
     const format = (url.searchParams.get("format") ?? "xlsx").toLowerCase();
     if (format === "csv") {
-      return new NextResponse(getStudentImportTemplateCsv(), {
+      const csv = await getStudentImportTemplateCsv();
+      return new NextResponse(csv, {
         status: 200,
         headers: {
           "Content-Type": "text/csv; charset=utf-8",

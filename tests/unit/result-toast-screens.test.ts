@@ -9,7 +9,7 @@ const screens = [
   "src/components/admissions/application-admission-panel.tsx",
   "src/components/admissions/application-assessment-panel.tsx",
   "src/components/admissions/application-counsellor-panel.tsx",
-  "src/components/admissions/application-detail.tsx",
+  "src/components/admissions/application-complete-modal.tsx",
   "src/components/admissions/application-documents-panel.tsx",
   "src/components/admissions/application-eligibility-panel.tsx",
   "src/components/admissions/application-fee-panel.tsx",
@@ -33,7 +33,6 @@ const screens = [
   "src/components/admissions/lead-assign-dialog.tsx",
   "src/components/admissions/lead-assignment-setup-panel.tsx",
   "src/components/admissions/lead-import-batch-detail.tsx",
-  "src/components/admissions/lead-imports-workspace.tsx",
   "src/components/admissions/lead-sources-setup-panel.tsx",
   "src/components/admissions/met-test-editor.tsx",
   "src/components/admissions/met-tests-workspace.tsx",
@@ -71,7 +70,7 @@ function read(path: string) {
 
 describe("result toast screen wiring", () => {
   it("toasts every useActionState on the mutation screens and leaves auth forms alone", () => {
-    expect(screens).toHaveLength(52);
+    expect(screens).toHaveLength(51);
     for (const screen of screens) {
       const source = read(screen);
       const states = source.match(/useActionState\(/g)?.length ?? 0;

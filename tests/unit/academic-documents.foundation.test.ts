@@ -27,13 +27,19 @@ describe("Academic Documents foundation", () => {
     expect(coordinatorNavLinks.find((l) => l.key === "documents")?.href).toBe(
       "/academics/coordinator/documents",
     );
-    expect(facultyNavLinks.find((l) => l.key === "documents")?.href).toBe(
-      "/academics/faculty/documents",
+    expect(facultyNavLinks.find((l) => l.key === "documents")).toBeUndefined();
+    expect(facultyNavLinks.find((l) => l.key === "teaching-materials")?.href).toBe(
+      "/academics/faculty/teaching-materials",
     );
     expect(studentNavLinks.find((l) => l.key === "documents")?.href).toBe(
       "/academics/student/documents",
     );
-    expect(read("src/app/(protected)/faculty/documents/page.tsx")).toContain("DocumentsWorkspace");
+    expect(read("src/app/(protected)/faculty/teaching-materials/page.tsx")).toContain(
+      "FacultyTeachingMaterialsWorkspace",
+    );
+    expect(read("src/app/(protected)/faculty/documents/page.tsx")).toContain(
+      "/academics/faculty/teaching-materials",
+    );
     expect(read("src/app/(protected)/academics/admin/documents/page.tsx")).toContain(
       "ComplianceHub",
     );

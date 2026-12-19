@@ -32,7 +32,7 @@ describe("Faculty self-service personal profile", () => {
     const form = read("src/components/people/faculty-self-profile-form.tsx");
     expect(form).toContain('name="fullName"');
     expect(form).toContain('name="phone"');
-    expect(form).toContain("Save changes");
+    expect(form).toMatch(/Save [Cc]hanges/);
   });
 
   it("migration adds own-update RLS and protects institution fields", () => {

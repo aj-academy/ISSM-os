@@ -1,11 +1,16 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DiscussionInterestSelect } from "@/components/admissions/discussion-interest-select";
 import { Button } from "@/components/ui/button";
-import { AdmissionsField, AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import { discussionInterestLabel } from "@/lib/admissions/discussion-notes";
 import {
   saveCounsellorDiscussionAction,
@@ -21,13 +26,16 @@ export function ApplicationCounsellorPanel({
   institutionId,
   panel,
   canManage,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
   panel: AdmissionApplicationCounsellorPanel;
   canManage: boolean;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const discussion = panel.discussion;
@@ -39,7 +47,7 @@ export function ApplicationCounsellorPanel({
       if (next.ok) {
         setError(null);
         setMessage(next.message);
-        router.refresh();
+        refresh();
       } else {
         setMessage(null);
         setError(next.message);
@@ -62,7 +70,7 @@ export function ApplicationCounsellorPanel({
             {ADMISSION_COUNSELLOR_DISCUSSION_STATUS_LABELS[discussion.status]}
           </strong>
           {discussion.discussed_at
-            ? ` · Completed ${new Date(discussion.discussed_at).toLocaleString()}`
+            ? ` · Completed ${formatDisplayDateTime(discussion.discussed_at)}`
             : null}
         </p>
       ) : (
@@ -85,15 +93,15 @@ export function ApplicationCounsellorPanel({
               name="remarks"
               rows={3}
               defaultValue={discussion?.remarks ?? ""}
-              className="w-full rounded-md border border-[var(--issm-line)] px-3 py-2 text-sm"
+              className={admissionsTextareaClassName}
             />
           </AdmissionsField>
           <div className="flex flex-wrap gap-2 sm:col-span-2">
-            <Button type="submit" name="complete" value="false" disabled={pending} variant="outline">
-              {pending ? "Saving…" : "Save draft"}
+            <Button type="submit" name="complete" value="false" disabled={pending} variant="outline" loading={pending} loadingLabel="Saving…">
+              Save draft
             </Button>
-            <Button type="submit" name="complete" value="true" disabled={pending}>
-              {pending ? "Saving…" : "Complete discussion"}
+            <Button type="submit" name="complete" value="true" disabled={pending} loading={pending} loadingLabel="Saving…">
+              Complete discussion
             </Button>
           </div>
         </form>

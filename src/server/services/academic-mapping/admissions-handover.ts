@@ -16,6 +16,7 @@ import {
   zodFieldErrors,
 } from "@/lib/validation/admissions";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
+import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-soft-desk-campus-scope";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -57,6 +58,18 @@ function mapRpcError(error: { message?: string; code?: string } | null): never {
     message.includes("ADMISSIONS_NOT_FOUND")
   ) {
     throw new AppError("NOT_FOUND", "Handover record was not found.");
+  }
+  if (
+    message.includes("Cross-scope modification is forbidden") ||
+    message.includes("Cross-scope deletion is forbidden") ||
+    message.includes("TEST actors must write within their own private TEST scope") ||
+    message.includes("TEST actors cannot modify unclassified institutional records")
+  ) {
+    throw new AppError(
+      "FORBIDDEN",
+      "This confirmation is outside the Academics actor operational scope. Align TEST scope ownership for the confirmation chain, or activate with an actor that can see that scope. The Auth invitation was not rolled back — retry Enrol & Activate after scope alignment without expecting a new invite.",
+      { fieldErrors: { failureCode: "OPERATIONAL_SCOPE_FORBIDDEN" } },
+    );
   }
   if (message.includes("ACADEMICS_FORBIDDEN") || message.includes("ADMISSIONS_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "You do not have access.");
@@ -493,9 +506,13 @@ export async function listAcademicsAdmissionsHandovers(input: {
   page?: number;
   pageSize?: number;
   campusId?: string | null;
+  expectedCampusId?: unknown;
 }): Promise<AcademicsAdmissionHandoverListResult> {
   requireConfigured();
-  await requireAcademicAdmin();
+  const session = await requireAcademicAdmin();
+  if (input.expectedCampusId !== undefined && input.expectedCampusId !== null) {
+    await assertExpectedSoftDeskCampusScope(session, input.expectedCampusId);
+  }
   const actorCampusId = await resolveActorCampusId();
   void input.campusId;
   const page = Math.max(1, input.page ?? 1);
@@ -760,6 +777,10 @@ export async function activateAdmissionsStudentForAcademics(
     role: "STUDENT",
     actorUserId: session.user.id,
     existingUserId,
+    // Invite may already have succeeded before a later academic RPC failure.
+    // Retries must reuse Auth identity and must not dispatch another email.
+    // Harmless on first-time provision: no existing Auth row means initial invite still runs.
+    reuseInvitedWithoutResend: true,
   });
   if (existingUserId && provisioned.id !== existingUserId) {
     throw new AppError(

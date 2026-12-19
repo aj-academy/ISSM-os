@@ -8,7 +8,7 @@ on:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Single sequential job. Cap the V8 heap below the ~7 GiB runner RAM so
     # tsc/next build can grow without the default ~2 GiB limit aborting the
     # process (exit 134 / Aborted), while leaving headroom for the OS.
@@ -43,6 +43,9 @@ jobs:
       - name: SQL writer guard
         run: npm run test:sql-writer-guard
 
+      - name: Admissions schema compatibility gate
+        run: npm run check:admissions-schema
+
       - name: Production build
         env:
           NODE_OPTIONS: --max-old-space-size=6144
@@ -50,3 +53,9 @@ jobs:
 
       - name: Client bundle secret scan
         run: npm run check:bundle-secrets
+
+      - name: Install Playwright Chromium
+        run: npx playwright install chromium --with-deps
+
+      - name: Browser timetable regression
+        run: npx playwright test tests/e2e/timetable.spec.ts tests/e2e/timetable-allocation.spec.ts

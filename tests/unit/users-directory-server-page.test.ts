@@ -245,7 +245,10 @@ describe("Users directory server wiring", () => {
     expect(page.match(/listOperationalPlatformUsers\(/g)).toHaveLength(1);
     expect(page).not.toContain("listAllOperationalPlatformUsers");
     expect(page).not.toContain("maxPages");
-    expect(page).not.toContain("listPlatformUsers(");
+    // Module Admins category may call listPlatformUsers for assign candidates;
+    // the default Users directory must stay on the paged operational loader.
+    expect(page).toContain('category === "module-admins"');
+    expect(page).toContain("listPlatformUsers(500)");
     expect(page).toContain("parseUsersDirectoryQuery");
     expect(page).toContain("guardGlobalSuperAdminRoute");
     expect(workspace).toContain('mode="server"');

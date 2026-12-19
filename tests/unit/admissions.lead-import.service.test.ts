@@ -22,6 +22,8 @@ const FRIENDLY_TEMPLATE_HEADERS = [
   "Name",
   "Mobile Number",
   "Email",
+  "College Name",
+  "College Degree / Dept",
   "Programme",
   "Offering",
   "Lead Source",
@@ -35,7 +37,7 @@ describe("admissions bulk lead import service", () => {
       expect(service).toContain(`"${header}"`);
     }
     const csv = toCsv(FRIENDLY_TEMPLATE_HEADERS, [
-      ["Ravi", "9361489738", "", "", "", "", "", ""],
+      ["Ravi", "9361489738", "", "", "", "", "", "", "", ""],
     ]);
     const rows = parseCsv(csv);
     expect(rows).toHaveLength(1);
@@ -63,7 +65,7 @@ describe("admissions bulk lead import service", () => {
   });
 
   it("gates preview/confirm behind the lead-ops manager guard and reuses the shared file parser", () => {
-    expect(service).toContain("requireAdmissionsLeadOpsManager");
+    expect(service).toContain("requireAdmissionsBulkLeadImporter");
     expect(service).toContain("parseImportFile");
     expect(service).toContain('from "@/server/services/imports/parse-file"');
   });
@@ -112,15 +114,15 @@ describe("admissions bulk lead import service", () => {
     expect(service).not.toContain("arrayBuffer()");
   });
 
-  it("imports only VALID rows on confirm via common intake engine, continues past per-row failures, and never hard-deletes", () => {
+  it("imports VALID rows via set-based chunk RPC and never hard-deletes leads", () => {
     const chunks = readFileSync("src/server/services/admissions/lead-import-chunks.ts", "utf8");
     expect(service).toContain("processLeadImportChunk");
-    expect(chunks).toContain('.eq("status", "VALID")');
-    expect(chunks).toContain('status: "SKIPPED"');
-    expect(chunks).toContain("processAdmissionLeadIntake");
-    expect(chunks).toContain('provider: "MANUAL_IMPORT"');
-    expect(service).not.toMatch(/\.delete\(/);
+    expect(chunks).toContain("admissions_bulk_import_process_valid_chunk");
+    expect(chunks).toContain("processPreviewDuplicateRows");
+    // Preview may clean orphan import_rows after a failed insert — never admission_leads.
+    expect(service).not.toMatch(/admission_leads[\s\S]{0,120}\.delete\(/);
     expect(chunks).not.toMatch(/\.delete\(/);
+    expect(service).toContain("ROW_INSERT_FAILED");
   });
 
   it("does not build WhatsApp/email/finance integrations inside the import service", () => {
@@ -133,7 +135,7 @@ describe("admissions bulk lead import service", () => {
   it("wraps preview/confirm/export in safe server actions with FormData", () => {
     expect(actions).toContain("previewLeadImportAction");
     expect(actions).toContain("confirmLeadImportAction");
-    expect(actions).toContain("exportLeadImportRejectedCsvAction");
+    expect(actions).toContain("deleteLeadImportBatchesAction");
     expect(actions).toContain("toSafeClientError");
     expect(actions).toContain("revalidatePath");
   });

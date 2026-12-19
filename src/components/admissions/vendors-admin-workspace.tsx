@@ -1,4 +1,6 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
 import { MoreHorizontal, Plus, RefreshCw } from "lucide-react";
@@ -91,11 +93,7 @@ function vendorStatusTone(status: VendorMasterStatus) {
 function formatDate(value: string | null | undefined) {
   if (!value) return "—";
   try {
-    return new Intl.DateTimeFormat("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    }).format(new Date(value));
+    return formatDisplayDate(value);
   } catch {
     return "—";
   }
@@ -1128,7 +1126,7 @@ function VendorFormModal({
             disabled={pending}
             className="rounded-md border border-[#d7e0ea] px-3 py-2 text-xs font-semibold"
           >
-            {pending ? "Saving…" : "Save Vendor"}
+            <IssmPendingLabel pending={pending} label="Saving…">Save Vendor</IssmPendingLabel>
           </button>
           {mode === "create" ? (
             <button
@@ -1149,7 +1147,7 @@ function VendorFormModal({
                 })();
               }}
             >
-              {pending ? "Working…" : "Save & Create Login"}
+              <IssmPendingLabel pending={pending} label="Working…">{"Save & Create Login"}</IssmPendingLabel>
             </button>
           ) : null}
         </div>

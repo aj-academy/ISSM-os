@@ -6,10 +6,14 @@ export function resolveEffectiveOccurrences(input: {
   exceptions: ConflictException[];
   dates: string[];
   labels: Map<string, TimetableClassLabel>;
+  includeStatuses?: Array<ConflictEntry["status"]>;
 }): EffectiveOccurrence[] {
+  const allowedStatuses = new Set(
+    input.includeStatuses?.length ? input.includeStatuses : (["PUBLISHED"] as const),
+  );
   const occurrences: EffectiveOccurrence[] = [];
   for (const entry of input.entries) {
-    if (entry.status !== "PUBLISHED") {
+    if (entry.status === "ARCHIVED" || !allowedStatuses.has(entry.status)) {
       continue;
     }
     const label = input.labels.get(entry.id);
@@ -31,12 +35,14 @@ export function resolveEffectiveOccurrences(input: {
         endTime: exception?.type === "RESCHEDULED" && exception.endTime ? exception.endTime : entry.endTime,
         room: exception?.type === "RESCHEDULED" ? (exception.room ?? entry.room) : entry.room,
         status,
+        publicationStatus: entry.status === "DRAFT" ? "DRAFT" : "PUBLISHED",
         subjectName: label?.subjectName ?? "Subject",
         facultyName: label?.facultyName ?? "Faculty",
         programmeName: label?.programmeName ?? "Programme",
         batchName: label?.batchName ?? "Batch",
         semesterName: label?.semesterName ?? "Semester",
         sectionName: label?.sectionName ?? "Section",
+        campusName: label?.campusName ?? null,
       });
     }
   }

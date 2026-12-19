@@ -75,7 +75,7 @@ describe("manual email composer policy", () => {
 });
 
 describe("enquiry acknowledgement defaults", () => {
-  it("ships LEAD_CREATED enquiry ack, MANUAL_CUSTOM_EMAIL shell, and SMTP_LIVE_QA diagnostic", () => {
+  it("keeps the enquiry template available without an automatic lead creation rule", () => {
     expect(
       ADMISSION_DEFAULT_AUTOMATION_RULES.some(
         (rule) =>
@@ -83,7 +83,7 @@ describe("enquiry acknowledgement defaults", () => {
           rule.templateCode === "ENQUIRY_ACKNOWLEDGEMENT" &&
           rule.recipientType === "LEAD",
       ),
-    ).toBe(true);
+    ).toBe(false);
     const ack = ADMISSION_DEFAULT_TEMPLATES.find((t) => t.code === "ENQUIRY_ACKNOWLEDGEMENT");
     const custom = ADMISSION_DEFAULT_TEMPLATES.find((t) => t.code === "MANUAL_CUSTOM_EMAIL");
     const diagnostic = ADMISSION_DEFAULT_TEMPLATES.find((t) => t.code === "SMTP_LIVE_QA");

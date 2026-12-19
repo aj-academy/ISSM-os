@@ -30,6 +30,31 @@ function requireConfigured() {
   }
 }
 
+function assertTimetableDbWriteError(
+  error: { code?: string | null; message?: string | null },
+  operation: string,
+): never {
+  logger.error(operation, { code: error.code });
+  const message = error.message ?? "";
+  if (message.includes("TIMETABLE_PUBLISHED_PROTECTED")) {
+    throw new AppError(
+      "CONFLICT",
+      "A published class already occupies this period. Nothing was saved.",
+    );
+  }
+  if (
+    error.code === "23P01" ||
+    message.includes("TIMETABLE_SLOT_CONFLICT") ||
+    message.includes("TIMETABLE_CONFLICT")
+  ) {
+    throw new AppError("CONFLICT", "A period conflict was found. Nothing was saved.");
+  }
+  if (error.code === "42501" || message.includes("TIMETABLE_FORBIDDEN")) {
+    throw new AppError("FORBIDDEN", "You cannot change the timetable.");
+  }
+  throw new AppError("INTERNAL_ERROR");
+}
+
 function actorRole(roles: string[]): "SUPER_ADMIN" | "FACULTY_COORDINATOR" {
   return roles.includes("SUPER_ADMIN") ? "SUPER_ADMIN" : "FACULTY_COORDINATOR";
 }
@@ -215,8 +240,7 @@ export async function createTimetableDraft(input: unknown, requestedInstitutionI
     .select("*")
     .single();
   if (error) {
-    logger.error("Timetable create failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR");
+    assertTimetableDbWriteError(error, "Timetable create failed");
   }
   await writeAuditLog({
     institutionId,
@@ -320,7 +344,7 @@ export async function updateTimetableEntry(input: unknown, requestedInstitutionI
     .select("*")
     .maybeSingle();
   if (error) {
-    throw new AppError("INTERNAL_ERROR");
+    assertTimetableDbWriteError(error, "Timetable update failed");
   }
   if (!data) {
     throw new AppError("CONFLICT", "The timetable was changed by another user. Refresh and try again.");
@@ -428,7 +452,7 @@ export async function archiveTimetableEntry(input: unknown) {
     .select("*")
     .maybeSingle();
   if (error) {
-    throw new AppError("INTERNAL_ERROR");
+    assertTimetableDbWriteError(error, "Timetable update failed");
   }
   if (!data) {
     throw new AppError("CONFLICT", "The timetable was changed by another user. Refresh and try again.");
@@ -476,7 +500,7 @@ export async function countFuturePublishedForAssignment(assignmentId: string, as
     .eq("faculty_assignment_id", assignmentId)
     .eq("status", "PUBLISHED");
   if (error) {
-    throw new AppError("INTERNAL_ERROR");
+    assertTimetableDbWriteError(error, "Timetable update failed");
   }
   return (data ?? []).filter((row) => {
     if (row.schedule_type === "ONE_OFF") {

@@ -8,6 +8,7 @@
  * - cohort: outcomes for a fixed starting population (not used for mixed stocks)
  */
 
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import { addCivilDays } from "@/lib/timetable/day-of-week";
 import { utcIsoToCivilDateTime } from "@/lib/placement/institution-datetime";
 
@@ -37,7 +38,7 @@ export type GrowthTrendPoint = {
 };
 
 export type PeriodDelta = {
-  current: number;
+  current: number | null;
   previous: number | null;
   absoluteChange: number | null;
   percentChange: number | null;
@@ -105,7 +106,19 @@ export function previousCivilWindow(input: {
   return { fromCivil: prevFrom, toCivil: prevTo };
 }
 
-export function computePeriodDelta(current: number, previous: number | null | undefined): PeriodDelta {
+export function computePeriodDelta(
+  current: number | null | undefined,
+  previous: number | null | undefined,
+): PeriodDelta {
+  if (current === null || current === undefined || !Number.isFinite(current)) {
+    return {
+      current: null,
+      previous: null,
+      absoluteChange: null,
+      percentChange: null,
+      available: false,
+    };
+  }
   if (previous === null || previous === undefined || !Number.isFinite(previous)) {
     return {
       current,
@@ -132,7 +145,7 @@ export function computePeriodDelta(current: number, previous: number | null | un
 }
 
 export function formatPeriodDelta(delta: PeriodDelta): string {
-  if (!delta.available || delta.absoluteChange === null) return "No prior period";
+  if (!delta.available || delta.absoluteChange === null || delta.current === null) return "No prior period";
   const sign = delta.absoluteChange > 0 ? "+" : "";
   if (delta.percentChange === null) {
     return `${sign}${delta.absoluteChange} vs prior (prior was 0)`;
@@ -161,10 +174,9 @@ function labelForBucket(key: string, granularity: GrowthGranularity): string {
     });
   }
   if (granularity === "week") {
-    return `Week of ${key.slice(8)}/${key.slice(5, 7)}`;
+    return `Week of ${formatDisplayDate(key)}`;
   }
-  const [, m, d] = key.split("-");
-  return `${d}/${m}`;
+  return formatDisplayDate(key);
 }
 
 /**

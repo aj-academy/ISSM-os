@@ -1,5 +1,8 @@
 import { AssessmentDetailView } from "@/components/academic-assessments/assessment-views";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { ADMIN_ASSESSMENTS_PATH, parseAssessmentDialogAction } from "@/lib/academic/assessment-ui";
+import { adminAssessmentsSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import {
   academicAssessmentActionHandlers,
 } from "@/server/actions/academic-assessment-handlers";
@@ -22,6 +25,12 @@ export default async function AdminAssessmentDetailPage({
   const data = await loadAssessmentDetailPage(session, id);
 
   return (
+    <AcademicsDeskPageChrome
+      title="Assessment"
+      backFallbackHref={academicsPath("/academics/admin")}
+      subnavItems={adminAssessmentsSubnav()}
+      subnavAriaLabel="Assessments"
+    >
       <AssessmentDetailView
         role="ACADEMIC_ADMIN"
         basePath={ADMIN_ASSESSMENTS_PATH}
@@ -33,5 +42,6 @@ export default async function AdminAssessmentDetailPage({
         handlers={academicAssessmentActionHandlers}
         {...data}
       />
+    </AcademicsDeskPageChrome>
   );
 }

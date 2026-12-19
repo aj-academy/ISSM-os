@@ -1,6 +1,8 @@
 import "server-only";
 
 import { cookies } from "next/headers";
+import { classifySessionProbeError, isTransientSessionFailure } from "@/lib/auth/session-validation";
+import { AppError } from "@/lib/errors/app-error";
 import {
   SESSION_ACTIVITY_COOKIE,
   SESSION_STARTED_COOKIE,
@@ -19,6 +21,7 @@ type AuthSessionReader = {
       data: {
         session: { access_token: string; user: { id: string } } | null;
       };
+      error?: unknown;
     }>;
   };
 };
@@ -54,9 +57,35 @@ function signingSecret() {
 export async function resolveAuthSessionIdentity(
   supabase: AuthSessionReader,
 ): Promise<AuthSessionIdentity | null> {
+  const { withBoundedRetry } = await import("@/lib/network/bounded-retry");
+  let lastResult: Awaited<ReturnType<AuthSessionReader["auth"]["getSession"]>> | null = null;
   const {
     data: { session },
-  } = await supabase.auth.getSession();
+    error,
+  } = await withBoundedRetry(
+    async () => {
+      const res = await supabase.auth.getSession();
+      lastResult = res;
+      if (res.error && isTransientSessionFailure(classifySessionProbeError(res.error))) {
+        throw Object.assign(new Error("session_transient"), { code: "SESSION_TRANSIENT" });
+      }
+      return res;
+    },
+    {
+      attempts: 2,
+      baseDelayMs: 250,
+      shouldRetry: (err: unknown) =>
+        Boolean(
+          err &&
+            typeof err === "object" &&
+            "code" in err &&
+            (err as { code?: unknown }).code === "SESSION_TRANSIENT",
+        ),
+    },
+  ).catch(() => lastResult ?? { data: { session: null }, error: new Error("session_transient") });
+  if (error && isTransientSessionFailure(classifySessionProbeError(error))) {
+    throw new AppError("INTERNAL_ERROR", "Authentication service temporarily unavailable. Please retry.", { cause: error });
+  }
   if (!session?.access_token || !session.user?.id) return null;
   const claims = readAccessTokenClaims(session.access_token);
   const sessionId = claims.sessionId;

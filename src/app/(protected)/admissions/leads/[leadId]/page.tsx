@@ -1,12 +1,13 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { notFound } from "next/navigation";
 import { AdmissionsLeadDetail } from "@/components/admissions/lead-detail";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { getServerEnv } from "@/lib/env/server";
 import { isAppError } from "@/lib/errors/app-error";
 import {
   ADMISSIONS_STAFF_ROLE_LABELS,
-  admissionLeadDisplayName,
   type AdmissionCommunicationJob,
 } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
@@ -23,10 +24,12 @@ import {
 import { listCallsForLead } from "@/server/services/admissions/lead-calls";
 import { listTasksForLead } from "@/server/services/admissions/crm-tasks";
 import {
+  getLeadCrmSnapshot,
   listCrmEvents,
   listIntakeReceiptsForLead,
 } from "@/server/services/admissions/crm-events";
 import {
+  listLeadPrimarySourceChanges,
   listLeadSourceAttributions,
   listLeadSources,
 } from "@/server/services/admissions/lead-sources";
@@ -34,7 +37,7 @@ import { getWhatsAppComposerCapability } from "@/server/services/admissions/comm
 
 export const dynamic = "force-dynamic";
 
-export default async function AdmissionsLeadDetailPage({
+async function AdmissionsLeadDetailStream({
   params,
 }: {
   params: Promise<{ leadId: string }>;
@@ -68,103 +71,145 @@ export default async function AdmissionsLeadDetailPage({
     >
   > = null;
   let sourceAttributions: Awaited<ReturnType<typeof listLeadSourceAttributions>> = [];
+  let primarySourceChanges: Awaited<ReturnType<typeof listLeadPrimarySourceChanges>> = [];
   let activeSources: Awaited<ReturnType<typeof listLeadSources>> = [];
   let timeZone: string | null = null;
   let whatsAppProviderConfigured = false;
 
   try {
-    lead = await getLead(leadId);
+    const canAssign = ctx.canAssignLeads || ctx.canManageLeadOps;
+    const canConvert = ctx.canManageApplications;
+
+    const leadPromise = getLead(leadId);
+    const duplicatesPromise = canConvert
+      ? leadPromise.then((resolvedLead) =>
+          ["CONVERTED", "CLOSED", "NOT_INTERESTED"].includes(resolvedLead.status)
+            ? { applicants: [] as Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] }
+            : searchLeadDuplicates({
+                mobile: resolvedLead.mobile,
+                email: resolvedLead.email,
+              }),
+        )
+      : Promise.resolve({
+          applicants: [] as Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"],
+        });
+    const commHistoryPromise = ctx.studentCommunication.canViewStudentCommunicationHistory
+      ? import("@/server/services/admissions/communications/student-record-email")
+          .then(({ listStudentRecordCommunicationHistory }) =>
+            listStudentRecordCommunicationHistory({ leadId, limit: 20 }),
+          )
+          .catch(() => [] as AdmissionCommunicationJob[])
+      : Promise.resolve([] as AdmissionCommunicationJob[]);
+    const whatsappTemplatesPromise = ctx.canManageLeadOps
+      ? import("@/server/services/admissions/communications/templates")
+          .then(({ listCommunicationTemplates }) =>
+            listCommunicationTemplates({ channel: "WHATSAPP", activeOnly: true }),
+          )
+          .then((templates) => templates.filter((t) => Boolean(t.whatsapp_template_name)))
+          .catch(() => [] as typeof whatsappTemplates)
+      : Promise.resolve([] as typeof whatsappTemplates);
+    const whatsappConsentPromise = ctx.canManageLeadOps
+      ? import("@/server/services/admissions/communications/whatsapp-consent")
+          .then(({ getWhatsAppConsentForLead }) => getWhatsAppConsentForLead(leadId))
+          .then((consent) => consent?.status ?? null)
+          .catch(() => null)
+      : Promise.resolve(null);
+    const whatsappInboxPromise = ctx.canManageLeadOps
+      ? import("@/server/services/admissions/communications/whatsapp-inbox")
+          .then(({ getWhatsAppLeadInboxSummary }) => getWhatsAppLeadInboxSummary(leadId))
+          .catch(() => null)
+      : Promise.resolve(null);
+
     const [
-      followupRows,
+      resolvedLead,
+      snapshot,
       staff,
       offerings,
       offeringUnivRows,
       duplicates,
-      events,
-      callRows,
-      taskRows,
-      crmEventRows,
       receiptRows,
       attributionRows,
       catalogueSources,
+      primaryChangeRows,
       zone,
       whatsAppCapability,
+      commHistoryRows,
+      waTemplates,
+      waConsent,
+      waInbox,
     ] = await Promise.all([
+      leadPromise,
+      getLeadCrmSnapshot(leadId, { eventLimit: 100 }),
+      canAssign
+        ? listAssignableLeadStaff({ includeWorkloadCounts: false })
+        : Promise.resolve([] as Awaited<ReturnType<typeof listAssignableLeadStaff>>),
+      canConvert
+        ? listOpenOfferingsForApplications()
+        : Promise.resolve([] as Awaited<ReturnType<typeof listOpenOfferingsForApplications>>),
+      canConvert
+        ? listActiveOfferingUniversityOptions()
+        : Promise.resolve([] as Awaited<ReturnType<typeof listActiveOfferingUniversityOptions>>),
+      duplicatesPromise,
+      ctx.canManageLeadOps ? listIntakeReceiptsForLead(leadId) : Promise.resolve([]),
+      listLeadSourceAttributions(leadId).catch(() => []),
+      ctx.canManageLeadSources
+        ? listLeadSources({ activeOnly: false }).catch(() => [])
+        : Promise.resolve([]),
+      listLeadPrimarySourceChanges(leadId).catch(() => []),
+      getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
+      getWhatsAppComposerCapability().catch(() => ({
+        channelEnabled: false,
+        secretsConfigured: false,
+        providerConfigured: false,
+      })),
+      commHistoryPromise,
+      whatsappTemplatesPromise,
+      whatsappConsentPromise,
+      whatsappInboxPromise,
+    ]);
+
+    lead = resolvedLead;
+    if (snapshot) {
+      followups = snapshot.followups.map((row) => ({
+        ...row,
+        created_by_name: row.created_by_name ?? null,
+      }));
+      calls = snapshot.calls.map((row) => ({
+        ...row,
+        staff_name: row.staff_name ?? null,
+      }));
+      tasks = snapshot.tasks;
+      crmEvents = snapshot.crmEvents;
+      assignmentEvents = snapshot.assignmentEvents;
+    } else {
+      const [followupRows, events, callRows, taskRows, crmEventRows] = await Promise.all([
         listLeadFollowups(leadId),
-        listAssignableLeadStaff(),
-        listOpenOfferingsForApplications(),
-        listActiveOfferingUniversityOptions(),
-        searchLeadDuplicates({
-          mobile: lead.mobile,
-          email: lead.email,
-        }),
         listAssignmentEvents(leadId),
         listCallsForLead({ leadId }),
         listTasksForLead(leadId),
         listCrmEvents(leadId),
-        listIntakeReceiptsForLead(leadId),
-        listLeadSourceAttributions(leadId).catch(() => []),
-        listLeadSources({ activeOnly: false }).catch(() => []),
-        getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
-        getWhatsAppComposerCapability().catch(() => ({
-          channelEnabled: false,
-          secretsConfigured: false,
-          providerConfigured: false,
-        })),
       ]);
-    followups = followupRows;
+      followups = followupRows;
+      assignmentEvents = events;
+      calls = callRows;
+      tasks = taskRows;
+      crmEvents = crmEventRows;
+    }
+
+    matchingApplicants = duplicates.applicants;
     staffOptions = staff;
     openOfferings = offerings;
     offeringUniversities = offeringUnivRows;
-    matchingApplicants = duplicates.applicants;
-    assignmentEvents = events;
-    calls = callRows;
-    tasks = taskRows;
-    crmEvents = crmEventRows;
     intakeReceipts = receiptRows;
     sourceAttributions = attributionRows;
+    primarySourceChanges = primaryChangeRows;
     activeSources = catalogueSources;
     timeZone = zone;
     whatsAppProviderConfigured = whatsAppCapability.providerConfigured;
-    if (ctx.studentCommunication.canViewStudentCommunicationHistory) {
-      try {
-        const { listStudentRecordCommunicationHistory } = await import(
-          "@/server/services/admissions/communications/student-record-email"
-        );
-        communicationJobs = await listStudentRecordCommunicationHistory({ leadId, limit: 20 });
-      } catch {
-        communicationJobs = [];
-      }
-    }
-    if (ctx.canManageLeadOps) {
-      try {
-        const { listCommunicationTemplates } = await import(
-          "@/server/services/admissions/communications/templates"
-        );
-        const { getWhatsAppConsentForLead } = await import(
-          "@/server/services/admissions/communications/whatsapp-consent"
-        );
-        const [templates, consent] = await Promise.all([
-          listCommunicationTemplates({ channel: "WHATSAPP", activeOnly: true }),
-          getWhatsAppConsentForLead(leadId),
-        ]);
-        whatsappTemplates = templates.filter((t) => Boolean(t.whatsapp_template_name));
-        whatsappConsentStatus = consent?.status ?? null;
-      } catch {
-        whatsappTemplates = [];
-        whatsappConsentStatus = null;
-      }
-    }
-    if (ctx.canManageLeadOps) {
-      try {
-        const { getWhatsAppLeadInboxSummary } = await import(
-          "@/server/services/admissions/communications/whatsapp-inbox"
-        );
-        whatsappInboxSummary = await getWhatsAppLeadInboxSummary(leadId);
-      } catch {
-        whatsappInboxSummary = null;
-      }
-    }
+    communicationJobs = commHistoryRows;
+    whatsappTemplates = waTemplates;
+    whatsappConsentStatus = waConsent;
+    whatsappInboxSummary = waInbox;
   } catch (error) {
     if (isAppError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR")) {
       notFound();
@@ -179,55 +224,68 @@ export default async function AdmissionsLeadDetailPage({
         ? "Admin"
         : ADMISSIONS_STAFF_ROLE_LABELS[ctx.admissionsRole];
 
-  const leadName = admissionLeadDisplayName(lead);
+  return (
+    <AdmissionsLeadDetail
+      lead={lead}
+      followups={followups}
+      calls={calls}
+      tasks={tasks}
+      matchingApplicants={matchingApplicants}
+      staffOptions={staffOptions}
+      openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
+      offeringUniversities={offeringUniversities}
+      institutionId={ctx.session.user.institution_id}
+      canManageLeads={ctx.canManageLeads}
+      canManageApplications={ctx.canManageApplications}
+      canManageLeadOps={ctx.canManageLeadOps}
+      canAssignLeads={ctx.canAssignLeads}
+      canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
+      canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
+      canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
+      institutionSenderLabel={(() => {
+        const emailFrom = getServerEnv().EMAIL_FROM?.trim() ?? "";
+        return emailFrom.includes("@") ? emailFrom : "Institution admissions sender";
+      })()}
+      canViewCommunicationHistory={ctx.studentCommunication.canViewStudentCommunicationHistory}
+      canManageLeadSources={ctx.canManageLeadSources}
+      assignmentEvents={assignmentEvents}
+      crmEvents={crmEvents}
+      intakeReceipts={intakeReceipts}
+      sourceAttributions={sourceAttributions}
+      primarySourceChanges={primarySourceChanges.map((row) => ({
+        id: row.id,
+        fromLabel: row.old_source_name,
+        toLabel: row.new_source_name,
+        reason: row.reason,
+        changedBy: row.changed_by_name,
+        changedAt: row.changed_at,
+      }))}
+      activeSources={activeSources}
+      communicationJobs={communicationJobs}
+      whatsappTemplates={whatsappTemplates}
+      whatsappConsentStatus={whatsappConsentStatus}
+      whatsappInboxSummary={whatsappInboxSummary}
+      roleLabel={roleLabel}
+      timeZone={timeZone}
+      whatsAppProviderConfigured={whatsAppProviderConfigured}
+    />
+  );
+}
 
+export default async function AdmissionsLeadDetailPage({
+  params,
+}: {
+  params: Promise<{ leadId: string }>;
+}) {
   return (
     <>
       <ShellPageChrome
-        pageTitle={leadName || lead.lead_number}
-        breadcrumbs={[
-          { label: "Leads", href: "/admissions/leads" },
-          { label: lead.lead_number },
-        ]}
+        pageTitle="Lead"
+        breadcrumbs={[{ label: "Leads", href: "/admissions/leads" }, { label: "Detail" }]}
       />
-
-
-      <AdmissionsLeadDetail
-        lead={lead}
-        followups={followups}
-        calls={calls}
-        tasks={tasks}
-        matchingApplicants={matchingApplicants}
-        staffOptions={staffOptions}
-        openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
-        offeringUniversities={offeringUniversities}
-        institutionId={ctx.session.user.institution_id}
-        canManageLeads={ctx.canManageLeads}
-        canManageApplications={ctx.canManageApplications}
-        canManageLeadOps={ctx.canManageLeadOps}
-        canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
-        canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
-        canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
-        institutionSenderLabel={(() => {
-          const emailFrom = getServerEnv().EMAIL_FROM?.trim() ?? "";
-          return emailFrom.includes("@") ? emailFrom : "Institution admissions sender";
-        })()}
-        canViewCommunicationHistory={ctx.studentCommunication.canViewStudentCommunicationHistory}
-        canManageLeadSources={ctx.canManageLeadSources}
-        assignmentEvents={assignmentEvents}
-        crmEvents={crmEvents}
-        intakeReceipts={intakeReceipts}
-        sourceAttributions={sourceAttributions}
-        activeSources={activeSources}
-        communicationJobs={communicationJobs}
-        whatsappTemplates={whatsappTemplates}
-        whatsappConsentStatus={whatsappConsentStatus}
-        whatsappInboxSummary={whatsappInboxSummary}
-        roleLabel={roleLabel}
-        timeZone={timeZone}
-        whatsAppProviderConfigured={whatsAppProviderConfigured}
-      />
-    
+      <Suspense fallback={<AdmissionsRoutePending label="Opening lead…" />}>
+        <AdmissionsLeadDetailStream params={params} />
+      </Suspense>
     </>
   );
 }

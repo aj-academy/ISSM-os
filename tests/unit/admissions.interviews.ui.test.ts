@@ -14,14 +14,16 @@ const detailWorkspace = read("src/components/admissions/interview-detail-workspa
 const detailPage = read(
   "src/app/(protected)/admissions/applications/[applicationId]/page.tsx",
 );
+const tabLoader = read("src/server/services/admissions/application-detail-tab.ts");
 const settingsPage = read("src/app/(protected)/admissions/settings/page.tsx");
 const interviewsPage = read("src/app/(protected)/admissions/interviews/page.tsx");
 
 describe("admissions interview UI contracts", () => {
   it("shows interview panel on application detail with schedule lifecycle", () => {
-    expect(detailPage).toContain("getApplicationInterviewPanel");
+    expect(detailPage).toContain("deferTabPanels");
     expect(detailPage).toContain("canScheduleInterviews");
     expect(detailPage).toContain("canManageInterviews");
+    expect(tabLoader).toContain("getApplicationInterviewPanel");
     expect(detail).toContain("ApplicationInterviewPanel");
     expect(panel).toContain("Schedule interview");
     expect(panel).toContain("ADMISSION_INTERVIEW_STATUS_LABELS");
@@ -37,15 +39,14 @@ describe("admissions interview UI contracts", () => {
     expect(settingsPage).toContain("listInterviewCriteriaForRound");
     expect(setup).toContain("Interview rounds");
     expect(setup).toContain("scoring criteria");
-    expect(interviewsPage).toContain("InterviewsWorkspace");
+    expect(interviewsPage).toContain("AdmissionsInterviewsWorkspace");
     expect(interviewsPage).toContain("listInterviews");
-    expect(workspace).toContain("Interviews");
+    expect(workspace).toContain("IssmDataTable");
     expect(workspace).toContain("Interviewer");
     expect(workspace).toContain("Round");
-    expect(workspace).toContain(">Date<");
-    expect(workspace).toContain(">Time<");
-    expect(workspace).toContain('role="tablist"');
-    expect(workspace).toContain("cards=");
+    expect(workspace).toContain('label: "Date"');
+    expect(workspace).toContain('label: "Time"');
+    expect(workspace).toContain("AdmissionsProcessDeskChrome");
     expect(detailWorkspace).toContain("Finalize interview");
     expect(detailWorkspace).toContain("Submit evaluation");
   });

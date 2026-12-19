@@ -260,7 +260,10 @@ describe("campus oversight security", () => {
       code: "FORBIDDEN",
     });
     const denied = await setCampusViewAction(ALU);
-    expect(denied).toEqual({ ok: false, message: "You do not have access." });
+    expect(denied).toEqual({
+      ok: false,
+      message: "Campus switching is only available for multi-campus staff.",
+    });
     expect(state.queries.map((query) => query.table)).not.toContain("campuses");
     expect(state.rpcs).toEqual([]);
 

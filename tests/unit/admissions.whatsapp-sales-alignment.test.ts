@@ -30,10 +30,25 @@ describe("WhatsApp sales vs automation product alignment", () => {
   it("Lead Desk uses wa.me and tel: contact actions (not profile navigation for Call)", () => {
     const desk = read("src/components/admissions/leads-workspace.tsx");
     const contacts = read("src/components/admissions/lead-list-contact-actions.tsx");
-    expect(desk).toContain("LeadListContactActions");
+    // Desk Actions column is Dashboard/Convert/Delete; dialler helpers remain for Lead Dashboard / post-call host.
+    expect(desk).toContain("LeadDeskRowActions");
     expect(desk).not.toMatch(/href=\{`\/admissions\/leads\/\$\{lead\.id\}#lead-calls`\}/);
     expect(contacts).toContain("whatsappHref");
     expect(contacts).toContain("telHref");
+    expect(contacts).toContain("writeLeadPostCallPending");
+    expect(desk).toContain("LeadListPostCallHost");
+    const postCall = read("src/components/admissions/lead-list-call-outcome-modal.tsx");
+    expect(postCall).toContain('label="Call outcome"');
+    expect(postCall).toContain('label="Notes"');
+    expect(postCall).toContain('label="Lead status"');
+    expect(postCall).toContain('label="Priority"');
+    expect(postCall).toContain("logLeadListCallOutcomeAction");
+    expect(postCall).not.toContain("Primary objection");
+    expect(postCall).not.toContain("Schedule follow-up");
+    expect(postCall).not.toContain("Lead stage");
+    const crmActions = read("src/server/actions/admissions-crm.ts");
+    expect(crmActions).toContain("logLeadListCallOutcomeAction");
+    expect(crmActions).toContain("if (!options?.clientManaged)");
   });
 
   it("Lead Profile external WhatsApp is labeled Open WhatsApp and inbox is Lead Ops only", () => {
@@ -46,7 +61,8 @@ describe("WhatsApp sales vs automation product alignment", () => {
     );
     expect(profile).toContain("canManageLeadOps && whatsappInboxSummary");
     expect(profile).toContain("WhatsAppManualComposer");
-    expect(profile).toMatch(/canManageLeadOps \? \(\s*<WhatsAppManualComposer/);
+    expect(profile).toContain("canManageLeadOps");
+    expect(profile).toContain("templateWhatsAppOpen");
     expect(profile).not.toContain("Open wa.me");
   });
 

@@ -144,8 +144,8 @@ export function SubjectSyllabusModal({
             Close
           </Button>
           {editing ? (
-            <Button type="button" size="compact" onClick={save} disabled={pending || loading}>
-              {pending ? "Saving..." : "Save syllabus"}
+            <Button type="button" size="compact" onClick={save} disabled={pending || loading} loading={pending} loadingLabel="Saving...">
+              Save syllabus
             </Button>
           ) : null}
         </>

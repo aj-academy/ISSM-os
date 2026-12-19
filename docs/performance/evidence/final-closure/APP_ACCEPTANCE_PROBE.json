@@ -1,0 +1,314 @@
+{
+  "app": "http://localhost:3016",
+  "health": {
+    "status": 200,
+    "body": "{\"status\":\"ok\"}"
+  },
+  "roles": {
+    "ALU_ADMIN": {
+      "auth_user_id": "05075f02-b8f7-4775-81fb-e0adf9ae2177",
+      "pages": [
+        {
+          "path": "/academics/admin/students",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fstudents",
+          "bytes": 53,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/faculty",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Ffaculty",
+          "bytes": 52,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": false
+        },
+        {
+          "path": "/academics/admin/timetable",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Ftimetable",
+          "bytes": 54,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/attendance",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fattendance",
+          "bytes": 55,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/assessments",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fassessments",
+          "bytes": 56,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/documents",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fdocuments",
+          "bytes": 54,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/reports",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Freports",
+          "bytes": 52,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/houses",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fhouses",
+          "bytes": 51,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/mentors",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fmentors",
+          "bytes": 52,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/notifications",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fnotifications",
+          "bytes": 58,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/delivery",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fdelivery",
+          "bytes": 53,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": false
+        },
+        {
+          "path": "/academics/admin/placement-data",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fplacement-data",
+          "bytes": 59,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/students/add",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fstudents%2Fadd",
+          "bytes": 59,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/students/import",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fstudents%2Fimport",
+          "bytes": 62,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        }
+      ]
+    },
+    "MUST_ADMIN": {
+      "auth_user_id": "67a379d7-47c5-46ad-9e48-a64ae7ed2038",
+      "pages": [
+        {
+          "path": "/academics/admin/students",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fstudents",
+          "bytes": 53,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/faculty",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Ffaculty",
+          "bytes": 52,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": false
+        },
+        {
+          "path": "/academics/admin/documents",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fdocuments",
+          "bytes": 54,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        }
+      ]
+    },
+    "DUAL_ADMIN": {
+      "auth_user_id": "d9869427-a3be-4bd9-8d75-e02e11ce2c3a",
+      "pages": [
+        {
+          "path": "/academics/admin/students",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Fstudents",
+          "bytes": 53,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/timetable",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Ftimetable",
+          "bytes": 54,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/admin/reports",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fadmin%2Freports",
+          "bytes": 52,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        }
+      ]
+    },
+    "DUAL_COORD": {
+      "auth_user_id": "3a9eaf1c-09aa-4c0a-9342-abe2d4f47dd2",
+      "pages": [
+        {
+          "path": "/academics/coordinator/enrolments",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fcoordinator%2Fenrolments",
+          "bytes": 61,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/coordinator/enrolments",
+          "status": 307,
+          "location": "/academics/coordinator/enrolments",
+          "bytes": 33,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/academics/coordinator/scheduling",
+          "status": 307,
+          "location": "/academics/login?next=%2Facademics%2Fcoordinator%2Fscheduling",
+          "bytes": 61,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": false
+        },
+        {
+          "path": "/coordinator/timetable",
+          "status": 307,
+          "location": "/academics/coordinator/timetable",
+          "bytes": 32,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        }
+      ]
+    },
+    "DUAL_FACULTY": {
+      "auth_user_id": "890d911f-712f-466b-a53e-96bfc64ef1c1",
+      "pages": [
+        {
+          "path": "/faculty/assignments",
+          "status": 307,
+          "location": "/academics/faculty/assignments",
+          "bytes": 30,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/faculty/timetable",
+          "status": 307,
+          "location": "/academics/faculty/timetable",
+          "bytes": 28,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/faculty/attendance",
+          "status": 307,
+          "location": "/academics/faculty/attendance",
+          "bytes": 29,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        },
+        {
+          "path": "/faculty/assessments",
+          "status": 307,
+          "location": "/academics/faculty/assessments",
+          "bytes": 30,
+          "hasLogin": false,
+          "hasError": false,
+          "notConfigured": false,
+          "hasWorkspaceSignal": true
+        }
+      ]
+    }
+  }
+}

@@ -1,3 +1,4 @@
+import type { AcademicsInvitationLifecycleStatus } from "@/lib/academic/staff-invitation-status";
 import type { AcademicsStaffInviteRole } from "@/lib/academic/staff-invite-roles";
 
 export type AcademicsTeamMember = {
@@ -5,9 +6,26 @@ export type AcademicsTeamMember = {
   userRoleId: string | null;
   fullName: string;
   email: string;
+  phone: string | null;
   role: AcademicsStaffInviteRole;
   accountStatus: "ACTIVE" | "INACTIVE" | "SUSPENDED";
+  academicsAccessStatus: "ACTIVE" | "INACTIVE";
+  campuses: Array<{
+    id: string;
+    code: string;
+    name: string;
+  }>;
+  campusDisplay: string;
+  canEdit: boolean;
+  canDelete: boolean;
+  canToggleStatus: boolean;
+  statusAction: "DISABLE" | "ENABLE" | null;
   invitationStatus: "Pending Invitation" | "Active" | "Inactive";
+  invitationLifecycleStatus: AcademicsInvitationLifecycleStatus;
+  invitationLifecycleLabel: string;
+  invitedAt: string | null;
+  acceptedAt: string | null;
+  canResendInvitation: boolean;
   scopes: Array<{
     id: string;
     programmeId: string | null;

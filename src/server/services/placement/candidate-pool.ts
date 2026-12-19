@@ -6,6 +6,10 @@ import { logger } from "@/lib/logger/logger";
 import { assertCanViewPlacementRegistrations } from "@/server/authz/placement";
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  loadCampusScopedIdentityIds,
+  resolvePlacementSelectedCampusContext,
+} from "@/server/services/placement/campus-scope";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -188,9 +192,26 @@ export async function listCandidateEntryMarks(driveId: string) {
     logger.error("Placement candidate entry marks failed");
     return { eligibleIds: [] as string[], manualIds: [] as string[] };
   }
+  const { campusId, campusCode } = await resolvePlacementSelectedCampusContext(session, {
+    requireCode: true,
+    supabase,
+  });
+  const allowedIds =
+    campusId && campusCode
+      ? await loadCampusScopedIdentityIds(
+          supabase,
+          institutionId,
+          { campusId, campusCode },
+          driveId,
+        )
+      : null;
   return {
-    eligibleIds: (eligible.data ?? []).map((row) => row.student_id),
-    manualIds: (manual.data ?? []).map((row) => row.student_id),
+    eligibleIds: (eligible.data ?? [])
+      .map((row) => row.student_id)
+      .filter((id) => !allowedIds || allowedIds.has(id)),
+    manualIds: (manual.data ?? [])
+      .map((row) => row.student_id)
+      .filter((id) => !allowedIds || allowedIds.has(id)),
   };
 }
 
@@ -199,17 +220,29 @@ export async function listPlacementCandidatePool(driveId: string) {
   const session = await requirePlacementOperator();
   assertCanViewPlacementRegistrations(session.roles);
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("list_placement_candidate_pool", {
-    p_drive_id: driveId,
-  });
+  const [{ data, error }, { campusId, campusCode }] = await Promise.all([
+    supabase.rpc("list_placement_candidate_pool", {
+      p_drive_id: driveId,
+    }),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) {
     logger.error("Placement candidate pool list failed", { code: error.code });
     return { available: false, students: [] as PlacementCandidatePoolStudent[] };
   }
-  const rows = Array.isArray(data) ? data : [];
+  const rows = (Array.isArray(data) ? data : []) as PlacementCandidatePoolStudent[];
+  if (!campusId || !campusCode || rows.length === 0) {
+    return { available: true, students: rows };
+  }
+  const allowedIds = await loadCampusScopedIdentityIds(
+    supabase,
+    session.user.institution_id,
+    { campusId, campusCode },
+    driveId,
+  );
   return {
     available: true,
-    students: rows as PlacementCandidatePoolStudent[],
+    students: rows.filter((row) => allowedIds.has(String(row.student_id))),
   };
 }
 
@@ -218,13 +251,23 @@ export async function searchPlacementAcademicStudents(query: string) {
   const session = await requirePlacementOperator();
   assertCanViewPlacementRegistrations(session.roles);
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("search_placement_academic_students", {
-    p_query: query,
-  });
+  const [{ data, error }, { campusId, campusCode }] = await Promise.all([
+    supabase.rpc("search_placement_academic_students", {
+      p_query: query,
+    }),
+    resolvePlacementSelectedCampusContext(session, { requireCode: true, supabase }),
+  ]);
   if (error) {
     logger.error("Placement academic student search failed", { code: error.code });
     return [] as PlacementAcademicStudentHit[];
   }
-  const rows = Array.isArray(data) ? data : [];
-  return rows as PlacementAcademicStudentHit[];
+  const rows = (Array.isArray(data) ? data : []) as PlacementAcademicStudentHit[];
+  if (!campusId || !campusCode || rows.length === 0) {
+    return rows;
+  }
+  const allowedIds = await loadCampusScopedIdentityIds(supabase, session.user.institution_id, {
+    campusId,
+    campusCode,
+  });
+  return rows.filter((row) => allowedIds.has(String(row.student_id)));
 }

@@ -186,8 +186,8 @@ export function InterviewSetupPanel({
                 </p>
               ) : null}
               <div className="md:col-span-2">
-                <Button type="submit" disabled={roundPending}>
-                  {roundPending ? "Saving…" : "Add interview round"}
+                <Button type="submit" disabled={roundPending} loading={roundPending} loadingLabel="Saving…">
+                  Add interview round
                 </Button>
               </div>
             </form>
@@ -306,8 +306,8 @@ export function InterviewSetupPanel({
                 </p>
               ) : null}
               <div className="md:col-span-2">
-                <Button type="submit" disabled={criterionPending}>
-                  {criterionPending ? "Saving…" : "Add criterion"}
+                <Button type="submit" disabled={criterionPending} loading={criterionPending} loadingLabel="Saving…">
+                  Add criterion
                 </Button>
               </div>
             </form>

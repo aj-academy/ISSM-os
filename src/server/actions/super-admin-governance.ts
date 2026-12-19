@@ -74,6 +74,7 @@ export async function invitePlatformUserAction(input: {
   /** @deprecated Prefer moduleRoles. */
   moduleAdminFor?: string[];
   campusId?: string;
+  campusIds?: string[];
 }): Promise<SuperAdminActionResult<PlatformInviteResult>> {
   try {
     const modules = input.modules.filter(isOsModule) as OsModule[];
@@ -95,6 +96,7 @@ export async function invitePlatformUserAction(input: {
       moduleRoles,
       moduleAdminFor,
       campusId: input.campusId ?? null,
+      campusIds: input.campusIds ?? null,
     });
     revalidatePath("/super-admin/users");
     revalidatePath("/super-admin/module-access");
@@ -117,12 +119,16 @@ export async function inviteModuleAdminAction(input: {
   phone: string;
   module: string;
   campusId: string;
+  campusIds?: string[];
 }): Promise<SuperAdminActionResult<PlatformInviteResult>> {
   try {
     const fullName = String(input.fullName ?? "").trim();
     const email = String(input.email ?? "").trim();
     const phone = String(input.phone ?? "").trim();
     const campusId = String(input.campusId ?? "").trim();
+    const campusIds = Array.isArray(input.campusIds)
+      ? [...new Set(input.campusIds.map((id) => String(id ?? "").trim()).filter(Boolean))]
+      : [];
     const osModule = parseInviteModule(input.module);
 
     if (!fullName) return { ok: false, message: "Full name is required." };
@@ -135,7 +141,7 @@ export async function inviteModuleAdminAction(input: {
     if (!osModule) {
       return { ok: false, message: "Select a supported module." };
     }
-    if (!campusId) {
+    if (!campusId && campusIds.length === 0) {
       return { ok: false, message: "Campus is required for a module admin." };
     }
 
@@ -145,7 +151,8 @@ export async function inviteModuleAdminAction(input: {
       phone,
       modules: [osModule],
       moduleRoles: { [osModule]: "MODULE_ADMIN" },
-      campusId,
+      campusId: campusId || campusIds[0] || null,
+      campusIds: campusIds.length > 0 ? campusIds : campusId ? [campusId] : null,
     });
     revalidatePath("/super-admin/users");
     revalidatePath("/super-admin/module-access");

@@ -157,8 +157,8 @@ export function EligibilityAssessmentSetupPanel({
                 </p>
               ) : null}
               <div className="md:col-span-2">
-                <Button type="submit" disabled={rulePending}>
-                  {rulePending ? "Saving…" : "Add eligibility rule"}
+                <Button type="submit" disabled={rulePending} loading={rulePending} loadingLabel="Saving…">
+                  Add eligibility rule
                 </Button>
               </div>
             </form>
@@ -247,8 +247,8 @@ export function EligibilityAssessmentSetupPanel({
               </p>
             ) : null}
             <div className="md:col-span-2">
-              <Button type="submit" disabled={assessmentPending}>
-                {assessmentPending ? "Saving…" : "Create assessment"}
+              <Button type="submit" disabled={assessmentPending} loading={assessmentPending} loadingLabel="Saving…">
+                Create assessment
               </Button>
             </div>
           </form>
@@ -349,8 +349,8 @@ export function EligibilityAssessmentSetupPanel({
                 </p>
               ) : null}
               <div className="md:col-span-2">
-                <Button type="submit" disabled={mapPending || activeAssessments.length === 0}>
-                  {mapPending ? "Saving…" : "Map assessment"}
+                <Button type="submit" disabled={mapPending || activeAssessments.length === 0} loading={mapPending} loadingLabel="Saving…">
+                  Map assessment
                 </Button>
               </div>
             </form>

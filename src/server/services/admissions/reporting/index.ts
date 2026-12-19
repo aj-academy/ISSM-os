@@ -1,9 +1,11 @@
 import "server-only";
 
+import { cache } from "react";
 import { AppError } from "@/lib/errors/app-error";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { toCsv } from "@/lib/imports/csv";
 import { logger } from "@/lib/logger/logger";
+import { isStatementTimeoutError } from "@/lib/network/statement-timeout";
 import {
   parseReportingFilters,
   resolveCounsellorFilterIds,
@@ -18,6 +20,10 @@ import {
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
+  createServiceRoleClient,
+  isServiceRoleConfigured,
+} from "@/server/db/service-role-client";
+import {
   buildFunnelStages,
   toConversionPercent,
   type FunnelCounts,
@@ -25,18 +31,31 @@ import {
 } from "@/server/services/admissions/reporting/metrics";
 import { loadBusinessJourneySnapshots } from "@/server/services/admissions/business-journey-snapshots";
 import { businessRoundPresentation } from "@/lib/admissions/business-journey";
-import type { AdmissionApplicationStatus } from "@/types/admissions";
+import { isSuccessfulCallOutcome } from "@/lib/admissions/first-contact-sla";
+import {
+  ADMISSION_LEAD_CALL_OUTCOME_LABELS,
+  ADMISSION_LEAD_CALL_OUTCOMES,
+  type AdmissionApplicationStatus,
+} from "@/types/admissions";
 import {
   emptyDeferredBusinessJourney,
-  getBusinessJourneyDashboardAnalytics,
   type BusinessJourneyDashboardAnalytics,
 } from "@/server/services/admissions/business-journey-analytics";
 import {
+  applyApplicationOwnerFilter,
+  resolveApplicationListOwnerFilter,
+} from "@/server/services/admissions/application-access";
+import { isCounsellorLeadScoped } from "@/server/services/admissions/lead-access";
+import {
+  applyLeadReadAccess,
+  loadServiceLeadReadAccess,
+} from "@/server/services/admissions/lead-read-access";
+import {
   loadDashboardPrimaryIntelligence,
-  loadDashboardSecondaryIntelligence,
   unavailableDashboardIntelligence,
   type DashboardIntelligence,
 } from "@/server/services/admissions/dashboard-intelligence";
+import { countLeadQueues } from "@/server/services/admissions/leads";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
@@ -46,8 +65,112 @@ function requireConfigured() {
 
 type SupabaseClient = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
 
-/** Row-level report tables cap out at this many rows to bound query cost. */
+/** Row-level detail table preview cap (KPI counts always use full-dataset exact counts). */
 const MAX_REPORT_ROWS = 2000;
+const REPORT_PAGE_CHUNK = 1000;
+const REPORT_IN_CHUNK = 200;
+const REPORT_CACHE_TTL_MS = 45_000;
+const reportResultCache = new Map<string, { at: number; result: AdmissionsReportResult }>();
+
+function reportCacheKey(
+  reportId: AdmissionsReportId,
+  ctx: AdmissionsAccessContext,
+  filters: AdmissionsReportFilters,
+): string {
+  return JSON.stringify({
+    reportId,
+    inst: ctx.session.user.institution_id,
+    actor: ctx.session.user.id,
+    role: ctx.admissionsRole ?? "",
+    team: ctx.canViewTeamReports,
+    unassigned: ctx.canViewUnassignedLeads,
+    filters,
+  });
+}
+
+function readCachedReport(key: string): AdmissionsReportResult | null {
+  const hit = reportResultCache.get(key);
+  if (!hit || Date.now() - hit.at > REPORT_CACHE_TTL_MS) return null;
+  return hit.result;
+}
+
+function writeCachedReport(key: string, result: AdmissionsReportResult): AdmissionsReportResult {
+  if (reportResultCache.size > 300) {
+    const now = Date.now();
+    for (const [k, entry] of reportResultCache.entries()) {
+      if (now - entry.at > REPORT_CACHE_TTL_MS) reportResultCache.delete(k);
+    }
+  }
+  reportResultCache.set(key, { at: Date.now(), result });
+  return result;
+}
+
+export function invalidateAdmissionsReportsForInstitution(institutionId: string): void {
+  if (!institutionId) return;
+  const marker = `"inst":"${institutionId}"`;
+  for (const key of reportResultCache.keys()) {
+    if (key.includes(marker)) reportResultCache.delete(key);
+  }
+}
+
+function throwReportQueryError(
+  error: { code?: string; message?: string } | null | undefined,
+  reportId: AdmissionsReportId,
+  phase: string,
+): never {
+  const code = error?.code ?? "UNKNOWN";
+  logger.error("Admissions report query failed", { reportId, phase, code });
+  if (code === "57014" || /canceling statement due to statement timeout/i.test(error?.message ?? "")) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "This report is taking too long under current load. Please narrow the date range and retry.",
+    );
+  }
+  throw new AppError("INTERNAL_ERROR");
+}
+
+async function paginateAllRows<T>(
+  reportId: AdmissionsReportId,
+  phase: string,
+  fetchPage: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { code?: string; message?: string } | null }>,
+  pageSize = REPORT_PAGE_CHUNK,
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await fetchPage(from, from + pageSize - 1);
+    if (error) throwReportQueryError(error, reportId, phase);
+    const page = (data ?? []) as T[];
+    all.push(...page);
+    if (page.length < pageSize) break;
+  }
+  return all;
+}
+
+async function chunkInQuery<T>(
+  ids: string[],
+  reportId: AdmissionsReportId,
+  phase: string,
+  fetchChunk: (chunk: string[]) => PromiseLike<{ data: unknown[] | null; error: { code?: string; message?: string } | null }>,
+  chunkSize = REPORT_IN_CHUNK,
+): Promise<T[]> {
+  const uniqueIds = [...new Set(ids.filter(Boolean))];
+  if (uniqueIds.length === 0) return [];
+  const results: T[] = [];
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const chunk = uniqueIds.slice(i, i + chunkSize);
+    const { data, error } = await fetchChunk(chunk);
+    if (error) throwReportQueryError(error, reportId, phase);
+    if (Array.isArray(data)) results.push(...(data as T[]));
+  }
+  return results;
+}
+
+function logSlowReport(reportId: AdmissionsReportId, startedAt: number, rowCount: number): void {
+  const durationMs = Date.now() - startedAt;
+  if (durationMs >= 2_000) {
+    logger.warn("Admissions report slow", { reportId, durationMs, rowCount });
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Shared result shape
@@ -287,18 +410,12 @@ export async function getFunnelReport(rawFilters: unknown = {}): Promise<Admissi
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
-  const applicationIds = await resolveApplicationIdsForProgramme(
-    supabase,
-    institutionId,
-    resolveProgrammeFilterIds(filters),
-  );
+  const [applicationIds, cycleOfferingIds] = await Promise.all([
+    resolveApplicationIdsForProgramme(supabase, institutionId, resolveProgrammeFilterIds(filters)),
+    resolveOfferingIdsForCycle(supabase, institutionId, filters.cycleId),
+  ]);
   const noApplicationsForProgramme =
     resolveProgrammeFilterIds(filters).length > 0 && applicationIds?.length === 0;
-  const cycleOfferingIds = await resolveOfferingIdsForCycle(
-    supabase,
-    institutionId,
-    filters.cycleId,
-  );
   const noOfferingsForCycle = filters.cycleId !== null && cycleOfferingIds?.length === 0;
 
   let leadsQuery = supabase
@@ -526,141 +643,276 @@ export async function getCounsellorPerformanceReport(
     };
   }
   const counsellorIds = counsellors.map((c) => c.id);
+  const cacheKey = reportCacheKey("COUNSELLOR", ctx, filters);
+  const cached = readCachedReport(cacheKey);
+  if (cached) return cached;
 
-  // Prefer assignment-event history for Assigned Leads (see metrics.ts).
-  const assignmentQuery = supabase
-    .from("admission_lead_assignment_events")
-    .select("lead_id, new_owner_user_id")
-    .eq("institution_id", institutionId)
-    .in("new_owner_user_id", counsellorIds)
-    .in("event_type", ["LEAD_ASSIGNED", "LEAD_REASSIGNED", "ASSIGNMENT_ENGINE_APPLIED"])
-    .gte("performed_at", dateRange.fromIso)
-    .lte("performed_at", dateRange.toIso)
-    .limit(MAX_REPORT_ROWS);
+  const startedAt = Date.now();
+  const leadAccess = isServiceRoleConfigured()
+    ? await loadServiceLeadReadAccess(institutionId, ctx.session.user.id).catch(() => null)
+    : null;
+  const readClient = leadAccess?.supabase ?? supabase;
 
   const cycleOfferingIds = await resolveOfferingIdsForCycle(
     supabase,
     institutionId,
     filters.cycleId,
   );
+  const programmeFilterIds = resolveProgrammeFilterIds(filters);
 
-  let currentOwnerQuery = supabase
-    .from("admission_leads")
-    .select("id, assigned_to_user_id, converted_application_id, programme_id, source")
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .in("assigned_to_user_id", counsellorIds)
-    .gte("created_at", dateRange.fromIso)
-    .lte("created_at", dateRange.toIso)
-    .limit(MAX_REPORT_ROWS);
-  currentOwnerQuery = applyIdFilter(
-    currentOwnerQuery,
-    "programme_id",
-    resolveProgrammeFilterIds(filters),
-  );
-  if (filters.source) currentOwnerQuery = currentOwnerQuery.eq("source", filters.source);
-  if (cycleOfferingIds) {
-    currentOwnerQuery =
-      cycleOfferingIds.length === 0
-        ? currentOwnerQuery.eq("id", "00000000-0000-0000-0000-000000000000")
-        : currentOwnerQuery.in("admission_program_offering_id", cycleOfferingIds);
+  // Prefer single-pass PostgreSQL GROUP BY RPC when deployed (zero truncation, <100ms).
+  if (leadAccess && !leadAccess.empty && typeof leadAccess.supabase.rpc === "function") {
+    const { data: rpcRows, error: rpcError } = await leadAccess.supabase.rpc(
+      "admissions_report_counsellor_agg",
+      {
+        p_institution_id: institutionId,
+        p_counsellor_ids: counsellorIds,
+        p_assigned_to_user_id: leadAccess.assignedToUserId ?? null,
+        p_scope_ids: leadAccess.scopeIds,
+        p_include_unscoped: leadAccess.includeUnscoped,
+        p_from: dateRange.fromIso,
+        p_to: dateRange.toIso,
+        p_programme_ids: programmeFilterIds.length > 0 ? programmeFilterIds : null,
+        p_source: filters.source ?? null,
+        p_offering_ids: cycleOfferingIds !== null ? cycleOfferingIds : null,
+      },
+    );
+    if (!rpcError && Array.isArray(rpcRows)) {
+      const nameById = new Map(counsellors.map((c) => [c.id, c.name]));
+      const rows: AdmissionsReportRow[] = (rpcRows as Array<Record<string, unknown>>).map((r) => {
+        const cid = String(r.counsellorUserId ?? "");
+        const assignedLeads = Number(r.assignedLeads ?? 0);
+        const confirmed = Number(r.confirmedAdmissions ?? 0);
+        return {
+          counsellorUserId: cid,
+          counsellor: nameById.get(cid) ?? "Unknown",
+          assignedLeads,
+          callsLogged: Number(r.callsLogged ?? 0),
+          connectedCalls: Number(r.connectedCalls ?? 0),
+          followUpsCompleted: Number(r.followUpsCompleted ?? 0),
+          overdueFollowUps: Number(r.overdueFollowUps ?? 0),
+          applications: Number(r.applications ?? 0),
+          selected: Number(r.selected ?? 0),
+          confirmedAdmissions: confirmed,
+          conversionRate: toConversionPercent(confirmed, assignedLeads) ?? "—",
+        };
+      });
+      const result: AdmissionsReportResult = {
+        reportId: "COUNSELLOR",
+        title: ADMISSIONS_REPORT_LABELS.COUNSELLOR,
+        dateRangeLabel: dateRange.label,
+        columns: [
+          { key: "counsellor", label: "Counsellor" },
+          { key: "assignedLeads", label: "Assigned Leads" },
+          { key: "callsLogged", label: "Calls Logged" },
+          { key: "connectedCalls", label: "Connected Calls" },
+          { key: "followUpsCompleted", label: "Follow-ups Completed" },
+          { key: "overdueFollowUps", label: "Overdue Follow-ups" },
+          { key: "applications", label: "Applications" },
+          { key: "selected", label: "Selected" },
+          { key: "confirmedAdmissions", label: "Confirmed Admissions" },
+          { key: "conversionRate", label: "Lead → Admission %" },
+        ],
+        rows,
+        summary: [
+          { label: "Counsellors", value: rows.length },
+          {
+            label: "Total assigned leads",
+            value: rows.reduce((sum, r) => sum + (r.assignedLeads as number), 0),
+          },
+          {
+            label: "Confirmed admissions",
+            value: rows.reduce((sum, r) => sum + (r.confirmedAdmissions as number), 0),
+          },
+        ],
+        appliedFilters: filters,
+        truncated: false,
+      };
+      logSlowReport("COUNSELLOR", startedAt, rows.length);
+      return writeCachedReport(cacheKey, result);
+    }
+    if (isStatementTimeoutError(rpcError)) {
+      throwReportQueryError(rpcError, "COUNSELLOR", "agg_rpc");
+    }
   }
 
-  const followupsQuery = supabase
-    .from("admission_lead_followups")
-    .select("id, created_by, status, due_at")
-    .eq("institution_id", institutionId)
-    .in("created_by", counsellorIds)
-    .gte("created_at", dateRange.fromIso)
-    .lte("created_at", dateRange.toIso)
-    .limit(MAX_REPORT_ROWS);
-
-  const callsQuery = supabase
-    .from("admission_lead_calls")
-    .select("id, staff_user_id, outcome")
-    .eq("institution_id", institutionId)
-    .in("staff_user_id", counsellorIds)
-    .gte("called_at", dateRange.fromIso)
-    .lte("called_at", dateRange.toIso)
-    .limit(MAX_REPORT_ROWS);
-
-  const [
-    { data: assignmentRows, error: assignmentError },
-    { data: currentOwnerLeads, error: leadsError },
-    { data: followupRows, error: followupError },
-    { data: callRows, error: callError },
-  ] = await Promise.all([assignmentQuery, currentOwnerQuery, followupsQuery, callsQuery]);
-  if (assignmentError || leadsError || followupError || callError) {
-    throw new AppError("INTERNAL_ERROR");
-  }
+  // Paginate through ALL matching rows — never silently truncate at 2,000 records.
+  const [assignmentRows, currentOwnerLeads, followupRows, callRows] = await Promise.all([
+    paginateAllRows<{ lead_id: string | null; new_owner_user_id: string | null }>(
+      "COUNSELLOR",
+      "assignments",
+      (from, to) =>
+        readClient
+          .from("admission_lead_assignment_events")
+          .select("lead_id, new_owner_user_id")
+          .eq("institution_id", institutionId)
+          .in("new_owner_user_id", counsellorIds)
+          .in("event_type", ["LEAD_ASSIGNED", "LEAD_REASSIGNED", "ASSIGNMENT_ENGINE_APPLIED"])
+          .gte("performed_at", dateRange.fromIso)
+          .lte("performed_at", dateRange.toIso)
+          .order("performed_at", { ascending: true })
+          .range(from, to),
+    ),
+    leadAccess?.empty
+      ? Promise.resolve([])
+      : paginateAllRows<{
+          id: string;
+          assigned_to_user_id: string | null;
+          converted_application_id: string | null;
+          programme_id: string | null;
+          source: string;
+        }>("COUNSELLOR", "current_owner_leads", (from, to) => {
+          let q = readClient
+            .from("admission_leads")
+            .select("id, assigned_to_user_id, converted_application_id, programme_id, source")
+            .eq("institution_id", institutionId)
+            .is("deleted_at", null)
+            .in("assigned_to_user_id", counsellorIds)
+            .gte("created_at", dateRange.fromIso)
+            .lte("created_at", dateRange.toIso)
+            .order("created_at", { ascending: true })
+            .range(from, to);
+          if (leadAccess) q = applyLeadReadAccess(q, leadAccess);
+          q = applyIdFilter(q, "programme_id", programmeFilterIds);
+          if (filters.source) q = q.eq("source", filters.source);
+          if (cycleOfferingIds) {
+            q =
+              cycleOfferingIds.length === 0
+                ? q.eq("id", "00000000-0000-0000-0000-000000000000")
+                : q.in("admission_program_offering_id", cycleOfferingIds);
+          }
+          return q;
+        }),
+    paginateAllRows<{
+      id: string;
+      created_by: string | null;
+      status: string;
+      due_at: string | null;
+    }>("COUNSELLOR", "followups", (from, to) =>
+      readClient
+        .from("admission_lead_followups")
+        .select("id, created_by, status, due_at")
+        .eq("institution_id", institutionId)
+        .in("created_by", counsellorIds)
+        .gte("created_at", dateRange.fromIso)
+        .lte("created_at", dateRange.toIso)
+        .order("created_at", { ascending: true })
+        .range(from, to),
+    ),
+    paginateAllRows<{ id: string; staff_user_id: string | null; outcome: string }>(
+      "COUNSELLOR",
+      "calls",
+      (from, to) =>
+        readClient
+          .from("admission_lead_calls")
+          .select("id, staff_user_id, outcome")
+          .eq("institution_id", institutionId)
+          .in("staff_user_id", counsellorIds)
+          .gte("called_at", dateRange.fromIso)
+          .lte("called_at", dateRange.toIso)
+          .order("called_at", { ascending: true })
+          .range(from, to),
+    ),
+  ]);
 
   // Union assignment-event lead ids with current-owner created-in-range leads.
   const leadIdsByCounsellor = new Map<string, Set<string>>();
   for (const c of counsellorIds) leadIdsByCounsellor.set(c, new Set());
-  for (const event of assignmentRows ?? []) {
-    const owner = event.new_owner_user_id as string | null;
-    const leadId = event.lead_id as string | null;
+  for (const event of assignmentRows) {
+    const owner = event.new_owner_user_id;
+    const leadId = event.lead_id;
     if (!owner || !leadId) continue;
     leadIdsByCounsellor.get(owner)?.add(leadId);
   }
-  for (const lead of currentOwnerLeads ?? []) {
-    const owner = lead.assigned_to_user_id as string | null;
-    if (!owner) continue;
-    leadIdsByCounsellor.get(owner)?.add(lead.id as string);
-  }
-
-  const allLeadIds = [...new Set([...leadIdsByCounsellor.values()].flatMap((set) => [...set]))];
-  let leadDetailRows: Array<{
-    id: string;
-    assigned_to_user_id: string | null;
-    converted_application_id: string | null;
-    programme_id: string | null;
-    source: string;
-  }> = [];
-  if (allLeadIds.length > 0) {
-    let detailQuery = supabase
-      .from("admission_leads")
-      .select("id, assigned_to_user_id, converted_application_id, programme_id, source")
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null)
-      .in("id", allLeadIds);
-    detailQuery = applyIdFilter(detailQuery, "programme_id", resolveProgrammeFilterIds(filters));
-    if (filters.source) detailQuery = detailQuery.eq("source", filters.source);
-    if (cycleOfferingIds) {
-      detailQuery =
-        cycleOfferingIds.length === 0
-          ? detailQuery.eq("id", "00000000-0000-0000-0000-000000000000")
-          : detailQuery.in("admission_program_offering_id", cycleOfferingIds);
+  const leadById = new Map<
+    string,
+    {
+      id: string;
+      assigned_to_user_id: string | null;
+      converted_application_id: string | null;
+      programme_id: string | null;
+      source: string;
     }
-    const { data, error } = await detailQuery;
-    if (error) throw new AppError("INTERNAL_ERROR");
-    leadDetailRows = (data ?? []) as typeof leadDetailRows;
+  >();
+  for (const lead of currentOwnerLeads) {
+    const owner = lead.assigned_to_user_id;
+    if (owner) leadIdsByCounsellor.get(owner)?.add(lead.id);
+    leadById.set(lead.id, lead);
   }
-  const leadById = new Map(leadDetailRows.map((row) => [row.id, row]));
 
-  const applicationIds = leadDetailRows
+  // Only fetch lead details for assignment-event leads not already loaded in currentOwnerLeads.
+  const missingLeadIds = [
+    ...new Set(
+      [...leadIdsByCounsellor.values()]
+        .flatMap((set) => [...set])
+        .filter((id) => !leadById.has(id)),
+    ),
+  ];
+  if (missingLeadIds.length > 0 && !leadAccess?.empty) {
+    const extraLeads = await chunkInQuery<{
+      id: string;
+      assigned_to_user_id: string | null;
+      converted_application_id: string | null;
+      programme_id: string | null;
+      source: string;
+    }>(missingLeadIds, "COUNSELLOR", "lead_details", (chunk) => {
+      let detailQuery = readClient
+        .from("admission_leads")
+        .select("id, assigned_to_user_id, converted_application_id, programme_id, source")
+        .eq("institution_id", institutionId)
+        .is("deleted_at", null)
+        .in("id", chunk);
+      if (leadAccess) detailQuery = applyLeadReadAccess(detailQuery, leadAccess);
+      detailQuery = applyIdFilter(detailQuery, "programme_id", programmeFilterIds);
+      if (filters.source) detailQuery = detailQuery.eq("source", filters.source);
+      if (cycleOfferingIds) {
+        detailQuery =
+          cycleOfferingIds.length === 0
+            ? detailQuery.eq("id", "00000000-0000-0000-0000-000000000000")
+            : detailQuery.in("admission_program_offering_id", cycleOfferingIds);
+      }
+      return detailQuery;
+    });
+    for (const row of extraLeads) {
+      leadById.set(row.id, row);
+    }
+  }
+
+  const applicationIds = [...leadById.values()]
     .map((row) => row.converted_application_id)
     .filter((id): id is string => Boolean(id));
 
   let selectedAppIds = new Set<string>();
   let confirmedAppIds = new Set<string>();
   if (applicationIds.length > 0) {
-    const [{ data: selections }, { data: confirmations }] = await Promise.all([
-      supabase
-        .from("admission_selection_decisions")
-        .select("application_id")
-        .eq("institution_id", institutionId)
-        .eq("decision", "SELECTED")
-        .in("application_id", applicationIds),
-      supabase
-        .from("admission_confirmations")
-        .select("application_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "CONFIRMED")
-        .in("application_id", applicationIds),
+    const [selections, confirmations] = await Promise.all([
+      chunkInQuery<{ application_id: string }>(
+        applicationIds,
+        "COUNSELLOR",
+        "selections",
+        (chunk) =>
+          readClient
+            .from("admission_selection_decisions")
+            .select("application_id")
+            .eq("institution_id", institutionId)
+            .eq("decision", "SELECTED")
+            .in("application_id", chunk),
+      ),
+      chunkInQuery<{ application_id: string }>(
+        applicationIds,
+        "COUNSELLOR",
+        "confirmations",
+        (chunk) =>
+          readClient
+            .from("admission_confirmations")
+            .select("application_id")
+            .eq("institution_id", institutionId)
+            .eq("status", "CONFIRMED")
+            .in("application_id", chunk),
+      ),
     ]);
-    selectedAppIds = new Set((selections ?? []).map((r) => r.application_id as string));
-    confirmedAppIds = new Set((confirmations ?? []).map((r) => r.application_id as string));
+    selectedAppIds = new Set(selections.map((r) => r.application_id));
+    confirmedAppIds = new Set(confirmations.map((r) => r.application_id));
   }
 
   const rows: AdmissionsReportRow[] = counsellors.map((counsellor) => {
@@ -683,7 +935,7 @@ export async function getCounsellorPerformanceReport(
         f.due_at < nowIso,
     ).length;
     const myCalls = (callRows ?? []).filter((c) => c.staff_user_id === counsellor.id);
-    const connectedCalls = myCalls.filter((c) => c.outcome === "CONNECTED");
+    const connectedCalls = myCalls.filter((c) => isSuccessfulCallOutcome(c.outcome as string));
     return {
       counsellorUserId: counsellor.id,
       counsellor: counsellor.name,
@@ -699,7 +951,7 @@ export async function getCounsellorPerformanceReport(
     };
   });
 
-  return {
+  const result: AdmissionsReportResult = {
     reportId: "COUNSELLOR",
     title: ADMISSIONS_REPORT_LABELS.COUNSELLOR,
     dateRangeLabel: dateRange.label,
@@ -730,6 +982,8 @@ export async function getCounsellorPerformanceReport(
     appliedFilters: filters,
     truncated: false,
   };
+  logSlowReport("COUNSELLOR", startedAt, rows.length);
+  return writeCachedReport(cacheKey, result);
 }
 
 // ---------------------------------------------------------------------------
@@ -742,11 +996,20 @@ export async function getSourcePerformanceReport(
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
   const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
+  const cacheKey = reportCacheKey("SOURCE", ctx, filters);
+  const cached = readCachedReport(cacheKey);
+  if (cached) return cached;
+
+  const startedAt = Date.now();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const leadAccess = isServiceRoleConfigured()
+    ? await loadServiceLeadReadAccess(institutionId, ctx.session.user.id).catch(() => null)
+    : null;
+  const readClient = leadAccess?.supabase ?? supabase;
 
   // Primary-source leads: primary_source_id → catalogue code, else legacy source.
-  // Page through all matching leads so KPI totals are not capped at MAX_REPORT_ROWS.
+  // Page through all matching leads using scoped service read so KPI totals are accurate and fast.
   type LeadAggRow = {
     id: string;
     source: string | null;
@@ -755,39 +1018,119 @@ export async function getSourcePerformanceReport(
     status: string;
     converted_application_id: string | null;
   };
-  const pageSize = 1000;
-  const leadRows: LeadAggRow[] = [];
+  const pageSize = REPORT_PAGE_CHUNK;
   const cycleOfferingIds = await resolveOfferingIdsForCycle(
     supabase,
     institutionId,
     filters.cycleId,
   );
-  for (let from = 0; ; from += pageSize) {
-    let query = supabase
-      .from("admission_leads")
-      .select(
-        "id, source, primary_source_id, closing_source_id, status, converted_application_id, programme_id",
-      )
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null)
-      .gte("created_at", dateRange.fromIso)
-      .lte("created_at", dateRange.toIso)
-      .order("created_at", { ascending: true })
-      .range(from, from + pageSize - 1);
-    query = applyIdFilter(query, "programme_id", resolveProgrammeFilterIds(filters));
-    if (filters.source) query = query.eq("source", filters.source);
-    if (cycleOfferingIds) {
-      query =
-        cycleOfferingIds.length === 0
-          ? query.eq("id", "00000000-0000-0000-0000-000000000000")
-          : query.in("admission_program_offering_id", cycleOfferingIds);
+  const programmeFilterIds = resolveProgrammeFilterIds(filters);
+
+  // Prefer single-pass PostgreSQL GROUP BY RPC when deployed (zero truncation, <100ms).
+  if (leadAccess && !leadAccess.empty && typeof leadAccess.supabase.rpc === "function") {
+    const { data: rpcRows, error: rpcError } = await leadAccess.supabase.rpc(
+      "admissions_report_source_agg",
+      {
+        p_institution_id: institutionId,
+        p_assigned_to_user_id: leadAccess.assignedToUserId ?? null,
+        p_scope_ids: leadAccess.scopeIds,
+        p_include_unscoped: leadAccess.includeUnscoped,
+        p_from: dateRange.fromIso,
+        p_to: dateRange.toIso,
+        p_programme_ids: programmeFilterIds.length > 0 ? programmeFilterIds : null,
+        p_source: filters.source ?? null,
+        p_offering_ids: cycleOfferingIds !== null ? cycleOfferingIds : null,
+      },
+    );
+    if (!rpcError && Array.isArray(rpcRows)) {
+      const rows: AdmissionsReportRow[] = (rpcRows as Array<Record<string, unknown>>).map((r) => {
+        const leads = Number(r.leads ?? 0);
+        const applications = Number(r.applications ?? 0);
+        const confirmed = Number(r.confirmedAdmissions ?? 0);
+        const category = typeof r.category === "string" ? r.category : null;
+        return {
+          source: String(r.source ?? "OTHER"),
+          label: String(r.label ?? r.source ?? "OTHER"),
+          category,
+          kind: category === "VENDOR" || category === "PARTNER" ? "VENDOR" : "INTEGRATION",
+          leads,
+          touchpoints: Number(r.touchpoints ?? 0),
+          vendorSubmissions: Number(r.vendorSubmissions ?? 0),
+          duplicates: Number(r.duplicates ?? 0),
+          closingSourceConversions: Number(r.closingSourceConversions ?? 0),
+          applications,
+          selected: Number(r.selected ?? 0),
+          confirmedAdmissions: confirmed,
+          leadToApplication: toConversionPercent(applications, leads) ?? "—",
+          leadToAdmission: toConversionPercent(confirmed, leads) ?? "—",
+        };
+      });
+      const result: AdmissionsReportResult = {
+        reportId: "SOURCE",
+        title: ADMISSIONS_REPORT_LABELS.SOURCE,
+        dateRangeLabel: dateRange.label,
+        columns: [
+          { key: "source", label: "Primary Source" },
+          { key: "leads", label: "Primary Source Leads" },
+          { key: "touchpoints", label: "Source Touchpoints" },
+          { key: "vendorSubmissions", label: "Vendor Submissions" },
+          { key: "duplicates", label: "Existing/Duplicate Leads" },
+          { key: "closingSourceConversions", label: "Closing Source Conversions" },
+          { key: "applications", label: "Applications" },
+          { key: "selected", label: "Selected" },
+          { key: "confirmedAdmissions", label: "Confirmed Admissions" },
+          { key: "leadToApplication", label: "Lead → Application %" },
+          { key: "leadToAdmission", label: "Lead → Admission %" },
+        ],
+        rows,
+        summary: [
+          { label: "Sources", value: rows.length },
+          { label: "Unique new leads", value: rows.reduce((sum, r) => sum + (r.leads as number), 0) },
+          {
+            label: "Source touchpoints",
+            value: rows.reduce((sum, r) => sum + (r.touchpoints as number), 0),
+          },
+          {
+            label: "Confirmed admissions",
+            value: rows.reduce((sum, r) => sum + (r.confirmedAdmissions as number), 0),
+          },
+        ],
+        appliedFilters: filters,
+        truncated: false,
+      };
+      logSlowReport("SOURCE", startedAt, rows.length);
+      return writeCachedReport(cacheKey, result);
     }
-    const { data, error } = await query;
-    if (error) throw new AppError("INTERNAL_ERROR");
-    const page = (data ?? []) as LeadAggRow[];
-    leadRows.push(...page);
-    if (page.length < pageSize) break;
+    if (isStatementTimeoutError(rpcError)) {
+      throwReportQueryError(rpcError, "SOURCE", "agg_rpc");
+    }
   }
+
+  const leadRows: LeadAggRow[] = leadAccess?.empty
+    ? []
+    : await paginateAllRows<LeadAggRow>("SOURCE", "leads", (from, to) => {
+        let query = readClient
+          .from("admission_leads")
+          .select(
+            "id, source, primary_source_id, closing_source_id, status, converted_application_id, programme_id",
+          )
+          .eq("institution_id", institutionId)
+          .is("deleted_at", null)
+          .gte("created_at", dateRange.fromIso)
+          .lte("created_at", dateRange.toIso)
+          .order("created_at", { ascending: true })
+          .range(from, to);
+        if (leadAccess) query = applyLeadReadAccess(query, leadAccess);
+        query = applyIdFilter(query, "programme_id", programmeFilterIds);
+        if (filters.source) query = query.eq("source", filters.source);
+        if (cycleOfferingIds) {
+          query =
+            cycleOfferingIds.length === 0
+              ? query.eq("id", "00000000-0000-0000-0000-000000000000")
+              : query.in("admission_program_offering_id", cycleOfferingIds);
+        }
+        return query;
+      });
 
   const sourceIds = [
     ...new Set(
@@ -797,14 +1140,21 @@ export async function getSourcePerformanceReport(
     ),
   ];
   const sourceCodeById = new Map<string, string>();
+  const sourceNameByCode = new Map<string, string>();
+  const sourceCategoryByCode = new Map<string, string>();
   if (sourceIds.length > 0) {
     const { data: sources } = await supabase
       .from("admission_lead_sources")
-      .select("id, code")
+      .select("id, code, name, category")
       .eq("institution_id", institutionId)
       .in("id", sourceIds);
     for (const row of sources ?? []) {
-      sourceCodeById.set(row.id as string, row.code as string);
+      const code = row.code as string;
+      sourceCodeById.set(row.id as string, code);
+      const name = typeof row.name === "string" ? row.name.trim() : "";
+      if (name) sourceNameByCode.set(code, name);
+      const category = typeof row.category === "string" ? row.category.trim().toUpperCase() : "";
+      if (category) sourceCategoryByCode.set(code, category);
     }
   }
 
@@ -845,30 +1195,38 @@ export async function getSourcePerformanceReport(
     bySource.set(source, bucket);
   }
 
-  // Touchpoints: attribution events in range (multi-touch), paged.
+  // Touchpoints: attribution events in range (multi-touch), paged without nested RLS join.
   const touchpointsBySource = new Map<string, number>();
   const vendorTouchpointsBySource = new Map<string, number>();
+  const { data: allSources } = await readClient
+    .from("admission_lead_sources")
+    .select("id, code, name, category")
+    .eq("institution_id", institutionId);
+  for (const row of allSources ?? []) {
+    const code = row.code as string;
+    sourceCodeById.set(row.id as string, code);
+    const name = typeof row.name === "string" ? row.name.trim() : "";
+    if (name) sourceNameByCode.set(code, name);
+    const category = typeof row.category === "string" ? row.category.trim().toUpperCase() : "";
+    if (category) sourceCategoryByCode.set(code, category);
+  }
   for (let from = 0; ; from += pageSize) {
-    const { data: attrs, error: attrError } = await supabase
+    const { data: attrs, error: attrError } = await readClient
       .from("admission_lead_source_attributions")
-      .select("source_id, origin, admission_lead_sources!inner(code, category)")
+      .select("source_id, origin")
       .eq("institution_id", institutionId)
-      .gte("seen_at", dateRange.fromIso)
-      .lte("seen_at", dateRange.toIso)
-      .order("seen_at", { ascending: true })
+      .gte("last_seen_at", dateRange.fromIso)
+      .lte("last_seen_at", dateRange.toIso)
+      .order("last_seen_at", { ascending: true })
       .range(from, from + pageSize - 1);
     if (attrError) break;
     const page = attrs ?? [];
     for (const row of page) {
-      const linked = one(
-        row.admission_lead_sources as
-          | { code: string; category: string }
-          | { code: string; category: string }[]
-          | null,
-      );
-      const code = linked?.code || "OTHER";
+      const sid = row.source_id as string | null;
+      const code = (sid ? sourceCodeById.get(sid) : null) || "OTHER";
+      const category = sourceCategoryByCode.get(code) ?? "";
       touchpointsBySource.set(code, (touchpointsBySource.get(code) ?? 0) + 1);
-      if (linked?.category === "VENDOR" || linked?.category === "PARTNER") {
+      if (category === "VENDOR" || category === "PARTNER") {
         vendorTouchpointsBySource.set(code, (vendorTouchpointsBySource.get(code) ?? 0) + 1);
       }
     }
@@ -878,22 +1236,28 @@ export async function getSourcePerformanceReport(
   const allAppIds = [...bySource.values()].flatMap((b) => b.applicationIds);
   const selectedAppIds = new Set<string>();
   const confirmedAppIds = new Set<string>();
-  for (let i = 0; i < allAppIds.length; i += 500) {
-    const chunk = allAppIds.slice(i, i + 500);
-    const [{ data: selections }, { data: confirmations }] = await Promise.all([
-      supabase
+  for (let i = 0; i < allAppIds.length; i += REPORT_IN_CHUNK) {
+    const chunk = allAppIds.slice(i, i + REPORT_IN_CHUNK);
+    const [
+      { data: selections, error: selectionError },
+      { data: confirmations, error: confirmationError },
+    ] = await Promise.all([
+      readClient
         .from("admission_selection_decisions")
         .select("application_id")
         .eq("institution_id", institutionId)
         .eq("decision", "SELECTED")
         .in("application_id", chunk),
-      supabase
+      readClient
         .from("admission_confirmations")
         .select("application_id")
         .eq("institution_id", institutionId)
         .eq("status", "CONFIRMED")
         .in("application_id", chunk),
     ]);
+    if (selectionError || confirmationError) {
+      throwReportQueryError(selectionError ?? confirmationError, "SOURCE", "downstream");
+    }
     for (const r of selections ?? []) selectedAppIds.add(r.application_id as string);
     for (const r of confirmations ?? []) confirmedAppIds.add(r.application_id as string);
   }
@@ -954,8 +1318,14 @@ export async function getSourcePerformanceReport(
       };
       const selected = stats.applicationIds.filter((id) => selectedAppIds.has(id)).length;
       const confirmed = stats.applicationIds.filter((id) => confirmedAppIds.has(id)).length;
+      const label = sourceNameByCode.get(source) ?? source;
+      const category = sourceCategoryByCode.get(source) ?? null;
       return {
         source,
+        label,
+        category,
+        kind:
+          category === "VENDOR" || category === "PARTNER" ? "VENDOR" : "INTEGRATION",
         leads: stats.leads,
         touchpoints: touchpointsBySource.get(source) ?? 0,
         vendorSubmissions: vendorTouchpointsBySource.get(source) ?? 0,
@@ -970,7 +1340,7 @@ export async function getSourcePerformanceReport(
     })
     .sort((a, b) => (b.leads as number) - (a.leads as number));
 
-  return {
+  const result: AdmissionsReportResult = {
     reportId: "SOURCE",
     title: ADMISSIONS_REPORT_LABELS.SOURCE,
     dateRangeLabel: dateRange.label,
@@ -1004,6 +1374,8 @@ export async function getSourcePerformanceReport(
     // Aggregates page through all rows; detail export remains separately capped.
     truncated: false,
   };
+  logSlowReport("SOURCE", startedAt, rows.length);
+  return writeCachedReport(cacheKey, result);
 }
 
 // ---------------------------------------------------------------------------
@@ -1016,58 +1388,135 @@ export async function getProgrammePerformanceReport(
   requireConfigured();
   const ctx = await requireAdmissionsReportsViewer();
   const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
+  const cacheKey = reportCacheKey("PROGRAMME", ctx, filters);
+  const cached = readCachedReport(cacheKey);
+  if (cached) return cached;
+
+  const startedAt = Date.now();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const leadAccess = isServiceRoleConfigured()
+    ? await loadServiceLeadReadAccess(institutionId, ctx.session.user.id).catch(() => null)
+    : null;
+  const readClient = leadAccess?.supabase ?? supabase;
 
   type ProgrammeLeadRow = {
     id: string;
     programme_id: string | null;
     converted_application_id: string | null;
-    programmes: { code: string; name: string } | { code: string; name: string }[] | null;
   };
-  const pageSize = 1000;
-  const leadData: ProgrammeLeadRow[] = [];
-  const cycleOfferingIds = await resolveOfferingIdsForCycle(
-    supabase,
-    institutionId,
-    filters.cycleId,
-  );
-  for (let from = 0; ; from += pageSize) {
-    let leadsQuery = supabase
-      .from("admission_leads")
-      .select("id, programme_id, converted_application_id, programmes ( code, name )")
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null)
-      .gte("created_at", dateRange.fromIso)
-      .lte("created_at", dateRange.toIso)
-      .not("programme_id", "is", null)
-      .order("created_at", { ascending: true })
-      .range(from, from + pageSize - 1);
-    {
-      // Inline filter avoids TS2589 deep instantiation on this paginated builder.
-      const programmeFilterIds = resolveProgrammeFilterIds(filters);
-      if (programmeFilterIds.length === 1) {
-        leadsQuery = leadsQuery.eq("programme_id", programmeFilterIds[0]);
-      } else if (programmeFilterIds.length > 1) {
-        leadsQuery = leadsQuery.in("programme_id", programmeFilterIds);
-      }
-    }
-    if (filters.source) leadsQuery = leadsQuery.eq("source", filters.source);
-    if (filters.offeringId) {
-      leadsQuery = leadsQuery.eq("admission_program_offering_id", filters.offeringId);
-    }
-    if (cycleOfferingIds && !filters.offeringId) {
-      leadsQuery =
-        cycleOfferingIds.length === 0
-          ? leadsQuery.eq("id", "00000000-0000-0000-0000-000000000000")
-          : leadsQuery.in("admission_program_offering_id", cycleOfferingIds);
-    }
-    const { data, error: leadError } = await leadsQuery;
-    if (leadError) throw new AppError("INTERNAL_ERROR");
-    const page = (data ?? []) as ProgrammeLeadRow[];
-    leadData.push(...page);
-    if (page.length < pageSize) break;
+  const [cycleOfferingIds, programmesRes] = await Promise.all([
+    resolveOfferingIdsForCycle(supabase, institutionId, filters.cycleId),
+    readClient
+      .from("programmes")
+      .select("id, code, name")
+      .eq("institution_id", institutionId),
+  ]);
+  const programmeLabelById = new Map<string, string>();
+  for (const p of (programmesRes.data ?? []) as Array<{ id: string; code: string; name: string }>) {
+    programmeLabelById.set(p.id, `${p.code} — ${p.name}`);
   }
+
+  const programmeFilterIds = resolveProgrammeFilterIds(filters);
+
+  // Prefer single-pass PostgreSQL GROUP BY RPC when deployed (zero truncation, <100ms).
+  if (leadAccess && !leadAccess.empty && typeof leadAccess.supabase.rpc === "function") {
+    const { data: rpcRows, error: rpcError } = await leadAccess.supabase.rpc(
+      "admissions_report_programme_agg",
+      {
+        p_institution_id: institutionId,
+        p_assigned_to_user_id: leadAccess.assignedToUserId ?? null,
+        p_scope_ids: leadAccess.scopeIds,
+        p_include_unscoped: leadAccess.includeUnscoped,
+        p_from: dateRange.fromIso,
+        p_to: dateRange.toIso,
+        p_programme_ids: programmeFilterIds.length > 0 ? programmeFilterIds : null,
+        p_source: filters.source ?? null,
+        p_offering_id: filters.offeringId ?? null,
+        p_offering_ids: cycleOfferingIds !== null && !filters.offeringId ? cycleOfferingIds : null,
+      },
+    );
+    if (!rpcError && Array.isArray(rpcRows)) {
+      const rows: AdmissionsReportRow[] = (rpcRows as Array<Record<string, unknown>>).map((r) => {
+        const leads = Number(r.leads ?? 0);
+        const confirmed = Number(r.confirmed ?? 0);
+        return {
+          programmeId: String(r.programmeId ?? ""),
+          programme: String(r.label ?? "Unknown"),
+          leads,
+          applications: Number(r.applications ?? 0),
+          eligible: Number(r.eligible ?? 0),
+          interviewed: Number(r.interviewed ?? 0),
+          selected: Number(r.selected ?? 0),
+          offers: Number(r.offers ?? 0),
+          confirmed,
+          conversionRate: toConversionPercent(confirmed, leads) ?? "—",
+        };
+      });
+      const result: AdmissionsReportResult = {
+        reportId: "PROGRAMME",
+        title: ADMISSIONS_REPORT_LABELS.PROGRAMME,
+        dateRangeLabel: dateRange.label,
+        columns: [
+          { key: "programme", label: "Programme / Offering" },
+          { key: "leads", label: "Leads" },
+          { key: "applications", label: "Applications" },
+          { key: "eligible", label: "Eligible" },
+          { key: "interviewed", label: "Interviewed" },
+          { key: "selected", label: "Selected" },
+          { key: "offers", label: "Offers" },
+          { key: "confirmed", label: "Confirmed" },
+          { key: "conversionRate", label: "Lead → Admission %" },
+        ],
+        rows,
+        summary: [
+          { label: "Programmes", value: rows.length },
+          { label: "Total leads", value: rows.reduce((sum, r) => sum + (r.leads as number), 0) },
+          { label: "Confirmed", value: rows.reduce((sum, r) => sum + (r.confirmed as number), 0) },
+        ],
+        appliedFilters: filters,
+        truncated: false,
+      };
+      logSlowReport("PROGRAMME", startedAt, rows.length);
+      return writeCachedReport(cacheKey, result);
+    }
+    if (isStatementTimeoutError(rpcError)) {
+      throwReportQueryError(rpcError, "PROGRAMME", "agg_rpc");
+    }
+  }
+
+  const leadData: ProgrammeLeadRow[] = leadAccess?.empty
+    ? []
+    : await paginateAllRows<ProgrammeLeadRow>("PROGRAMME", "leads", (from, to) => {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- avoids TS2589 deep PostgREST builder instantiation
+        let leadsQuery: any = readClient
+          .from("admission_leads")
+          .select("id, programme_id, converted_application_id")
+          .eq("institution_id", institutionId)
+          .is("deleted_at", null)
+          .gte("created_at", dateRange.fromIso)
+          .lte("created_at", dateRange.toIso)
+          .not("programme_id", "is", null)
+          .order("created_at", { ascending: true })
+          .range(from, to);
+        if (leadAccess) leadsQuery = applyLeadReadAccess(leadsQuery, leadAccess);
+        if (programmeFilterIds.length === 1) {
+          leadsQuery = leadsQuery.eq("programme_id", programmeFilterIds[0]);
+        } else if (programmeFilterIds.length > 1) {
+          leadsQuery = leadsQuery.in("programme_id", programmeFilterIds);
+        }
+        if (filters.source) leadsQuery = leadsQuery.eq("source", filters.source);
+        if (filters.offeringId) {
+          leadsQuery = leadsQuery.eq("admission_program_offering_id", filters.offeringId);
+        }
+        if (cycleOfferingIds && !filters.offeringId) {
+          leadsQuery =
+            cycleOfferingIds.length === 0
+              ? leadsQuery.eq("id", "00000000-0000-0000-0000-000000000000")
+              : leadsQuery.in("admission_program_offering_id", cycleOfferingIds);
+        }
+        return leadsQuery;
+      });
 
   type ProgrammeBucket = {
     programmeId: string;
@@ -1077,15 +1526,12 @@ export async function getProgrammePerformanceReport(
   };
   const byProgramme = new Map<string, ProgrammeBucket>();
   for (const row of leadData) {
-    const programme = one(
-      row.programmes as { code: string; name: string } | { code: string; name: string }[] | null,
-    );
     const key = row.programme_id as string;
     const bucket =
       byProgramme.get(key) ??
       {
         programmeId: key,
-        label: programme ? `${programme.code} — ${programme.name}` : "Unknown",
+        label: programmeLabelById.get(key) ?? "Unknown",
         leads: 0,
         applicationIds: [] as string[],
       };
@@ -1104,49 +1550,53 @@ export async function getProgrammePerformanceReport(
   let confirmedIds = new Set<string>();
 
   if (allAppIds.length > 0) {
-    const [
-      { data: eligible },
-      { data: interviewed },
-      { data: selected },
-      { data: offers },
-      { data: confirmed },
-    ] = await Promise.all([
-      supabase
-        .from("admission_eligibility_reviews")
-        .select("application_id")
-        .eq("institution_id", institutionId)
-        .in("status", ["ELIGIBLE", "CONDITIONALLY_ELIGIBLE"])
-        .in("application_id", allAppIds),
-      supabase
-        .from("admission_interviews")
-        .select("application_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "COMPLETED")
-        .in("application_id", allAppIds),
-      supabase
-        .from("admission_selection_decisions")
-        .select("application_id")
-        .eq("institution_id", institutionId)
-        .eq("decision", "SELECTED")
-        .in("application_id", allAppIds),
-      supabase
-        .from("admission_offers")
-        .select("application_id")
-        .eq("institution_id", institutionId)
-        .in("status", ["ISSUED", "ACCEPTED", "DECLINED", "EXPIRED", "WITHDRAWN"])
-        .in("application_id", allAppIds),
-      supabase
-        .from("admission_confirmations")
-        .select("application_id")
-        .eq("institution_id", institutionId)
-        .eq("status", "CONFIRMED")
-        .in("application_id", allAppIds),
+    const [eligible, interviewed, selected, offers, confirmed] = await Promise.all([
+      chunkInQuery<{ application_id: string }>(allAppIds, "PROGRAMME", "eligible", (chunk) =>
+        readClient
+          .from("admission_eligibility_reviews")
+          .select("application_id")
+          .eq("institution_id", institutionId)
+          .in("status", ["ELIGIBLE", "CONDITIONALLY_ELIGIBLE"])
+          .in("application_id", chunk),
+      ),
+      chunkInQuery<{ application_id: string }>(allAppIds, "PROGRAMME", "interviews", (chunk) =>
+        readClient
+          .from("admission_interviews")
+          .select("application_id")
+          .eq("institution_id", institutionId)
+          .eq("status", "COMPLETED")
+          .in("application_id", chunk),
+      ),
+      chunkInQuery<{ application_id: string }>(allAppIds, "PROGRAMME", "selections", (chunk) =>
+        readClient
+          .from("admission_selection_decisions")
+          .select("application_id")
+          .eq("institution_id", institutionId)
+          .eq("decision", "SELECTED")
+          .in("application_id", chunk),
+      ),
+      chunkInQuery<{ application_id: string }>(allAppIds, "PROGRAMME", "offers", (chunk) =>
+        readClient
+          .from("admission_offers")
+          .select("application_id")
+          .eq("institution_id", institutionId)
+          .in("status", ["ISSUED", "ACCEPTED", "DECLINED", "EXPIRED", "WITHDRAWN"])
+          .in("application_id", chunk),
+      ),
+      chunkInQuery<{ application_id: string }>(allAppIds, "PROGRAMME", "confirmations", (chunk) =>
+        readClient
+          .from("admission_confirmations")
+          .select("application_id")
+          .eq("institution_id", institutionId)
+          .eq("status", "CONFIRMED")
+          .in("application_id", chunk),
+      ),
     ]);
-    eligibleIds = new Set((eligible ?? []).map((r) => r.application_id as string));
-    interviewedIds = new Set((interviewed ?? []).map((r) => r.application_id as string));
-    selectedIds = new Set((selected ?? []).map((r) => r.application_id as string));
-    offerIds = new Set((offers ?? []).map((r) => r.application_id as string));
-    confirmedIds = new Set((confirmed ?? []).map((r) => r.application_id as string));
+    eligibleIds = new Set(eligible.map((r) => r.application_id));
+    interviewedIds = new Set(interviewed.map((r) => r.application_id));
+    selectedIds = new Set(selected.map((r) => r.application_id));
+    offerIds = new Set(offers.map((r) => r.application_id));
+    confirmedIds = new Set(confirmed.map((r) => r.application_id));
   }
 
   const rows: AdmissionsReportRow[] = [...byProgramme.values()]
@@ -1172,7 +1622,7 @@ export async function getProgrammePerformanceReport(
       };
     });
 
-  return {
+  const result: AdmissionsReportResult = {
     reportId: "PROGRAMME",
     title: ADMISSIONS_REPORT_LABELS.PROGRAMME,
     dateRangeLabel: dateRange.label,
@@ -1197,21 +1647,19 @@ export async function getProgrammePerformanceReport(
     // Aggregates page through all matching leads (deleted excluded).
     truncated: false,
   };
+  logSlowReport("PROGRAMME", startedAt, rows.length);
+  return writeCachedReport(cacheKey, result);
 }
 
 // ---------------------------------------------------------------------------
 // 5. Lead Report
 // ---------------------------------------------------------------------------
 
-const LEAD_REPORT_SELECT = `
+const LEAD_REPORT_FLAT_SELECT = `
   id, lead_number, first_name, middle_name, last_name, mobile, email, source, status,
-  created_at, next_follow_up_at, assigned_to_user_id,
-  programmes ( code, name ),
-  admission_program_offerings (
-    id,
-    admission_intakes ( code, name )
-  ),
-  users!admission_leads_assigned_to_user_id_fkey ( full_name )
+  created_at, next_follow_up_at, assigned_to_user_id, created_by,
+  programme_id, admission_program_offering_id,
+  primary_source_id, external_provider, external_form_or_campaign
 `;
 
 export async function getLeadReport(rawFilters: unknown = {}): Promise<AdmissionsReportResult> {
@@ -1219,24 +1667,58 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
   const ctx = await requireAdmissionsReportsViewer();
   const { filters, dateRange } = await resolveFilters(rawFilters, ctx.session.user.institution_id);
   const scopedCounsellorId = resolvePersonalScope(ctx, filters.counsellorUserId);
+  const cacheKey = reportCacheKey("LEAD", ctx, filters);
+  const cached = readCachedReport(cacheKey);
+  if (cached) return cached;
+
+  const startedAt = Date.now();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
+  const leadAccess = isServiceRoleConfigured()
+    ? await loadServiceLeadReadAccess(institutionId, ctx.session.user.id).catch(() => null)
+    : null;
+  const readClient = leadAccess?.supabase ?? supabase;
 
-  let query = supabase
+  if (leadAccess?.empty) {
+    return {
+      reportId: "LEAD",
+      title: ADMISSIONS_REPORT_LABELS.LEAD,
+      dateRangeLabel: dateRange.label,
+      columns: [],
+      rows: [],
+      summary: [{ label: "Total leads", value: 0 }],
+      appliedFilters: filters,
+      truncated: false,
+    };
+  }
+
+  // Flat select without nested PostgREST embeds avoids multi-second RLS join 57014 timeouts.
+  let query = readClient
     .from("admission_leads")
-    .select(LEAD_REPORT_SELECT, { count: "exact" })
+    .select(LEAD_REPORT_FLAT_SELECT, { count: "exact" })
     .eq("institution_id", institutionId)
+    .is("deleted_at", null)
     .gte("created_at", dateRange.fromIso)
     .lte("created_at", dateRange.toIso)
     .order("created_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
+  if (leadAccess) query = applyLeadReadAccess(query, leadAccess);
   if (scopedCounsellorId) query = query.eq("assigned_to_user_id", scopedCounsellorId);
   query = applyIdFilter(query, "programme_id", resolveProgrammeFilterIds(filters));
   if (filters.offeringId) query = query.eq("admission_program_offering_id", filters.offeringId);
   if (filters.source) query = query.eq("source", filters.source);
   if (filters.leadStatus) query = query.eq("status", filters.leadStatus);
   if (filters.assignedState === "ASSIGNED") query = query.not("assigned_to_user_id", "is", null);
-  if (filters.assignedState === "UNASSIGNED") query = query.is("assigned_to_user_id", null);
+  if (filters.assignedState === "UNASSIGNED") {
+    if (!ctx.canViewUnassignedLeads) {
+      // Managers/counsellors must not export or enumerate unassigned leads.
+      query = query.eq("id", "00000000-0000-0000-0000-000000000000");
+    } else {
+      query = query.is("assigned_to_user_id", null);
+    }
+  } else if (!ctx.canViewUnassignedLeads && !scopedCounsellorId) {
+    query = query.not("assigned_to_user_id", "is", null);
+  }
   const cycleOfferingIds = await resolveOfferingIdsForCycle(
     supabase,
     institutionId,
@@ -1250,32 +1732,138 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
   }
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "LEAD", "rows");
 
-  const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
-    const programme = one(
-      row.programmes as { code: string; name: string } | { code: string; name: string }[] | null,
+  const leadRows = (data ?? []) as Array<Record<string, unknown>>;
+  const { buildLeadContributionAttribution } = await import(
+    "@/lib/admissions/lead-contribution-attribution"
+  );
+  const { admissionLeadSourceLabel } = await import("@/types/admissions");
+
+  const programmeIds = [...new Set(leadRows.map((r) => r.programme_id).filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const offeringIds = [...new Set(leadRows.map((r) => r.admission_program_offering_id).filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const userIds = [...new Set(leadRows.flatMap((r) => [r.assigned_to_user_id, r.created_by]).filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const sourceIds = [...new Set(leadRows.map((r) => r.primary_source_id).filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const reportLeadIds = leadRows.filter((row) => !(row.created_by as string | null)).map((row) => row.id as string);
+
+  const [programmesRes, offeringsRes, usersRes, sourcesRes, attrs] = await Promise.all([
+    programmeIds.length > 0
+      ? readClient.from("programmes").select("id, code, name").eq("institution_id", institutionId).in("id", programmeIds)
+      : Promise.resolve({ data: [] }),
+    offeringIds.length > 0
+      ? readClient
+          .from("admission_program_offerings")
+          .select("id, admission_intakes ( code, name )")
+          .eq("institution_id", institutionId)
+          .in("id", offeringIds)
+      : Promise.resolve({ data: [] }),
+    userIds.length > 0
+      ? chunkInQuery<{ id: string; full_name: string }>(userIds, "LEAD", "users", (chunk) =>
+          readClient.from("users").select("id, full_name").in("id", chunk),
+        )
+      : Promise.resolve([]),
+    sourceIds.length > 0
+      ? readClient
+          .from("admission_lead_sources")
+          .select("id, code, name, category")
+          .eq("institution_id", institutionId)
+          .in("id", sourceIds)
+      : Promise.resolve({ data: [] }),
+    reportLeadIds.length > 0
+      ? chunkInQuery<{ lead_id: string; import_batch_id: string | null; is_primary: boolean }>(
+          reportLeadIds,
+          "LEAD",
+          "attributions",
+          (chunk) =>
+            readClient
+              .from("admission_lead_source_attributions")
+              .select("lead_id, import_batch_id, is_primary")
+              .eq("institution_id", institutionId)
+              .in("lead_id", chunk)
+              .not("import_batch_id", "is", null),
+        )
+      : Promise.resolve([]),
+  ]);
+
+  const programmeById = new Map<string, { code: string; name: string }>();
+  for (const p of (programmesRes.data ?? []) as Array<{ id: string; code: string; name: string }>) {
+    programmeById.set(p.id, { code: p.code, name: p.name });
+  }
+  const intakeByOfferingId = new Map<string, { code: string; name: string }>();
+  for (const o of (offeringsRes.data ?? []) as Array<{
+    id: string;
+    admission_intakes: { code: string; name: string } | { code: string; name: string }[] | null;
+  }>) {
+    const intake = one(o.admission_intakes);
+    if (intake) intakeByOfferingId.set(o.id, intake);
+  }
+  const userNameById = new Map<string, string>();
+  for (const u of usersRes) {
+    if (u.full_name) userNameById.set(u.id, u.full_name);
+  }
+  const sourceById = new Map<string, { code: string; name: string; category: string }>();
+  for (const s of (sourcesRes.data ?? []) as Array<{ id: string; code: string; name: string; category: string }>) {
+    sourceById.set(s.id, { code: s.code, name: s.name, category: s.category });
+  }
+
+  const importBatchByLead = new Map<string, string>();
+  const uploaderByBatch = new Map<string, string>();
+  for (const attr of attrs) {
+    if (!attr.import_batch_id) continue;
+    if (!importBatchByLead.has(attr.lead_id) || attr.is_primary) {
+      importBatchByLead.set(attr.lead_id, attr.import_batch_id);
+    }
+  }
+  const batchIds = [...new Set(importBatchByLead.values())];
+  if (batchIds.length > 0) {
+    const batches = await chunkInQuery<{
+      id: string;
+      uploaded_by: string | null;
+      users: { full_name: string } | { full_name: string }[] | null;
+    }>(batchIds, "LEAD", "import_batches", (chunk) =>
+      readClient
+        .from("admission_lead_import_batches")
+        .select("id, uploaded_by, users!admission_lead_import_batches_uploaded_by_fkey ( full_name )")
+        .eq("institution_id", institutionId)
+        .in("id", chunk),
     );
-    const offering = one(
-      row.admission_program_offerings as
-        | {
-            id: string;
-            admission_intakes:
-              | { code: string; name: string }
-              | { code: string; name: string }[]
-              | null;
-          }
-        | {
-            id: string;
-            admission_intakes:
-              | { code: string; name: string }
-              | { code: string; name: string }[]
-              | null;
-          }[]
-        | null,
-    );
-    const intake = one(offering?.admission_intakes ?? null);
-    const assignee = one(row.users as { full_name: string } | { full_name: string }[] | null);
+    for (const batch of batches) {
+      const user = one(batch.users);
+      if (user?.full_name) uploaderByBatch.set(batch.id, user.full_name);
+    }
+  }
+
+  const rows: AdmissionsReportRow[] = leadRows.map((row) => {
+    const programme =
+      typeof row.programme_id === "string" ? programmeById.get(row.programme_id) ?? null : null;
+    const intake =
+      typeof row.admission_program_offering_id === "string"
+        ? intakeByOfferingId.get(row.admission_program_offering_id) ?? null
+        : null;
+    const assigneeName =
+      typeof row.assigned_to_user_id === "string"
+        ? userNameById.get(row.assigned_to_user_id) ?? null
+        : null;
+    const createdByName =
+      typeof row.created_by === "string" ? userNameById.get(row.created_by) ?? null : null;
+    const primarySource =
+      typeof row.primary_source_id === "string"
+        ? sourceById.get(row.primary_source_id) ?? null
+        : null;
+    const batchId = importBatchByLead.get(row.id as string) ?? null;
+    const uploadedByName = batchId ? uploaderByBatch.get(batchId) ?? null : null;
+    const attribution = buildLeadContributionAttribution({
+      createdBy: (row.created_by as string | null) ?? null,
+      createdByName,
+      uploadedByName,
+      externalProvider: (row.external_provider as string | null) ?? null,
+      externalFormOrCampaign: (row.external_form_or_campaign as string | null) ?? null,
+      primarySourceName: primarySource?.name ?? null,
+      primarySourceCategory: primarySource?.category ?? null,
+      primarySourceCode: primarySource?.code ?? null,
+      source: row.source as string,
+      sourceLabel: admissionLeadSourceLabel(row.source as string),
+    });
     return {
       leadNumber: row.lead_number as string,
       name: displayName(row as { first_name: string; middle_name: string | null; last_name: string }),
@@ -1283,36 +1871,49 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
       email: (row.email as string | null) ?? "—",
       programme: programme ? `${programme.code} — ${programme.name}` : "—",
       offering: intake ? `${intake.code} — ${intake.name}` : "—",
-      source: row.source as string,
-      assignedTo: assignee?.full_name ?? "Unassigned",
+      addedBy: attribution.addedByLabel,
+      source: attribution.sourceVendorLabel,
+      vendorName:
+        primarySource?.category === "VENDOR" || primarySource?.category === "PARTNER"
+          ? (primarySource.name ?? "—")
+          : attribution.sourceVendorLabel,
+      creationMethod: attribution.creationMethodLabel,
+      importBatchId: batchId ?? "—",
+      assignedTo: assigneeName ?? "Unassigned",
       status: row.status as string,
       nextFollowUpAt: (row.next_follow_up_at as string | null) ?? "—",
       createdAt: row.created_at as string,
     };
   });
 
-  return {
+  const result: AdmissionsReportResult = {
     reportId: "LEAD",
     title: ADMISSIONS_REPORT_LABELS.LEAD,
     dateRangeLabel: dateRange.label,
     columns: [
       { key: "leadNumber", label: "Lead ID" },
       { key: "name", label: "Student Name" },
+      { key: "addedBy", label: "Added / Uploaded By" },
+      { key: "source", label: "Lead Source" },
+      { key: "vendorName", label: "Vendor Name" },
+      { key: "creationMethod", label: "Creation Method" },
+      { key: "createdAt", label: "Created Date" },
+      { key: "importBatchId", label: "Import Batch ID" },
+      { key: "assignedTo", label: "Assigned Counsellor" },
+      { key: "status", label: "Lead Status" },
       { key: "mobile", label: "Mobile" },
       { key: "email", label: "Email" },
       { key: "programme", label: "Programme" },
       { key: "offering", label: "Offering" },
-      { key: "source", label: "Source" },
-      { key: "assignedTo", label: "Assigned Counsellor" },
-      { key: "status", label: "Lead Status" },
       { key: "nextFollowUpAt", label: "Next Follow-up" },
-      { key: "createdAt", label: "Created At" },
     ],
     rows,
     summary: [{ label: "Total leads", value: count ?? rows.length }],
     appliedFilters: filters,
     truncated: (count ?? 0) > MAX_REPORT_ROWS,
   };
+  logSlowReport("LEAD", startedAt, rows.length);
+  return writeCachedReport(cacheKey, result);
 }
 
 // ---------------------------------------------------------------------------
@@ -1321,10 +1922,10 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
 
 const APPLICATION_REPORT_SELECT = `
   id, application_number, status, submitted_at, created_at, admission_program_offering_id,
-  admission_applicants!inner ( first_name, middle_name, last_name ),
-  admission_program_offerings!inner (
-    programmes!inner ( code, name ),
-    admission_intakes ( code, name )
+  admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
+  admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner (
+    programmes!admission_program_offerings_programme_id_fkey!inner ( code, name ),
+    admission_intakes!admission_program_offerings_admission_intake_id_fkey ( code, name )
   )
 `;
 
@@ -1340,7 +1941,10 @@ export async function getApplicationPipelineReport(
 
   let query = supabase
     .from("admission_applications")
-    .select(APPLICATION_REPORT_SELECT, { count: "exact" })
+    // Avoid an expensive exact count across the nested applicant/offering
+    // embeds. The detail table remains capped and the planned count preserves
+    // the existing truncation behaviour without timing out under load.
+    .select(APPLICATION_REPORT_SELECT, { count: "planned" })
     .eq("institution_id", institutionId)
     .order("created_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
@@ -1372,7 +1976,7 @@ export async function getApplicationPipelineReport(
   }
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "APPLICATION", "rows");
 
   const appIds = (data ?? []).map((row) => row.id as string);
   const docStatus = new Map<string, string>();
@@ -1555,11 +2159,11 @@ export async function getApplicationPipelineReport(
 
 const INTERVIEW_REPORT_SELECT = `
   id, status, scheduled_at, completed_at, final_score, final_recommendation, application_id,
-  admission_interview_rounds ( name, round_order, interview_type ),
-  admission_applications!inner (
+  admission_interview_rounds!admission_interviews_interview_round_id_fkey ( name, round_order, interview_type ),
+  admission_applications!admission_interviews_application_id_fkey!inner (
     application_number,
-    admission_applicants!inner ( first_name, middle_name, last_name ),
-    admission_program_offerings!inner ( programmes!inner ( code, name ) )
+    admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
+    admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner ( programmes!admission_program_offerings_programme_id_fkey!inner ( code, name ) )
   )
 `;
 
@@ -1573,7 +2177,7 @@ export async function getInterviewReport(rawFilters: unknown = {}): Promise<Admi
 
   let query = supabase
     .from("admission_interviews")
-    .select(INTERVIEW_REPORT_SELECT, { count: "exact" })
+    .select(INTERVIEW_REPORT_SELECT, { count: "planned" })
     .eq("institution_id", institutionId)
     .order("scheduled_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
@@ -1585,7 +2189,7 @@ export async function getInterviewReport(rawFilters: unknown = {}): Promise<Admi
   );
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "INTERVIEW", "rows");
 
   const interviewIds = (data ?? []).map((row) => row.id as string);
   const panelByInterview = new Map<string, string>();
@@ -1671,10 +2275,10 @@ export async function getInterviewReport(rawFilters: unknown = {}): Promise<Admi
 const SELECTION_REPORT_SELECT = `
   id, decision, decision_reason, decided_at, created_at, application_id,
   interview_recommendation_at_decision, override_interview, decided_by,
-  admission_applications!inner (
+  admission_applications!admission_selection_decisions_application_id_fkey!inner (
     application_number,
-    admission_applicants!inner ( first_name, middle_name, last_name ),
-    admission_program_offerings!inner ( programmes!inner ( code, name ) )
+    admission_applicants!admission_applications_applicant_id_fkey!inner ( first_name, middle_name, last_name ),
+    admission_program_offerings!admission_applications_admission_program_offering_id_fkey!inner ( programmes!admission_program_offerings_programme_id_fkey!inner ( code, name ) )
   ),
   users!admission_selection_decisions_decided_by_fkey ( full_name )
 `;
@@ -1689,7 +2293,7 @@ export async function getSelectionReport(rawFilters: unknown = {}): Promise<Admi
 
   let query = supabase
     .from("admission_selection_decisions")
-    .select(SELECTION_REPORT_SELECT, { count: "exact" })
+    .select(SELECTION_REPORT_SELECT, { count: "planned" })
     .eq("institution_id", institutionId)
     .gte("created_at", dateRange.fromIso)
     .lte("created_at", dateRange.toIso)
@@ -1702,7 +2306,7 @@ export async function getSelectionReport(rawFilters: unknown = {}): Promise<Admi
   );
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "SELECTION", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
     const application = one(
@@ -1785,7 +2389,7 @@ export async function getOfferReport(rawFilters: unknown = {}): Promise<Admissio
     .from("admission_offers")
     .select(
       "id, offer_number, status, issued_at, accepted_at, declined_at, valid_until, snapshot_applicant_name, snapshot_application_number, snapshot_programme_name, application_id",
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .not("issued_at", "is", null)
@@ -1796,7 +2400,7 @@ export async function getOfferReport(rawFilters: unknown = {}): Promise<Admissio
   if (applicationIds) query = query.in("application_id", applicationIds);
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "OFFER", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => ({
     offerNumber: row.offer_number as string,
@@ -1871,7 +2475,7 @@ export async function getConfirmedAdmissionsReport(
     .from("admission_confirmations")
     .select(
       "id, admission_number, status, confirmed_at, snapshot_applicant_name, snapshot_application_number, snapshot_programme_name, snapshot_intake_name, snapshot_awarding_university_name, application_id, awarding_university_id",
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .in("status", ["CONFIRMED", "CANCELLED"])
@@ -1885,7 +2489,7 @@ export async function getConfirmedAdmissionsReport(
   }
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "CONFIRMED", "rows");
 
   const confirmationIds = (data ?? []).map((row) => row.id as string);
   const handoverByConfirmation = new Map<string, { status: string; enrollment: string }>();
@@ -1966,9 +2570,9 @@ export async function getFollowupReport(rawFilters: unknown = {}): Promise<Admis
     .from("admission_lead_followups")
     .select(
       `id, follow_up_type, status, due_at, completed_at, outcome, created_by, created_at,
-       admission_leads!inner ( lead_number, first_name, middle_name, last_name ),
+       admission_leads!admission_lead_followups_lead_id_fkey!inner ( lead_number, first_name, middle_name, last_name ),
        users!admission_lead_followups_created_by_fkey ( full_name )`,
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .gte("created_at", dateRange.fromIso)
@@ -1978,7 +2582,7 @@ export async function getFollowupReport(rawFilters: unknown = {}): Promise<Admis
   if (scopedCounsellorId) query = query.eq("created_by", scopedCounsellorId);
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "FOLLOWUP", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
     const lead = one(
@@ -2049,14 +2653,11 @@ export async function getCallActivityReport(
   const supabase = await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
 
+  // Load the indexed call rows first, then hydrate lead/staff labels in bounded
+  // batches. Avoids a wide RLS join over the call history.
   let query = supabase
     .from("admission_lead_calls")
-    .select(
-      `id, outcome, duration_seconds, remarks, called_at, staff_user_id,
-       admission_leads!inner ( lead_number, first_name, middle_name, last_name ),
-       users!admission_lead_calls_staff_user_id_fkey ( full_name )`,
-      { count: "exact" },
-    )
+    .select("id, lead_id, outcome, remarks, duration_seconds, called_at, staff_user_id", { count: "planned" })
     .eq("institution_id", institutionId)
     .gte("called_at", dateRange.fromIso)
     .lte("called_at", dateRange.toIso)
@@ -2065,22 +2666,40 @@ export async function getCallActivityReport(
   if (scopedCounsellorId) query = query.eq("staff_user_id", scopedCounsellorId);
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "CALL", "rows");
 
-  const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
-    const lead = one(
-      row.admission_leads as Record<string, unknown> | Record<string, unknown>[] | null,
-    );
-    const staff = one(row.users as { full_name: string } | { full_name: string }[] | null);
+  const callRows = data ?? [];
+  const leadIds = [...new Set(callRows.map((row) => row.lead_id as string).filter(Boolean))];
+  const staffIds = [...new Set(callRows.map((row) => row.staff_user_id as string).filter(Boolean))];
+  const [leads, staff] = await Promise.all([
+    chunkInQuery<Record<string, unknown>>(leadIds, "CALL", "leads", (chunk) =>
+      supabase
+        .from("admission_leads")
+        .select("id, lead_number, first_name, middle_name, last_name")
+        .eq("institution_id", institutionId)
+        .is("deleted_at", null)
+        .in("id", chunk),
+    ),
+    chunkInQuery<{ id: string; full_name: string }>(staffIds, "CALL", "staff", (chunk) =>
+      supabase.from("users").select("id, full_name").in("id", chunk),
+    ),
+  ]);
+  const leadById = new Map(leads.map((lead) => [String(lead.id), lead]));
+  const staffById = new Map(staff.map((user) => [user.id, user]));
+
+  const rows: AdmissionsReportRow[] = callRows.map((row) => {
+    const lead = leadById.get(String(row.lead_id));
+    const user = staffById.get(String(row.staff_user_id));
     return {
       leadNumber: (lead?.lead_number as string) ?? "—",
       leadName: displayName(
         lead as { first_name: string; middle_name: string | null; last_name: string } | null,
       ),
       outcome: row.outcome as string,
+      notes: String(row.remarks ?? "").trim() || "—",
       durationSeconds: (row.duration_seconds as number | null) ?? "—",
       calledAt: row.called_at as string,
-      staff: staff?.full_name ?? "—",
+      staff: user?.full_name ?? "—",
     };
   });
 
@@ -2092,20 +2711,17 @@ export async function getCallActivityReport(
       { key: "leadNumber", label: "Lead ID" },
       { key: "leadName", label: "Lead" },
       { key: "outcome", label: "Outcome" },
+      { key: "notes", label: "Notes" },
       { key: "durationSeconds", label: "Duration (s)" },
       { key: "calledAt", label: "Called" },
       { key: "staff", label: "Staff" },
     ],
     rows,
     summary: [
-      { label: "Attempted", value: rows.filter((r) => r.outcome === "ATTEMPTED").length },
-      { label: "Connected", value: rows.filter((r) => r.outcome === "CONNECTED").length },
-      { label: "No Answer", value: rows.filter((r) => r.outcome === "NO_ANSWER").length },
-      { label: "Busy", value: rows.filter((r) => r.outcome === "BUSY").length },
-      {
-        label: "Callback Requested",
-        value: rows.filter((r) => r.outcome === "CALLBACK_REQUESTED").length,
-      },
+      ...ADMISSION_LEAD_CALL_OUTCOMES.map((outcome) => ({
+        label: ADMISSION_LEAD_CALL_OUTCOME_LABELS[outcome],
+        value: rows.filter((r) => r.outcome === outcome).length,
+      })),
       { label: "Total calls", value: count ?? rows.length },
     ],
     appliedFilters: filters,
@@ -2113,7 +2729,6 @@ export async function getCallActivityReport(
   };
 }
 
-// ---------------------------------------------------------------------------
 // 13. Task Report
 // ---------------------------------------------------------------------------
 
@@ -2130,7 +2745,7 @@ export async function getTaskReport(rawFilters: unknown = {}): Promise<Admission
     .select(
       `id, title, status, due_at, completed_at, created_at, assigned_to_user_id,
        users!admission_crm_tasks_assigned_to_user_id_fkey ( full_name )`,
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .gte("created_at", dateRange.fromIso)
@@ -2140,7 +2755,7 @@ export async function getTaskReport(rawFilters: unknown = {}): Promise<Admission
   if (scopedCounsellorId) query = query.eq("assigned_to_user_id", scopedCounsellorId);
 
   const { data, error, count } = await query;
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "TASK", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
     const assignee = one(row.users as { full_name: string } | { full_name: string }[] | null);
@@ -2207,14 +2822,14 @@ export async function getImportPerformanceReport(
     .from("admission_lead_import_batches")
     .select(
       "id, source_filename, fixed_source, status, total_rows, valid_rows, duplicate_rows, invalid_rows, accepted_rows, uploaded_at, uploaded_by, users!admission_lead_import_batches_uploaded_by_fkey ( full_name )",
-      { count: "exact" },
+      { count: "planned" },
     )
     .eq("institution_id", institutionId)
     .gte("uploaded_at", dateRange.fromIso)
     .lte("uploaded_at", dateRange.toIso)
     .order("uploaded_at", { ascending: false })
     .limit(MAX_REPORT_ROWS);
-  if (error) throw new AppError("INTERNAL_ERROR");
+  if (error) throwReportQueryError(error, "IMPORT", "rows");
 
   const rows: AdmissionsReportRow[] = (data ?? []).map((row) => {
     const uploader = one(row.users as { full_name: string } | { full_name: string }[] | null);
@@ -2281,21 +2896,21 @@ export type AdmissionsDashboardAnalytics = {
     selected: number;
     offersIssued: number;
     confirmedAdmissions: number;
-    pendingDocuments: number;
-    pendingEligibility: number;
-    upcomingInterviews: number;
+    pendingDocuments: number | null;
+    pendingEligibility: number | null;
+    upcomingInterviews: number | null;
     pendingHandovers: number;
   };
   queues: {
     followUpsToday: number;
     overdueFollowUps: number;
     unassignedLeads: number;
-    upcomingInterviews: number;
+    upcomingInterviews: number | null;
     pendingOffers: number;
     recentConfirmations: number;
-    openTasks: number;
-    tasksDueToday: number;
-    callbacksDue: number;
+    openTasks: number | null;
+    tasksDueToday: number | null;
+    callbacksDue: number | null;
   };
   funnel: FunnelStage[];
   /** College-facing five-round funnel + process queue (shared business-journey helper). */
@@ -2309,6 +2924,7 @@ export type DashboardSecondaryAnalytics = {
   growthTrend: DashboardIntelligence["growthTrend"];
   stageAging: DashboardIntelligence["stageAging"];
   leadRisk: DashboardIntelligence["leadRisk"];
+  communicationHealth: DashboardIntelligence["communicationHealth"];
   /** Full-population journey analytics — streamed after primary KPIs. */
   businessJourney: BusinessJourneyDashboardAnalytics;
 };
@@ -2338,48 +2954,57 @@ async function resolveDashboardContext(
     todayEnd: todayRange.toIso!,
     scope: scope ?? null,
     /** Counsellors are forced to their own lead portfolio for dashboard lead KPIs. */
-    counsellorLeadOwnerId: ctx.canViewTeamReports ? null : ctx.session.user.id,
+    counsellorLeadOwnerId: ctx.canViewTeamReports && !isCounsellorLeadScoped(ctx)
+      ? null
+      : ctx.session.user.id,
+    /** Canonical application portfolio scope for dashboard application KPIs. */
+    applicationOwnerScope: resolveApplicationListOwnerFilter(ctx),
   };
 }
 
-/**
- * Priority-1 Command Center payload: stock KPIs, today's queues, and period
- * Executive KPI counts. Does not wait on Business Journey population scans,
- * growth series, stage aging, or the three performance report scans.
- */
-export async function getDashboardPrimaryAnalytics(
-  rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
-  scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
-): Promise<AdmissionsDashboardAnalytics> {
-  const {
-    institutionId,
-    parsedFilters,
-    timeZone,
-    performanceDateRange,
-    todayStart,
-    todayEnd,
-    scope: resolvedScope,
-    counsellorLeadOwnerId,
-  } = await resolveDashboardContext(rawFilters, scope);
-  const supabase = await createAuthenticatedServerClient();
-  const openLeadStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
-  const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
-  const fallbackIntelligence = unavailableDashboardIntelligence(
-    performanceDateRange.label,
-    "Period intelligence failed to load. Values below are not verified zeros.",
-  );
+export type DashboardAttentionCounts = {
+  pendingDocuments: number | null;
+  pendingEligibility: number | null;
+  upcomingInterviews: number | null;
+  openTasks: number | null;
+  tasksDueToday: number | null;
+  callbacksDue: number | null;
+};
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
-  const scopedLeads = (): any => {
-    let q = supabase
-      .from("admission_leads")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null);
-    if (counsellorLeadOwnerId) q = q.eq("assigned_to_user_id", counsellorLeadOwnerId);
-    return q;
-  };
+/** Reviewer and panel home cards are these queues, so they stay on first paint. */
+function attentionCountsBlockFirstPaint(role: string) {
+  return role === "APPLICATION_REVIEWER" || role === "PANEL_MEMBER";
+}
+
+async function headCountOrNull(
+  query: PromiseLike<{ count: number | null; error: { code?: string | null } | null }>,
+): Promise<number | null> {
+  try {
+    const { count, error } = await query;
+    if (error || typeof count !== "number") {
+      logger.warn("Dashboard attention count unavailable", { code: error?.code ?? "UNKNOWN" });
+      return null;
+    }
+    return count;
+  } catch (error) {
+    logger.warn("Dashboard attention count unavailable", {
+      code: isStatementTimeoutError(error) ? "57014" : "UNKNOWN",
+    });
+    return null;
+  }
+}
+
+/**
+ * Documents, eligibility, interviews, tasks, and callbacks. A timeout here is
+ * an unavailable card, not a second scan and not a failed Command Center.
+ */
+async function loadDashboardAttentionCounts(
+  resolved: Awaited<ReturnType<typeof resolveDashboardContext>>,
+): Promise<DashboardAttentionCounts> {
+  const { institutionId, todayStart, todayEnd, counsellorLeadOwnerId } = resolved;
+  const supabase = isServiceRoleConfigured()
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
   const scopedTasks = (): any => {
     let q = supabase
@@ -2394,7 +3019,10 @@ export async function getDashboardPrimaryAnalytics(
   const scopedFollowups = (): any => {
     let q = supabase
       .from("admission_lead_followups")
-      .select("id, admission_leads!inner(assigned_to_user_id)", { count: "exact", head: true })
+      .select(
+        "id, admission_leads!admission_lead_followups_lead_id_fkey!inner(assigned_to_user_id)",
+        { count: "exact", head: true },
+      )
       .eq("institution_id", institutionId)
       .eq("status", "OPEN")
       .eq("follow_up_type", "CALL");
@@ -2403,36 +3031,155 @@ export async function getDashboardPrimaryAnalytics(
     }
     return q;
   };
-
-  // Executed in 2 coordinated waves to prevent PostgreSQL/PostgREST connection pool
-  // exhaustion and lock contention while preserving identical metric results.
-  // Wave 1: Core executive & pipeline KPIs + intelligence base (10 concurrent requests).
+  const soon = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
   const [
-    { count: totalLeads },
-    { count: newLeads },
-    { count: applications },
-    { count: journeyApplications },
-    { count: selected },
-    { count: offersIssued },
-    { count: confirmedAdmissions },
-    { count: pendingEligibility },
-    { count: upcomingInterviews },
+    pendingDocuments,
+    pendingEligibility,
+    upcomingInterviews,
+    openTasks,
+    tasksDueToday,
+    callbacksDue,
+  ] = await Promise.all([
+    headCountOrNull(
+      supabase
+        .from("admission_application_documents")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .eq("is_current", true)
+        .in("document_status", ["UPLOADED", "UNDER_REVIEW"]),
+    ),
+    headCountOrNull(
+      supabase
+        .from("admission_eligibility_reviews")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .in("status", ["PENDING", "IN_REVIEW", "PENDING_INFORMATION"]),
+    ),
+    headCountOrNull(
+      supabase
+        .from("admission_interviews")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .in("status", ["SCHEDULED", "IN_PROGRESS"])
+        .gte("scheduled_at", todayStart)
+        .lte("scheduled_at", soon),
+    ),
+    headCountOrNull(scopedTasks()),
+    headCountOrNull(scopedTasks().gte("due_at", todayStart).lte("due_at", todayEnd)),
+    headCountOrNull(scopedFollowups().gte("due_at", todayStart).lte("due_at", todayEnd)),
+  ]);
+  return {
+    pendingDocuments,
+    pendingEligibility,
+    upcomingInterviews,
+    openTasks,
+    tasksDueToday,
+    callbacksDue,
+  };
+}
+
+const loadDashboardAttentionCountsCached = cache(async (key: string) => {
+  const payload = JSON.parse(key) as {
+    rawFilters: unknown;
+    scope: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null;
+  };
+  return loadDashboardAttentionCounts(
+    await resolveDashboardContext(payload.rawFilters, payload.scope),
+  );
+});
+
+/** Streamed after lead, application, and confirmation KPIs. One fetch per request. */
+export async function getDashboardAttentionCounts(
+  rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
+  scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
+): Promise<DashboardAttentionCounts> {
+  return loadDashboardAttentionCountsCached(
+    JSON.stringify({ rawFilters, scope: scope ?? null }),
+  );
+}
+
+/**
+ * Priority-1 Command Center payload: stock KPIs, today's queues, and period
+ * Executive KPI counts. Does not wait on Business Journey population scans,
+ * growth series, stage aging, the three performance report scans, or the
+ * attention-queue counts (documents, tasks, callbacks) unless that role's
+ * first paint is those queues.
+ */
+export async function getDashboardPrimaryAnalytics(
+  rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
+  scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
+): Promise<AdmissionsDashboardAnalytics> {
+  const {
+    ctx,
+    institutionId,
+    parsedFilters,
+    timeZone,
+    performanceDateRange,
+    todayStart,
+    todayEnd,
+    scope: resolvedScope,
+    counsellorLeadOwnerId,
+    applicationOwnerScope,
+  } = await resolveDashboardContext(rawFilters, scope);
+  // Auth already enforced above — service-role indexed heads avoid RLS re-eval on stock KPIs.
+  const supabase = isServiceRoleConfigured()
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
+  const primaryStartedAt = Date.now();
+  const attentionOnFirstPaint = attentionCountsBlockFirstPaint(ctx.admissionsRole);
+
+  // Single first-paint wave: lead queues, applications, confirmations, offers, selection, period intelligence.
+  // Document/task/callback counts stream afterwards unless this role's home cards are those queues.
+  const [
+    leadQueues,
+    applicationsResult,
+    confirmationsResult,
+    offersResult,
+    selectionResult,
+    attentionResult,
     intelligenceBase,
   ] = await Promise.all([
-    scopedLeads(),
-    scopedLeads().eq("status", "NEW"),
-    supabase.from("admission_applications").select("id", { count: "exact", head: true }).eq("institution_id", institutionId),
-    // Matches Business Journey overview.applications (excludes DRAFT / CANCELLED).
+    countLeadQueues(null, {
+      ctx,
+      todayStart,
+      todayEnd,
+      profile: "dashboard",
+    }),
+    applyApplicationOwnerFilter(
+      supabase
+        .from("admission_applications")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .not("status", "in", '("DRAFT","CANCELLED")'),
+      applicationOwnerScope,
+    ),
     supabase
-      .from("admission_applications")
+      .from("admission_confirmations")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
-      .not("status", "in", '("DRAFT","CANCELLED")'),
-    supabase.from("admission_selection_decisions").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("decision", "SELECTED"),
-    supabase.from("admission_offers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "ISSUED"),
-    supabase.from("admission_confirmations").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "CONFIRMED"),
-    supabase.from("admission_eligibility_reviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["PENDING", "IN_REVIEW", "PENDING_INFORMATION"]),
-    supabase.from("admission_interviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["SCHEDULED", "IN_PROGRESS"]).gte("scheduled_at", todayStart).lte("scheduled_at", soon),
+      .eq("status", "CONFIRMED"),
+    supabase
+      .from("admission_offers")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("status", "ISSUED"),
+    supabase
+      .from("admission_selection_decisions")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", institutionId)
+      .eq("decision", "SELECTED"),
+    attentionOnFirstPaint ? loadDashboardAttentionCounts({
+      ctx,
+      institutionId,
+      parsedFilters,
+      timeZone,
+      performanceDateRange,
+      todayStart,
+      todayEnd,
+      scope: resolvedScope,
+      counsellorLeadOwnerId,
+      applicationOwnerScope,
+    }) : Promise.resolve(null),
     loadDashboardPrimaryIntelligence({
       institutionId,
       timeZone,
@@ -2440,104 +3187,107 @@ export async function getDashboardPrimaryAnalytics(
       customFrom: parsedFilters.from ?? null,
       customTo: parsedFilters.to ?? null,
       scope: resolvedScope,
-      includeCommunicationHealth: true,
+      counsellorLeadOwnerId,
+      actorUserId: ctx.session.user.id,
+      canViewUnassignedLeads: Boolean(ctx.canViewUnassignedLeads),
+      applicationOwnerScope,
+      includeCommunicationHealth: false,
       confirmationPending: 0,
     }).catch((error: unknown) => {
-      logger.error("Admissions dashboard primary intelligence load failed", {
+      logger.warn("Admissions dashboard primary intelligence load failed", {
         code: error instanceof Error ? error.name : "UNKNOWN",
       });
       return null;
     }),
   ]);
 
-  // Wave 2: Operational queue & activity counts (13 concurrent requests).
-  const [
-    { count: pendingHandovers },
-    { count: followUpsToday },
-    { count: overdueFollowUps },
-    { count: unassignedLeads },
-    { count: pendingOffers },
-    { count: recentConfirmations },
-    { count: eligible },
-    { count: interviewed },
-    { count: offersTotal },
-    { count: pendingDocuments },
-    { count: openTasks },
-    { count: tasksDueToday },
-    { count: callbacksDue },
-  ] = await Promise.all([
-    supabase.from("admission_student_handovers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["PENDING", "NEEDS_RETRY", "NEEDS_REVIEW", "FAILED"]),
-    scopedLeads().in("status", openLeadStatuses).gte("next_follow_up_at", todayStart).lte("next_follow_up_at", todayEnd),
-    scopedLeads().in("status", openLeadStatuses).lt("next_follow_up_at", todayStart),
-    counsellorLeadOwnerId
-      ? Promise.resolve({ count: 0 })
-      : scopedLeads().in("status", openLeadStatuses).is("assigned_to_user_id", null),
-    supabase.from("admission_offers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["DRAFT", "ISSUED"]),
-    supabase.from("admission_confirmations").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "CONFIRMED").gte("confirmed_at", weekAgo),
-    supabase.from("admission_eligibility_reviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["ELIGIBLE", "CONDITIONALLY_ELIGIBLE"]),
-    supabase.from("admission_interviews").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).eq("status", "COMPLETED"),
-    supabase.from("admission_offers").select("id", { count: "exact", head: true }).eq("institution_id", institutionId).in("status", ["ISSUED", "ACCEPTED", "DECLINED", "EXPIRED", "WITHDRAWN"]),
-    supabase
-      .from("admission_application_documents")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("is_current", true)
-      .in("document_status", ["UPLOADED", "UNDER_REVIEW"]),
-    scopedTasks(),
-    scopedTasks().gte("due_at", todayStart).lte("due_at", todayEnd),
-    scopedFollowups().gte("due_at", todayStart).lte("due_at", todayEnd),
-  ]);
+  const [journeyApplications, confirmedAdmissions, offersIssued, selected] = [
+    applicationsResult,
+    confirmationsResult,
+    offersResult,
+    selectionResult,
+  ].map(({ count, error }) => {
+    if (error || typeof count !== "number") {
+      throw new AppError("INTERNAL_ERROR", "Command Center metrics could not be loaded.");
+    }
+    return count;
+  });
+  const attention = attentionResult ?? {
+    pendingDocuments: null,
+    pendingEligibility: null,
+    upcomingInterviews: null,
+    openTasks: null,
+    tasksDueToday: null,
+    callbacksDue: null,
+  };
 
-  // pending_confirmation depends on Business Journey snapshots — omit until secondary loads.
+  const primaryMs = Date.now() - primaryStartedAt;
+  if (primaryMs >= 1_000) {
+    logger.warn("Admissions dashboard primary analytics slow", { ms: primaryMs });
+  } else {
+    logger.info("Admissions dashboard primary analytics", { ms: primaryMs });
+  }
+
+  const totalLeads = leadQueues.ALL ?? 0;
+  const newLeads = intelligenceBase?.periodActivity.newLeads ?? 0;
+  const applicationsCount = journeyApplications ?? 0;
+  const confirmedCount = confirmedAdmissions ?? 0;
+  const followUpsToday = leadQueues.NEEDS_FOLLOW_UP ?? 0;
+  const overdueFollowUps = leadQueues.OVERDUE ?? 0;
+  const unassignedLeads = counsellorLeadOwnerId ? 0 : (leadQueues.UNASSIGNED ?? 0);
+
   const intelligence = intelligenceBase
     ? {
         ...intelligenceBase,
+        status: "ok" as const,
+        unavailableReason: null,
         leadRisk: intelligenceBase.leadRisk.filter((item) => item.key !== "pending_confirmation"),
       }
-    : null;
+    : unavailableDashboardIntelligence(performanceDateRange.label, "Period metrics unavailable.");
 
-  const applicationsCount = journeyApplications ?? applications ?? 0;
-  const confirmedCount = confirmedAdmissions ?? 0;
   const businessJourney = emptyDeferredBusinessJourney({
-    totalLeads: totalLeads ?? 0,
+    totalLeads,
     applications: applicationsCount,
     confirmed: confirmedCount,
+    selected: selected ?? 0,
+    offers: offersIssued ?? 0,
     scope: resolvedScope,
   });
 
+  // Funnel stock fillers deferred to secondary Business Journey (zeros keep shape valid).
   const counts: FunnelCounts = {
-    leads: totalLeads ?? 0,
+    leads: totalLeads,
     applications: applicationsCount,
-    eligible: eligible ?? 0,
-    interviewed: interviewed ?? 0,
+    eligible: 0,
+    interviewed: 0,
     selected: selected ?? 0,
-    offers: offersTotal ?? 0,
+    offers: offersIssued ?? 0,
     confirmed: confirmedCount,
   };
 
   return {
     kpis: {
-      totalLeads: totalLeads ?? 0,
-      newLeads: newLeads ?? 0,
+      totalLeads,
+      newLeads,
       applications: applicationsCount,
       selected: selected ?? 0,
       offersIssued: offersIssued ?? 0,
       confirmedAdmissions: confirmedCount,
-      pendingDocuments: pendingDocuments ?? 0,
-      pendingEligibility: pendingEligibility ?? 0,
-      upcomingInterviews: upcomingInterviews ?? 0,
-      pendingHandovers: pendingHandovers ?? 0,
+      pendingDocuments: attention.pendingDocuments,
+      pendingEligibility: attention.pendingEligibility,
+      upcomingInterviews: attention.upcomingInterviews,
+      pendingHandovers: 0,
     },
     queues: {
-      followUpsToday: followUpsToday ?? 0,
-      overdueFollowUps: overdueFollowUps ?? 0,
-      unassignedLeads: unassignedLeads ?? 0,
-      upcomingInterviews: upcomingInterviews ?? 0,
-      pendingOffers: pendingOffers ?? 0,
-      recentConfirmations: recentConfirmations ?? 0,
-      openTasks: openTasks ?? 0,
-      tasksDueToday: tasksDueToday ?? 0,
-      callbacksDue: callbacksDue ?? 0,
+      followUpsToday,
+      overdueFollowUps,
+      unassignedLeads,
+      upcomingInterviews: attention.upcomingInterviews,
+      pendingOffers: 0,
+      recentConfirmations: 0,
+      openTasks: attention.openTasks,
+      tasksDueToday: attention.tasksDueToday,
+      callbacksDue: attention.callbacksDue,
     },
     funnel: buildFunnelStages(counts),
     businessJourney,
@@ -2547,8 +3297,275 @@ export async function getDashboardPrimaryAnalytics(
       topSources: [],
       topCounsellors: [],
     },
-    intelligence: intelligence ?? fallbackIntelligence,
+    intelligence,
   };
+}
+
+const INTEGRATION_PIE_LABELS: Record<string, string> = {
+  WEBSITE: "Website",
+  WEBSITE_API: "Website / API",
+  META_LEAD_ADS: "Meta Lead Ads",
+  GOOGLE_ADS: "Google Ads",
+  GOOGLE_ADS_LEAD_FORMS: "Google Ads Lead Forms",
+  GOOGLE_SHEETS: "Google Sheets",
+  SHIKSHA: "Shiksha",
+  COLLEGEDUNIA: "Collegedunia",
+  CAREERS360: "Careers360",
+  COLLEGEDEKHO: "CollegeDekho",
+  GETMYUNI: "GetMyUni",
+  MANUAL_IMPORT: "Manual Import",
+  WHATSAPP: "WhatsApp",
+  SOCIAL_MEDIA: "Social Media",
+};
+
+function integrationPieLabel(code: string, fallback?: string | null) {
+  const key = code.trim().toUpperCase();
+  return INTEGRATION_PIE_LABELS[key] || String(fallback ?? "").trim() || key || "Integration";
+}
+
+/**
+ * Integrations for the Lead Source pie (enabled/connected + known catalogue names).
+ * Lead counts are filled later from the source performance report.
+ */
+async function loadDashboardIntegrationSourceRows(
+  institutionId: string,
+): Promise<AdmissionsReportRow[]> {
+  const supabase = isServiceRoleConfigured()
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
+
+  const { data, error } = await supabase
+    .from("admission_integrations")
+    .select("id, provider, display_name, enabled, status, config")
+    .eq("institution_id", institutionId)
+    .order("display_name", { ascending: true })
+    .limit(40);
+  if (error) {
+    logger.warn("Dashboard integration pie load failed", { code: error.code ?? "UNKNOWN" });
+    return [];
+  }
+
+  const rows: AdmissionsReportRow[] = [];
+  const seen = new Set<string>();
+
+  for (const row of data ?? []) {
+    const provider = String(row.provider ?? "").trim().toUpperCase();
+    if (!provider || provider === "VENDOR_PORTAL") continue;
+    const enabled = Boolean(row.enabled);
+    const status = String(row.status ?? "").toUpperCase();
+    if (!enabled && status !== "CONNECTED" && status !== "DISCONNECTED") continue;
+    const config = (row.config ?? null) as { default_source?: unknown } | null;
+    const defaultSource =
+      typeof config?.default_source === "string" ? config.default_source.trim().toUpperCase() : "";
+    const source = defaultSource || provider;
+    if (seen.has(source)) continue;
+    seen.add(source);
+    rows.push({
+      source,
+      label: integrationPieLabel(
+        source,
+        String(row.display_name ?? "").trim() || provider,
+      ),
+      kind: "INTEGRATION",
+      category: "INTEGRATION",
+      integrationId: String(row.id),
+      leads: 0,
+      applications: 0,
+      confirmedAdmissions: 0,
+    });
+  }
+
+  // Always seed common channels so Website / Meta appear even before first connect.
+  for (const code of ["WEBSITE", "META_LEAD_ADS", "GOOGLE_ADS", "COLLEGEDUNIA", "SHIKSHA"]) {
+    if (seen.has(code)) continue;
+    seen.add(code);
+    rows.push({
+      source: code,
+      label: integrationPieLabel(code),
+      kind: "INTEGRATION",
+      category: "INTEGRATION",
+      leads: 0,
+      applications: 0,
+      confirmedAdmissions: 0,
+    });
+  }
+
+  return rows;
+}
+
+/**
+ * ACTIVE vendors with display names + all-time intake lead counts (matches Vendors admin).
+ */
+async function loadDashboardVendorSourceRows(
+  institutionId: string,
+  _dateRange: AdmissionsResolvedDateRange,
+): Promise<AdmissionsReportRow[]> {
+  void _dateRange;
+  const supabase = isServiceRoleConfigured()
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
+
+  const { data: vendors, error } = await supabase
+    .from("admission_vendors")
+    .select("id, name, code, status")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .order("name", { ascending: true })
+    .limit(50);
+  if (error) {
+    logger.warn("Dashboard vendor pie load failed", { code: error.code ?? "UNKNOWN" });
+    return [];
+  }
+  if (!vendors?.length) return [];
+
+  const vendorIds = vendors.map((row) => String(row.id));
+  const counts = new Map<string, number>();
+  for (const id of vendorIds) counts.set(id, 0);
+
+  // All-time intake volume (same basis as Vendors admin Leads column).
+  const pageSize = 1000;
+  for (let from = 0; ; from += pageSize) {
+    const { data: events, error: eventsError } = await supabase
+      .from("admission_integration_intake_events")
+      .select("vendor_id")
+      .eq("institution_id", institutionId)
+      .in("vendor_id", vendorIds)
+      .order("received_at", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (eventsError) {
+      logger.warn("Dashboard vendor intake count failed", {
+        code: eventsError.code ?? "UNKNOWN",
+      });
+      break;
+    }
+    const page = events ?? [];
+    for (const event of page) {
+      const vendorId = String(event.vendor_id ?? "");
+      if (!vendorId || !counts.has(vendorId)) continue;
+      counts.set(vendorId, (counts.get(vendorId) ?? 0) + 1);
+    }
+    if (page.length < pageSize) break;
+  }
+
+  // Deduplicate near-identical vendor display names; keep the highest lead count.
+  const byName = new Map<string, AdmissionsReportRow>();
+  for (const row of vendors) {
+    const vendorId = String(row.id);
+    const name = String(row.name ?? "").trim();
+    const code = String(row.code ?? "").trim();
+    const label = name || code || "Vendor";
+    const leads = counts.get(vendorId) ?? 0;
+    const nameKey = label.toLowerCase();
+    const existing = byName.get(nameKey);
+    if (existing && Number(existing.leads ?? 0) >= leads) continue;
+    byName.set(nameKey, {
+      source: code || label,
+      label,
+      vendorId,
+      category: "VENDOR",
+      kind: "VENDOR",
+      leads,
+      applications: 0,
+      confirmedAdmissions: 0,
+    });
+  }
+  return [...byName.values()];
+}
+
+/**
+ * Lead Source pie = named integrations (Website, Meta, …) + ACTIVE vendors with counts.
+ */
+function resolveDashboardTopSources(
+  vendorRows: AdmissionsReportRow[],
+  sourceRows: AdmissionsReportRow[],
+  integrationRows: AdmissionsReportRow[],
+): AdmissionsReportRow[] {
+  const sourceByCode = new Map<string, AdmissionsReportRow>();
+  for (const row of sourceRows) {
+    const code = String(row.source ?? "")
+      .trim()
+      .toUpperCase();
+    if (code) sourceByCode.set(code, row);
+  }
+
+  const vendorByCode = new Map<string, AdmissionsReportRow>();
+  for (const row of vendorRows) {
+    const code = String(row.source ?? "")
+      .trim()
+      .toUpperCase();
+    if (code) vendorByCode.set(code, row);
+  }
+
+  const integrationsByCode = new Map<string, AdmissionsReportRow>();
+  for (const row of integrationRows) {
+    const code = String(row.source ?? "")
+      .trim()
+      .toUpperCase();
+    if (!code || vendorByCode.has(code)) continue;
+    const matched = sourceByCode.get(code);
+    integrationsByCode.set(code, {
+      ...row,
+      source: code,
+      label: integrationPieLabel(code, String(row.label ?? matched?.label ?? code)),
+      kind: "INTEGRATION",
+      category: "INTEGRATION",
+      leads: Number(matched?.leads ?? row.leads ?? 0),
+      touchpoints: Number(matched?.touchpoints ?? 0),
+      applications: Number(matched?.applications ?? 0),
+      confirmedAdmissions: Number(matched?.confirmedAdmissions ?? 0),
+    });
+  }
+
+  // Non-vendor catalogue sources with activity that are not already an integration row.
+  for (const row of sourceRows) {
+    const code = String(row.source ?? "")
+      .trim()
+      .toUpperCase();
+    if (!code || integrationsByCode.has(code) || vendorByCode.has(code)) continue;
+    const category = String(row.category ?? "")
+      .trim()
+      .toUpperCase();
+    const kind = String(row.kind ?? "").trim().toUpperCase();
+    if (category === "VENDOR" || category === "PARTNER" || kind === "VENDOR") continue;
+    const leads = Number(row.leads ?? 0);
+    const touchpoints = Number(row.touchpoints ?? 0);
+    if (leads <= 0 && touchpoints <= 0) continue;
+    integrationsByCode.set(code, {
+      ...row,
+      source: code,
+      label: integrationPieLabel(code, String(row.label ?? row.source ?? code)),
+      kind: "INTEGRATION",
+      category: category || "OTHER",
+    });
+  }
+
+  const byLeadsThenLabel = (a: AdmissionsReportRow, b: AdmissionsReportRow) =>
+    Number(b.leads ?? 0) - Number(a.leads ?? 0) ||
+    String(a.label ?? "").localeCompare(String(b.label ?? ""));
+
+  const integrations: AdmissionsReportRow[] = [...integrationsByCode.values()].sort(
+    byLeadsThenLabel,
+  );
+  const vendors: AdmissionsReportRow[] = vendorRows
+    .map((row) => {
+      const next: AdmissionsReportRow = { ...row };
+      next.label = String(row.label ?? row.source ?? "Vendor");
+      next.kind = "VENDOR";
+      next.category = "VENDOR";
+      return next;
+    })
+    .sort(byLeadsThenLabel);
+
+  // Only show sources/vendors that actually have leads in the selected range.
+  const combined: AdmissionsReportRow[] = [...integrations, ...vendors];
+  const withLeads = combined.filter((row) => Number(row["leads"] ?? 0) > 0);
+  if (withLeads.length === 0) return [];
+
+  const leadIntegrations = withLeads
+    .filter((row) => String(row.kind) === "INTEGRATION")
+    .slice(0, 5);
+  const leadVendors = withLeads.filter((row) => String(row.kind) === "VENDOR").slice(0, 5);
+  return [...leadIntegrations, ...leadVendors].sort(byLeadsThenLabel);
 }
 
 /**
@@ -2560,60 +3577,69 @@ export async function getDashboardSecondaryAnalytics(
   rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
   scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
 ): Promise<DashboardSecondaryAnalytics> {
-  const { institutionId, parsedFilters, timeZone, performanceDateRange, scope: resolvedScope } =
-    await resolveDashboardContext(rawFilters, scope);
+  const {
+    ctx,
+    institutionId,
+    timeZone,
+    performanceDateRange,
+    scope: resolvedScope,
+    counsellorLeadOwnerId,
+  } = await resolveDashboardContext(rawFilters, scope);
 
-  const [programmeReport, sourceReport, counsellorReport, charts, businessJourneyBase] =
-    await Promise.all([
-      getProgrammePerformanceReport(rawFilters),
-      getSourcePerformanceReport(rawFilters),
-      getCounsellorPerformanceReport(rawFilters),
-      loadDashboardSecondaryIntelligence({
-        institutionId,
-        timeZone,
-        datePreset: parsedFilters.datePreset,
-        customFrom: parsedFilters.from ?? null,
-        customTo: parsedFilters.to ?? null,
-        scope: resolvedScope,
-      }).catch((error: unknown) => {
-        logger.error("Admissions dashboard secondary intelligence load failed", {
-          code: error instanceof Error ? error.name : "UNKNOWN",
-        });
-        return null;
-      }),
-      getBusinessJourneyDashboardAnalytics({ scope: resolvedScope }),
-    ]);
+  // Source + team rankings only. Programme / Business Journey / aging / automation
+  // dashboard cards were removed — skip those population scans for load.
+  const [sourceReport, counsellorReport, vendorRows, integrationRows] = await Promise.all([
+    getSourcePerformanceReport(rawFilters).catch((error: unknown) => {
+      logger.warn("Dashboard source report failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return null;
+    }),
+    getCounsellorPerformanceReport(rawFilters).catch((error: unknown) => {
+      logger.warn("Dashboard counsellor report failed", {
+        code: error instanceof Error ? error.name : "UNKNOWN",
+      });
+      return null;
+    }),
+    loadDashboardVendorSourceRows(institutionId, performanceDateRange),
+    loadDashboardIntegrationSourceRows(institutionId),
+  ]);
 
-  const emptyAging = unavailableDashboardIntelligence(
+  void ctx;
+  void timeZone;
+  void counsellorLeadOwnerId;
+
+  const unavailable = unavailableDashboardIntelligence(
     performanceDateRange.label,
-    "Secondary analytics unavailable.",
-  ).stageAging;
-
-  const confirmationPending =
-    businessJourneyBase.processQueue.find((row) => row.key === "ROUND_5_CONFIRMATION")?.value ?? 0;
-  const leadRisk = (charts?.leadRisk ?? []).map((item) =>
-    item.key === "pending_confirmation"
-      ? {
-          ...item,
-          count: confirmationPending,
-          severity: (confirmationPending > 0 ? "warning" : "info") as typeof item.severity,
-        }
-      : item,
+    "Secondary analytics trimmed for dashboard load.",
   );
+
+  const topCounsellors = (counsellorReport?.rows ?? []).slice(0, 5);
 
   return {
     performance: {
-      dateRangeLabel: programmeReport.dateRangeLabel || performanceDateRange.label,
-      topProgrammes: programmeReport.rows.slice(0, 5),
-      topSources: sourceReport.rows.slice(0, 5),
-      topCounsellors: counsellorReport.rows.slice(0, 5),
+      dateRangeLabel:
+        sourceReport?.dateRangeLabel ||
+        counsellorReport?.dateRangeLabel ||
+        performanceDateRange.label,
+      topProgrammes: [],
+      topSources: resolveDashboardTopSources(
+        vendorRows,
+        sourceReport?.rows ?? [],
+        integrationRows,
+      ),
+      topCounsellors,
     },
-    growthTrend: charts?.growthTrend ?? {
-      ...unavailableDashboardIntelligence(performanceDateRange.label, "Growth unavailable.").growthTrend,
-    },
-    stageAging: charts?.stageAging ?? emptyAging,
-    leadRisk,
-    businessJourney: businessJourneyBase,
+    growthTrend: unavailable.growthTrend,
+    stageAging: unavailable.stageAging,
+    leadRisk: [],
+    communicationHealth: null,
+    businessJourney: emptyDeferredBusinessJourney({
+      totalLeads: 0,
+      applications: 0,
+      confirmed: 0,
+      scope: resolvedScope,
+    }),
   };
 }
 
@@ -2625,17 +3651,36 @@ export async function getDashboardAnalytics(
   rawFilters: unknown = { datePreset: "LAST_30_DAYS" },
   scope?: import("@/lib/admissions/business-journey").AdmissionsPopulationScope | null,
 ): Promise<AdmissionsDashboardAnalytics> {
-  const [primary, secondary] = await Promise.all([
+  const [primary, secondary, attention] = await Promise.all([
     getDashboardPrimaryAnalytics(rawFilters, scope),
     getDashboardSecondaryAnalytics(rawFilters, scope),
+    getDashboardAttentionCounts(rawFilters, scope),
   ]);
-  return {
+  const withAttention: AdmissionsDashboardAnalytics = {
     ...primary,
+    kpis: {
+      ...primary.kpis,
+      pendingDocuments: primary.kpis.pendingDocuments ?? attention.pendingDocuments,
+      pendingEligibility: primary.kpis.pendingEligibility ?? attention.pendingEligibility,
+      upcomingInterviews: primary.kpis.upcomingInterviews ?? attention.upcomingInterviews,
+    },
+    queues: {
+      ...primary.queues,
+      upcomingInterviews: primary.queues.upcomingInterviews ?? attention.upcomingInterviews,
+      openTasks: primary.queues.openTasks ?? attention.openTasks,
+      tasksDueToday: primary.queues.tasksDueToday ?? attention.tasksDueToday,
+      callbacksDue: primary.queues.callbacksDue ?? attention.callbacksDue,
+    },
+  };
+  return {
+    ...withAttention,
     businessJourney: {
-      ...secondary.businessJourney,
+      ...primary.businessJourney,
       overview: {
-        ...secondary.businessJourney.overview,
-        totalLeads: secondary.businessJourney.overview.totalLeads || primary.kpis.totalLeads,
+        ...primary.businessJourney.overview,
+        totalLeads: primary.kpis.totalLeads,
+        applications: primary.kpis.applications,
+        confirmed: primary.kpis.confirmedAdmissions,
       },
     },
     performance: secondary.performance,
@@ -2643,7 +3688,8 @@ export async function getDashboardAnalytics(
       ...primary.intelligence,
       growthTrend: secondary.growthTrend,
       stageAging: secondary.stageAging,
-      leadRisk: secondary.leadRisk.length > 0 ? secondary.leadRisk : primary.intelligence.leadRisk,
+      leadRisk: primary.intelligence.leadRisk,
+      communicationHealth: null,
     },
   };
 }
@@ -2698,13 +3744,17 @@ export async function exportAdmissionsReportCsv(
 ): Promise<{ filename: string; csv: string }> {
   const report = await getAdmissionsReport(reportId, rawFilters);
   const headers = report.columns.map((c) => c.label);
+  const safe = (value: unknown): string => {
+    if (value === null || value === undefined) return "";
+    const text = String(value);
+    // Keep exported CSV safe when opened in spreadsheet applications.
+    return /^[=+@-]/.test(text) ? `'${text}` : text;
+  };
   const rows = report.rows.map((row) =>
-    report.columns.map((c) => {
-      const value = row[c.key];
-      return value === null || value === undefined ? "" : String(value);
-    }),
+    report.columns.map((c) => safe(row[c.key])),
   );
-  const csv = toCsv(headers, rows);
+  // UTF-8 BOM makes Excel detect Unicode column values consistently.
+  const csv = "\\uFEFF" + toCsv(headers, rows);
   const slug = report.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return { filename: `admissions-${slug}.csv`, csv };
 }

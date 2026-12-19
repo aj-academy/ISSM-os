@@ -233,8 +233,8 @@ export type AdmissionCycle = {
   code: string;
   name: string;
   academic_year_label: string;
-  starts_on: string;
-  ends_on: string;
+  starts_on: string | null;
+  ends_on: string | null;
   status: AdmissionCycleStatus;
   created_at: string;
   updated_at: string;
@@ -248,8 +248,8 @@ export type AdmissionIntake = {
   admission_cycle_id: string;
   code: string;
   name: string;
-  starts_on: string;
-  ends_on: string;
+  starts_on: string | null;
+  ends_on: string | null;
   status: AdmissionIntakeStatus;
   created_at: string;
   updated_at: string;
@@ -262,10 +262,10 @@ export type AdmissionProgramOffering = {
   institution_id: string;
   admission_intake_id: string;
   programme_id: string;
-  application_opens_at: string;
-  application_closes_at: string;
-  seat_capacity: number;
-  waitlist_capacity: number;
+  application_opens_at: string | null;
+  application_closes_at: string | null;
+  seat_capacity: number | null;
+  waitlist_capacity: number | null;
   status: AdmissionProgramOfferingStatus;
   created_at: string;
   updated_at: string;
@@ -459,6 +459,8 @@ export type AdmissionApplication = {
   awarding_university_id: string | null;
   /** Operational campus stamp for academics handover; optional at intake. */
   campus_id?: string | null;
+  /** Current portfolio owner. Null = unassigned (admin-only). */
+  assigned_to_user_id?: string | null;
   application_number: string;
   status: AdmissionApplicationStatus;
   application_channel?: AdmissionApplicationChannel | null;
@@ -502,6 +504,18 @@ export type AdmissionApplicationListItem = AdmissionApplication & {
   business_round_status?: string | null;
 };
 
+export type AdmissionApplicationFeePaymentSummary = {
+  status: "PAID";
+  gateway: string | null;
+  gateway_status_code: string | null;
+  amount_paid: string | null;
+  currency: string;
+  payment_reference: string | null;
+  bank_ref_no: string | null;
+  application_ref: string | null;
+  paid_at: string | null;
+};
+
 export type AdmissionApplicationDetail = AdmissionApplicationListItem & {
   applicant_date_of_birth: string | null;
   applicant_alternate_mobile: string | null;
@@ -510,6 +524,7 @@ export type AdmissionApplicationDetail = AdmissionApplicationListItem & {
   intake_id: string;
   cycle_id: string;
   programme_id: string;
+  application_fee_payment?: AdmissionApplicationFeePaymentSummary | null;
 };
 
 export type AdmissionApplicantListItem = AdmissionApplicant & {
@@ -531,6 +546,25 @@ export type AdmissionApplicationsListQuery = {
   roundStatus: string;
 };
 
+/** First-letter caps per word (e.g. "nikhilesh b" → "Nikhilesh B"). */
+export function admissionPersonNameTitleCase(value: string): string {
+  return value
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) =>
+      word
+        .split(/([-'])/)
+        .map((segment) => {
+          if (segment === "-" || segment === "'") return segment;
+          if (!segment) return segment;
+          return segment.charAt(0).toUpperCase() + segment.slice(1).toLowerCase();
+        })
+        .join(""),
+    )
+    .join(" ");
+}
+
 export function admissionApplicantDisplayName(row: {
   first_name: string;
   middle_name?: string | null;
@@ -542,6 +576,7 @@ export function admissionApplicantDisplayName(row: {
   return [row.first_name, row.middle_name, lastPart]
     .map((part) => part?.trim())
     .filter(Boolean)
+    .map((part) => admissionPersonNameTitleCase(part as string))
     .join(" ");
 }
 
@@ -755,6 +790,10 @@ export type AdmissionLead = {
   alternate_mobile: string | null;
   programme_id: string | null;
   admission_program_offering_id: string | null;
+  /** Prior / feeder college name (staff create; optional). */
+  college_name?: string | null;
+  /** Prior college degree / qualification (staff create; optional). */
+  college_degree?: string | null;
   /** Acquisition source catalogue code (legacy enum codes + institution vendors). */
   source: string;
   /** FK to admission_lead_sources when master/attribution migration is applied. */
@@ -810,6 +849,43 @@ export type AdmissionDeletedLead = {
   deleted_by_name: string | null;
   deleted_at: string;
   deletion_reason?: string | null;
+  deleted_by_role?: string | null;
+  bulk_operation_id?: string | null;
+  created_by_user_id?: string | null;
+  created_by_name?: string | null;
+  vendor_label?: string | null;
+  scope_id?: string | null;
+  latest_deletion_event_id?: string | null;
+};
+
+/** Immutable row from admission_lead_deletion_events (monitoring / audit trail). */
+export type AdmissionLeadDeletionEvent = {
+  id: string;
+  institution_id: string;
+  lead_id: string;
+  lead_number: string;
+  display_name: string;
+  mobile: string | null;
+  email: string | null;
+  source: string | null;
+  vendor_label: string | null;
+  status_before: string;
+  assigned_to_user_id: string | null;
+  assigned_to_name: string | null;
+  created_by_user_id: string | null;
+  created_by_name: string | null;
+  scope_id: string | null;
+  deleted_by: string;
+  deleted_by_name: string | null;
+  deleted_by_role: string | null;
+  deleted_at: string;
+  deletion_reason: string | null;
+  bulk_operation_id: string | null;
+  recovery_status: "DELETED" | "RESTORED";
+  restored_at: string | null;
+  restored_by: string | null;
+  restored_by_name: string | null;
+  created_at: string;
 };
 
 export type CreateAdmissionLeadResult = {
@@ -828,6 +904,28 @@ export type AdmissionLeadListItem = AdmissionLead & {
   assigned_to_email: string | null;
   /** Status of linked application when converted_application_id is set (Lead Desk). */
   linked_application_status?: "DRAFT" | "SUBMITTED" | "CANCELLED" | null;
+  /** Staff full name from created_by FK (manual create / backfilled import uploader). */
+  created_by_name?: string | null;
+  /** Import batch uploader name when created_by is null but batch evidence exists. */
+  uploaded_by_name?: string | null;
+  /** Primary catalogue source display name when primary_source_id is set. */
+  primary_source_name?: string | null;
+  primary_source_category?: string | null;
+  /** Primary attribution import batch when available (list enrichment / export). */
+  import_batch_id?: string | null;
+  /** Display: Added / Uploaded By (staff name or integration/vendor label). */
+  added_by_label?: string | null;
+  /** Compact Source / Vendor tag for list + export. */
+  source_vendor_label?: string | null;
+  /** Derived creation channel label (Manual Entry, Excel Import, Collegedunia, …). */
+  creation_method_label?: string | null;
+  creation_method_code?: string | null;
+  /** Latest logged call outcome for Lead Desk Journey column. */
+  last_call_outcome?: AdmissionLeadCallOutcome | null;
+  /** Database-backed latest call activity summary for Lead Desk Actions column. */
+  call_summary?: import("@/lib/admissions/lead-communication-status").LeadCallSummary | null;
+  /** Database-backed latest WhatsApp activity summary for Lead Desk Actions column. */
+  whatsapp_summary?: import("@/lib/admissions/lead-communication-status").LeadWhatsAppSummary | null;
 };
 
 export type AdmissionLeadFollowup = {
@@ -2543,6 +2641,11 @@ export type AdmissionLeadImportBatch = {
   uploaded_at: string;
   confirmed_at: string | null;
   confirmed_by: string | null;
+  /**
+   * Operational data scope (REAL/TEST). Nullable in schema; the chunk processor
+   * requires a non-null batch scope before creating leads.
+   */
+  scope_id: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -2558,6 +2661,10 @@ export type AdmissionLeadImportRowNormalizedPayload = {
   source: string;
   counsellorUserId: string | null;
   enquirySummary: string | null;
+  /** Prior / feeder college name (optional free text). */
+  collegeName: string | null;
+  /** Prior degree / department / qualification (optional free text). */
+  collegeDegree: string | null;
   unresolved?: {
     programmeCode?: string | null;
     offeringCode?: string | null;
@@ -2578,6 +2685,8 @@ export type AdmissionLeadImportRow = {
   existing_lead_id: string | null;
   created_lead_id: string | null;
   assigned_to_user_id: string | null;
+  /** Operational data scope; must match parent batch when set. */
+  scope_id?: string | null;
   sanitized_payload: Record<string, string>;
   normalized_payload: Partial<AdmissionLeadImportRowNormalizedPayload>;
   created_at: string;
@@ -2590,6 +2699,28 @@ export type AdmissionLeadImportPreviewSummary = {
   duplicateRows: number;
   needsReviewRows: number;
   invalidRows: number;
+};
+
+export const ADMISSION_LEAD_IMPORT_PAGE_SIZES = [50, 100, 200] as const;
+
+export type AdmissionLeadImportPage = {
+  batch: AdmissionLeadImportBatch;
+  rows: AdmissionLeadImportRow[];
+  counts: {
+    total: number;
+    ready: number;
+    needsReview: number;
+    duplicates: number;
+    matchedExisting: number;
+    invalid: number;
+    failed: number;
+    accepted: number;
+    processed: number;
+    assigned: number;
+  };
+  page: number;
+  pageSize: (typeof ADMISSION_LEAD_IMPORT_PAGE_SIZES)[number];
+  totalPages: number;
 };
 
 export type AdmissionLeadAssignmentSettings = {
@@ -2698,16 +2829,64 @@ export const ADMISSION_LEAD_CALL_OUTCOMES = [
   "NO_ANSWER",
   "BUSY",
   "CALLBACK_REQUESTED",
+  "VOICEMAIL",
+  "NOT_INTERESTED",
+  "INTERESTED",
+  "WRONG_NUMBER",
+  "FOLLOW_UP_REQUIRED",
+  "CALL_DISCONNECTED",
+  "SWITCH_OFF",
 ] as const;
 export type AdmissionLeadCallOutcome = (typeof ADMISSION_LEAD_CALL_OUTCOMES)[number];
 
 export const ADMISSION_LEAD_CALL_OUTCOME_LABELS: Record<AdmissionLeadCallOutcome, string> = {
   ATTEMPTED: "Attempted",
   CONNECTED: "Connected",
-  NO_ANSWER: "No answer",
+  NO_ANSWER: "No Answer",
   BUSY: "Busy",
-  CALLBACK_REQUESTED: "Callback requested",
+  CALLBACK_REQUESTED: "Call Back Requested",
+  VOICEMAIL: "Voicemail",
+  NOT_INTERESTED: "Not Interested",
+  INTERESTED: "Interested",
+  WRONG_NUMBER: "Wrong Number",
+  FOLLOW_UP_REQUIRED: "Follow-Up Required",
+  CALL_DISCONNECTED: "Call Disconnected",
+  SWITCH_OFF: "Switch Off",
 };
+
+/** Lead Desk “Log call outcome” dropdown only — labels with short guidance text. */
+export const LEAD_LIST_CALL_OUTCOME_OPTIONS: ReadonlyArray<{
+  value: AdmissionLeadCallOutcome;
+  label: string;
+  description: string;
+}> = [
+  { value: "NO_ANSWER", label: "No Answer", description: "Recipient did not answer." },
+  { value: "BUSY", label: "Busy", description: "Recipient's line was busy." },
+  { value: "VOICEMAIL", label: "Voicemail", description: "Call went to voicemail." },
+  {
+    value: "CALLBACK_REQUESTED",
+    label: "Call Back Requested",
+    description: "Recipient asked to be contacted later.",
+  },
+  {
+    value: "NOT_INTERESTED",
+    label: "Not Interested",
+    description: "Recipient declined the offer.",
+  },
+  { value: "INTERESTED", label: "Interested", description: "Recipient showed interest." },
+  { value: "WRONG_NUMBER", label: "Wrong Number", description: "Incorrect contact number." },
+  {
+    value: "FOLLOW_UP_REQUIRED",
+    label: "Follow-Up Required",
+    description: "Further communication is needed.",
+  },
+  {
+    value: "CALL_DISCONNECTED",
+    label: "Call Disconnected",
+    description: "Call ended unexpectedly.",
+  },
+  { value: "SWITCH_OFF", label: "Switch Off", description: "" },
+];
 
 export const ADMISSION_CRM_TASK_STATUSES = [
   "OPEN",
@@ -3010,6 +3189,8 @@ export type AdmissionLeadIntakePayload = {
   formOrCampaign?: string | null;
   /** Optional vendor batch membership — suppresses individual vendor emails. */
   batchId?: string | null;
+  /** Excel import provenance, separate from the vendor integration-batch FK. */
+  importBatchId?: string | null;
   /** When set, intake receipt is attributed to this admission_vendors row (Vendor Portal). */
   vendorId?: string | null;
   source: string;
@@ -3132,6 +3313,8 @@ export const ADMISSION_IMPORT_TARGET_FIELDS = [
   "middle_name",
   "mobile",
   "email",
+  "college_name",
+  "college_degree",
   "programme_code",
   "offering_code",
   "source",
@@ -3147,12 +3330,14 @@ export const ADMISSION_IMPORT_TARGET_FIELD_LABELS: Record<AdmissionImportTargetF
   last_name: "Last Name (optional)",
   middle_name: "Middle Name",
   mobile: "Mobile Number",
-  email: "Email",
-  programme_code: "Programme",
-  offering_code: "Offering",
-  source: "Lead Source",
-  counsellor_email: "Counsellor Email",
-  enquiry_summary: "Enquiry Summary",
+  email: "Email (optional)",
+  college_name: "College Name (optional)",
+  college_degree: "College Degree / Dept (optional)",
+  programme_code: "Programme (optional)",
+  offering_code: "Offering (optional)",
+  source: "Lead Source (optional)",
+  counsellor_email: "Counsellor Email (optional)",
+  enquiry_summary: "Enquiry Summary (optional)",
   ignore: "Ignore Column",
 };
 
@@ -3217,6 +3402,18 @@ export type AdmissionCommunicationTemplate = {
   whatsapp_language: string | null;
   variable_map: Record<string, string>;
   version: number;
+  /** CRM product category for Template Manager filtering. */
+  product_category?: string | null;
+  /** Meta WhatsApp category: MARKETING | UTILITY | AUTHENTICATION. */
+  meta_category?: string | null;
+  /** Lifecycle status. APPROVED only after provider confirmation/sync. */
+  meta_status?: string | null;
+  usage_notes?: string | null;
+  audience_notes?: string | null;
+  primary_language?: string | null;
+  meta_template_id?: string | null;
+  meta_last_synced_at?: string | null;
+  meta_rejection_reason?: string | null;
   created_at: string;
   updated_at: string;
 };

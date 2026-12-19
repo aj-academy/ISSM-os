@@ -214,20 +214,21 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     key: "SHIKSHA",
     name: "Shiksha",
     category: "LEAD_PORTALS",
-    description: "Shiksha enquiries. Provider setup is required before live delivery.",
+    description:
+      "Shiksha partner lead API (proposed contract). Configure key and mappings in QA; keep disabled until partner confirmation and tests pass.",
     dbProvider: "SHIKSHA",
     implemented: true,
     comingSoon: false,
     collegeVisible: true,
+    // Never surface as live Connected until partner contract is confirmed in production.
     liveAvailable: false,
-    providerContractRequired: true,
-    transports: ["API_PUSH", "WEBHOOK", "CSV_IMPORT"],
+    providerContractRequired: false,
+    transports: ["API_PUSH", "WEBHOOK"],
     tabs: [
       "overview",
       "connections",
-      "programme-mapping",
       "field-mapping",
-      "lead-rules",
+      "programme-mapping",
       "submissions",
       "acknowledgements",
       "errors",
@@ -240,13 +241,13 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     name: "Collegedunia",
     category: "LEAD_PORTALS",
     description:
-      "Collegedunia partner lead API (proposed contract). Configure key and mappings in QA; keep disabled until partner confirmation and tests pass.",
+      "Collegedunia partner lead API for MBA enquiries. Connection health reflects its live integration state.",
     dbProvider: "COLLEGEDUNIA",
     implemented: true,
     comingSoon: false,
     collegeVisible: true,
-    // Never surface as live Connected until partner contract is confirmed in production.
-    liveAvailable: false,
+    // Production intake is verified; derive live health from the enabled connection record.
+    liveAvailable: true,
     providerContractRequired: false,
     transports: ["API_PUSH", "WEBHOOK"],
     tabs: [

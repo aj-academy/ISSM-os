@@ -63,10 +63,15 @@ describe("CRM-grade persistent shell layouts", () => {
 
   it("no hard internal navigation via window.location.assign/href assignment", () => {
     // Intentional Clear-all hard navigates (App Router soft replace can stall behind
-    // streaming/RSC remount and leave filters stuck). Keep this allowlist tiny.
+    // streaming/RSC remount and leave filters stuck) and unified logout / session
+    // invalidation hard navigates (clear Next.js Router Cache and prevent stale
+    // protected state on browser back). Keep this allowlist tiny.
     const allowedHardNavigate = new Set([
       "src/components/admissions/command-center-filters-panel.tsx",
       "src/components/admissions/leads-workspace.tsx",
+      "src/components/layout/sign-out-button.tsx",
+      "src/components/auth/auth-identity-guard.tsx",
+      "src/components/auth/session-inactivity-guard.tsx",
     ]);
     const srcRoot = path.resolve("src");
     const offenders: string[] = [];

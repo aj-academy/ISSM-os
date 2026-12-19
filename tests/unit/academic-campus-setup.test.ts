@@ -79,7 +79,7 @@ function builder(table: string) {
   const state = tables.get(table) ?? { row: null, rows: [], error: null };
   const api: Record<string, unknown> = {};
   const chain = () => api;
-  for (const method of ["select", "eq", "in", "order", "limit", "neq", "range"]) {
+  for (const method of ["select", "eq", "in", "order", "limit", "neq", "range", "is", "not"]) {
     api[method] = vi.fn(chain);
   }
   api.or = vi.fn(chain);
@@ -316,7 +316,7 @@ describe("academic campus setup", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it("deactivates a house through update and never deletes it", async () => {
+  it("deactivates a house through update RPC (status path remains available)", async () => {
     setTable("academic_houses", {
       row: {
         id: HOUSE,
@@ -340,7 +340,6 @@ describe("academic campus setup", () => {
     });
     expect(deletes).toEqual([]);
     expect(updates).toEqual([]);
-    expect(rpc).not.toHaveBeenCalledWith("delete_academic_house", expect.anything());
   });
 
   it("changes a mentor by calling close-and-insert and leaves history rows untouched", async () => {

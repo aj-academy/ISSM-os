@@ -1,7 +1,13 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useMemo } from "react";
-import { isoWeekdayFromCivilDate } from "@/lib/timetable/day-of-week";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
+import {
+  addCivilDays,
+  defaultCivilWeekStart,
+  isoWeekdayFromCivilDate,
+} from "@/lib/timetable/day-of-week";
 import {
   DEFAULT_DAY_END_MINUTES,
   DEFAULT_DAY_START_MINUTES,
@@ -11,7 +17,6 @@ import {
   displayRangeForOccurrences,
   minutesToTime,
   periodLabels,
-  slotStartFromOffset,
   timeToMinutes,
 } from "@/lib/timetable/periods";
 import type { EffectiveOccurrence, IsoWeekday } from "@/types/timetable";
@@ -39,9 +44,10 @@ export type CalendarOccurrence = EffectiveOccurrence & {
 
 export function WeekCalendarGrid({
   occurrences,
-  weekStart,
+  weekStart: weekStartProp,
   days = DEFAULT_DAYS,
   onEmptySlot,
+  onSlotBlocked,
   onClassClick,
   showFaculty = true,
 }: {
@@ -54,9 +60,16 @@ export function WeekCalendarGrid({
     startTime: string;
     endTime: string;
   }) => void;
+  onSlotBlocked?: (input: {
+    date: string;
+    weekday: IsoWeekday;
+    startTime: string;
+    endTime: string;
+  }) => void;
   onClassClick?: (occurrence: CalendarOccurrence) => void;
   showFaculty?: boolean;
 }) {
+  const weekStart = weekStartProp ?? defaultCivilWeekStart();
   const range = useMemo(
     () => displayRangeForOccurrences(occurrences, DEFAULT_DAY_START_MINUTES, DEFAULT_DAY_END_MINUTES),
     [occurrences],
@@ -83,15 +96,15 @@ export function WeekCalendarGrid({
 
   const datesByWeekday = useMemo(() => {
     const map = new Map<IsoWeekday, string>();
-    if (!weekStart) return map;
-    const base = new Date(`${weekStart}T00:00:00`);
-    for (const day of DEFAULT_DAYS) {
-      const date = new Date(base);
-      date.setDate(base.getDate() + (day - 1));
-      map.set(day, date.toISOString().slice(0, 10));
+    for (const day of [...DEFAULT_DAYS, ...days]) {
+      if (!map.has(day)) {
+        map.set(day, addCivilDays(weekStart, day - 1));
+      }
     }
     return map;
-  }, [weekStart]);
+  }, [days, weekStart]);
+
+  const interactiveSlots = Boolean(onEmptySlot || onSlotBlocked);
 
   return (
     <div className="issm-table-scroll issm-timetable-scroll rounded-md border border-[var(--issm-line)]">
@@ -112,7 +125,7 @@ export function WeekCalendarGrid({
             {ISO_WEEKDAY_LABELS[day]}
             {datesByWeekday.get(day) ? (
               <span className="mt-0.5 block text-[11px] font-normal text-[var(--issm-muted)]">
-                {datesByWeekday.get(day)}
+                {formatDisplayDate(datesByWeekday.get(day))}
               </span>
             ) : null}
           </div>
@@ -132,55 +145,72 @@ export function WeekCalendarGrid({
 
         {days.map((day) => {
           const classes = byWeekday.get(day) ?? [];
-          const date = datesByWeekday.get(day);
+          const date = datesByWeekday.get(day) ?? addCivilDays(weekStart, day - 1);
+          const dayLabel = ISO_WEEKDAY_LABELS[day];
+          const displayDate = formatDisplayDate(date);
           return (
             <div
               key={`col-${day}`}
-              className={`relative border-l border-[var(--issm-line)] bg-white${onEmptySlot ? " cursor-pointer" : ""}`}
+              className="relative border-l border-[var(--issm-line)] bg-white"
               style={{ height: gridHeight }}
-              role={onEmptySlot ? "button" : undefined}
-              tabIndex={onEmptySlot ? 0 : undefined}
-              aria-label={
-                onEmptySlot
-                  ? `Empty timetable slot on ${ISO_WEEKDAY_LABELS[day]}. Activate to assign a class.`
-                  : undefined
-              }
-              onClick={(event) => {
-                if (!onEmptySlot || !date) return;
-                const rect = event.currentTarget.getBoundingClientRect();
-                const y = event.clientY - rect.top;
-                const startTime = slotStartFromOffset(
-                  y,
-                  range.startMinutes,
-                  range.endMinutes,
-                  PX_PER_PERIOD,
-                );
-                onEmptySlot({
-                  date,
-                  weekday: day,
-                  startTime,
-                  endTime: addMinutesToTime(startTime, PERIOD_MINUTES),
-                });
-              }}
-              onKeyDown={(event) => {
-                if (!onEmptySlot || !date) return;
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                onEmptySlot({
-                  date,
-                  weekday: day,
-                  startTime: labels[0] ?? "09:00",
-                  endTime: addMinutesToTime(labels[0] ?? "09:00", PERIOD_MINUTES),
-                });
-              }}
+              data-timetable-day-col={String(day)}
+              data-date={date}
             >
-              {labels.map((label, index) => (
-                <div
-                  key={`${day}-${label}`}
-                  className="absolute left-0 right-0 border-t border-[var(--issm-line)]/70"
-                  style={{ top: index * PX_PER_PERIOD, height: PX_PER_PERIOD }}
-                />
-              ))}
+              {labels.map((label, index) => {
+                const slotEndTime = addMinutesToTime(label, PERIOD_MINUTES);
+                if (!interactiveSlots) {
+                  return (
+                    <div
+                      key={`${day}-${label}`}
+                      className="absolute left-0 right-0 border-t border-[var(--issm-line)]/70"
+                      style={{ top: index * PX_PER_PERIOD, height: PX_PER_PERIOD }}
+                    />
+                  );
+                }
+                const slotEditable = Boolean(onEmptySlot);
+                return (
+                  <button
+                    key={`${day}-${label}`}
+                    type="button"
+                    data-timetable-slot="empty"
+                    data-slot-editable={slotEditable ? "true" : "false"}
+                    data-date={date}
+                    data-weekday={String(day)}
+                    data-start-time={label}
+                    data-end-time={slotEndTime}
+                    aria-label={
+                      slotEditable
+                        ? `Assign class on ${dayLabel} ${displayDate}, ${label}–${slotEndTime}`
+                        : `Select Programme, Academic Year, and Section to assign ${dayLabel} ${displayDate}, ${label}–${slotEndTime}`
+                    }
+                    className={`group absolute left-0 right-0 z-0 border-t border-[var(--issm-line)]/70 bg-transparent text-left transition-colors focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--issm-brand)] ${
+                      slotEditable
+                        ? "cursor-pointer hover:bg-[#fdf0f4]/70"
+                        : "cursor-not-allowed hover:bg-[#f7f8fb]"
+                    }`}
+                    style={{ top: index * PX_PER_PERIOD, height: PX_PER_PERIOD }}
+                    onClick={() => {
+                      const payload = {
+                        date,
+                        weekday: day,
+                        startTime: label,
+                        endTime: slotEndTime,
+                      };
+                      if (onEmptySlot) onEmptySlot(payload);
+                      else onSlotBlocked?.(payload);
+                    }}
+                  >
+                    {slotEditable ? (
+                      <span
+                        aria-hidden
+                        className="pointer-events-none flex h-full w-full items-center justify-center text-[11px] font-medium text-[var(--issm-brand)] opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                      >
+                        + {label}
+                      </span>
+                    ) : null}
+                  </button>
+                );
+              })}
               {classes.map((row) => {
                 const start = timeToMinutes(row.startTime);
                 const end = timeToMinutes(row.endTime);
@@ -188,15 +218,21 @@ export function WeekCalendarGrid({
                 const height = Math.max(28, ((end - start) / PERIOD_MINUTES) * PX_PER_PERIOD - 4);
                 const cancelled = row.status === "CANCELLED";
                 const pending = Boolean(row.pending);
+                const isDraft = !pending && row.publicationStatus === "DRAFT";
                 return (
                   <button
                     key={`${row.entryId}-${row.date}`}
                     type="button"
+                    data-timetable-class="true"
+                    data-entry-id={row.entryId}
                     data-pending={pending ? "true" : undefined}
-                    className={`absolute left-1 right-1 cursor-pointer overflow-hidden rounded-md border px-2 py-1 text-left text-[11px] shadow-sm ${
+                    data-publication-status={row.publicationStatus}
+                    className={`absolute left-1 right-1 z-10 cursor-pointer overflow-hidden rounded-md border px-2 py-1 text-left text-[11px] shadow-sm ${
                       pending
                         ? "border-amber-400 bg-amber-50 text-amber-950"
-                        : blockColor(row.subjectName)
+                        : isDraft
+                          ? "border-[#c9b27a] bg-[#fff9eb] text-[#5c4a1f]"
+                          : blockColor(row.subjectName)
                     } ${cancelled ? "opacity-60 line-through" : ""}`}
                     style={{ top, height }}
                     onClick={(event) => {
@@ -207,14 +243,24 @@ export function WeekCalendarGrid({
                     <p className="font-semibold leading-tight">{row.subjectName}</p>
                     <p className="leading-tight opacity-90">
                       {row.startTime.slice(0, 5)}–{row.endTime.slice(0, 5)}
-                      {pending ? " · Pending" : ""}
+                      <IssmPendingLabel pending={pending} label=" · Pending"></IssmPendingLabel>
+                      {isDraft ? <span className="font-semibold"> · Draft</span> : null}
                     </p>
                     {showFaculty ? (
                       <p className="leading-tight opacity-80">{row.facultyName}</p>
                     ) : (
-                      <p className="leading-tight opacity-80">{row.sectionName}</p>
+                      <>
+                        <p className="leading-tight opacity-80">
+                          {row.batchName} | {row.semesterName} | {row.sectionName}
+                        </p>
+                        {row.campusName ? (
+                          <p className="leading-tight opacity-70">{row.campusName}</p>
+                        ) : null}
+                      </>
                     )}
-                    {row.room ? <p className="leading-tight opacity-70">{row.room}</p> : null}
+                    {showFaculty && row.room ? (
+                      <p className="leading-tight opacity-70">{row.room}</p>
+                    ) : null}
                   </button>
                 );
               })}

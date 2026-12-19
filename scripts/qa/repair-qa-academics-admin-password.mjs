@@ -5,7 +5,7 @@
  *   Project: wfjfqrhrvfxhtehipnwv (QA only; Production ulfpefapjpglqrqbmgxp refused)
  *
  * Does NOT alter roles, memberships, data_class, RLS policies, .env.local, or .env.identities.local.
- * Writes repaired QA credentials ONLY to gitignored `.env.qa-academics-login.local`. Never prints secrets.
+ * Writes repaired QA credentials ONLY to gitignored `.env.qa-identities.local`. Never prints secrets.
  *
  * Usage:
  *   Dry-run (read-only):
@@ -15,10 +15,13 @@
  *     node --use-system-ca scripts/qa/repair-qa-academics-admin-password.mjs
  */
 import { randomBytes } from "node:crypto";
-import { writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  CANONICAL_QA_IDENTITIES_FILENAME,
+  upsertQaIdentitiesEnvFile,
+} from "../lib/qa-identities-store.mjs";
 import {
   PRODUCTION_PROJECT_REF,
   QA_PROJECT_REF,
@@ -33,7 +36,6 @@ const { createClient } = require("@supabase/supabase-js");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const TARGET_UUID = "d802b7e3-a63e-480a-b5db-e98765f12b98";
 const TARGET_EMAIL = "academics-admin-ui@issm.test";
-const OUTPUT_FILE = path.join(ROOT, ".env.qa-academics-login.local");
 const DRY_RUN = process.argv.includes("--dry-run");
 
 const check = buildSafeQaChildEnv({ root: ROOT, baseEnv: {}, port: "3015" });
@@ -120,11 +122,10 @@ if (updateErr) {
   process.exit(1);
 }
 
-writeFileSync(
-  OUTPUT_FILE,
-  `# Gitignored QA-only Academic Admin credential for ${QA_PROJECT_REF}\nQA_ACADEMICS_ADMIN_EMAIL=${TARGET_EMAIL}\nQA_ACADEMICS_ADMIN_PASSWORD=${newPassword}\n`,
-  { encoding: "utf8", mode: 0o600 },
-);
+upsertQaIdentitiesEnvFile(ROOT, {
+  QA_ACADEMICS_ADMIN_EMAIL: TARGET_EMAIL,
+  QA_ACADEMICS_ADMIN_PASSWORD: newPassword,
+});
 
 const { data: signInData, error: signInErr } = await pub.auth.signInWithPassword({
   email: TARGET_EMAIL,
@@ -143,7 +144,7 @@ console.log(
       qaRef: QA_PROJECT_REF,
       authUserId: TARGET_UUID,
       email: TARGET_EMAIL,
-      secretStore: ".env.qa-academics-login.local",
+      secretStore: CANONICAL_QA_IDENTITIES_FILENAME,
       rolesModified: false,
       dataClassModified: false,
     },

@@ -53,14 +53,14 @@ export default async function AdmissionsDocumentsQueuePage({
 
   if (configured) {
     try {
-      universities = await listAwardingUniversities({ status: "ACTIVE" });
-    } catch {
-      universities = [];
-    }
-    try {
-      const drill = await commandCenterDrillDownForParams(params);
+      const [universityRows, drill, queueRows] = await Promise.all([
+        listAwardingUniversities({ status: "ACTIVE" }).catch(() => [] as typeof universities),
+        commandCenterDrillDownForParams(params),
+        listDocumentQueue({ queue, awardingUniversityId }),
+      ]);
+      universities = universityRows;
       rows = retainAllowedIds(
-        await listDocumentQueue({ queue, awardingUniversityId }),
+        queueRows,
         (row) => row.applicationId,
         drill ? drill.applicationIds : null,
       );

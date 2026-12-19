@@ -2,6 +2,7 @@
 
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { resolveAppUrl } from "@/lib/env/app-url";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError, isAppError, toSafeClientError } from "@/lib/errors/app-error";
@@ -12,7 +13,7 @@ import {
   resetPasswordSchema,
 } from "@/lib/validation/auth";
 import { recordAuthAuditEvent } from "@/server/audit/write-audit";
-import { resolveLoginEmail } from "@/server/auth/resolve-login-email";
+import { AUTH_SERVICE_UNAVAILABLE, signInWithResolvedPassword } from "@/server/auth/password-sign-in";
 import { requireAuthenticatedUser } from "@/server/authz/require-user";
 import { resolvePostLoginLanding } from "@/server/authz/post-login-landing";
 import { assertActiveStatus } from "@/server/authz/policies";
@@ -24,6 +25,14 @@ import {
   stampSessionPolicyStart,
   touchSessionPolicyActivity,
 } from "@/server/auth/session-policy-cookies";
+import {
+  claimRecoveryNonceLocally,
+  clearRecoveryCookies,
+  clearRecoveryResetDoneCookie,
+  markRecoveryResetDoneCookie,
+  releaseRecoveryNonceClaim,
+  verifyActiveRecoverySession,
+} from "@/server/auth/recovery-state-cookies";
 import {
   evaluateSessionPolicy,
   isSessionPolicyEnabled,
@@ -87,6 +96,29 @@ function parseLoginModule(
   return parseOsModule(raw);
 }
 
+/**
+ * Schedule AUTH_LOGIN audit persistence after the redirect response starts using
+ * Next.js `after()` (serverless `waitUntil`) so the audit RPC reliably settles
+ * without adding latency to login or ever failing authentication.
+ */
+function scheduleLoginAudit(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+): void {
+  const run = async () => {
+    try {
+      await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+    } catch {
+      // recordAuthAuditEvent already logs; never reject post-response audit.
+    }
+  };
+  try {
+    after(run);
+  } catch {
+    // Outside a Next.js request scope (e.g., direct unit tests), fall back cleanly.
+    void run();
+  }
+}
+
 export async function loginAction(formData: FormData): Promise<ActionResult> {
   if (!isPublicSupabaseConfigured()) {
     return { ok: false, message: "Authentication is not configured." };
@@ -110,27 +142,11 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     return safeAuthFailure();
   }
 
-  // Username → email happens only on the server. Failures share the generic message
-  // so callers cannot distinguish unknown usernames from bad passwords.
-  const email = await resolveLoginEmail(parsed.data.email);
-  if (!email) {
-    return safeAuthFailure();
-  }
-
-  const supabase = await createAuthenticatedServerClient();
-  const { error } = await supabase.auth.signInWithPassword({
-    email,
-    password: parsed.data.password,
-  });
-
-  if (error) {
-    logger.warn("Login failed", {
-      reason: error.name,
-      status: error.status ?? null,
-      code: error.code ?? null,
-    });
-    return safeAuthFailure();
-  }
+  const result = await signInWithResolvedPassword(parsed.data.email, parsed.data.password);
+  if (result.kind === "invalid") return safeAuthFailure();
+  if (result.kind === "unavailable") return { ok: false, message: AUTH_SERVICE_UNAVAILABLE };
+  const { supabase } = result;
+  let sessionPrepared = false;
 
   try {
     // Stamp before requireAuthenticatedUser so leftover absolute cookies from a
@@ -141,7 +157,12 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
       await clearSessionPolicyCookies();
       return workspaceLoadFailure();
     }
-    await stampSessionPolicyStart(identity);
+    await Promise.all([
+      stampSessionPolicyStart(identity),
+      clearRecoveryCookies(),
+      clearRecoveryResetDoneCookie(),
+    ]);
+    sessionPrepared = true;
     const session = await requireAuthenticatedUser();
     assertActiveStatus(session.user.status);
 
@@ -159,14 +180,19 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
       return safeModuleAccessFailure();
     }
 
-    await recordAuthAuditEvent(supabase, "AUTH_LOGIN");
+    // Persist AUTH_LOGIN reliably post-response without blocking redirect latency.
+    scheduleLoginAudit(supabase);
     redirect(decision.path);
   } catch (error) {
     if (isLoginNavigationRedirect(error)) {
       throw error;
     }
-    await supabase.auth.signOut({ scope: "local" });
-    await clearSessionPolicyCookies();
+    if (!sessionPrepared || (isAppError(error) && (error.code === "FORBIDDEN" || error.code === "UNAUTHENTICATED"))) {
+      await supabase.auth.signOut({ scope: "local" });
+      await clearSessionPolicyCookies();
+    } else {
+      scheduleLoginAudit(supabase);
+    }
     if (error instanceof AppError && error.code === "FORBIDDEN") {
       return { ok: false, message: error.safeMessage };
     }
@@ -209,7 +235,11 @@ export async function signOutAllDevicesAction() {
 
   const supabase = await createAuthenticatedServerClient();
   try {
-    await requireAuthenticatedUser();
+    const session = await requireAuthenticatedUser();
+    const { revokeAllPushDevicesForUser } = await import(
+      "@/server/services/notifications/v1-inbox"
+    );
+    await revokeAllPushDevicesForUser(session.user.id, session.user.institution_id);
     await recordAuthAuditEvent(supabase, "AUTH_LOGOUT");
   } catch {
     // Session may already be gone. Still revoke refresh tokens when possible.
@@ -269,8 +299,13 @@ function reauthSnapshot(
 
 function classifyCaughtSessionError(error: unknown): SessionValidationStatus {
   if (isAppError(error)) {
-    if (error.code === "UNAUTHENTICATED") return "unauthenticated";
-    if (error.code === "INTERNAL_ERROR" || error.code === "RATE_LIMITED") return "transient";
+    if (error.code === "UNAUTHENTICATED") {
+      return classifySessionProbeError(error.cause) === "revoked" ? "revoked" : "unauthenticated";
+    }
+    if (error.code === "INTERNAL_ERROR" || error.code === "RATE_LIMITED") {
+      const causeStatus = classifySessionProbeError(error.cause);
+      return causeStatus === "timeout" || causeStatus === "network" ? causeStatus : "transient";
+    }
     return "indeterminate";
   }
   return classifySessionProbeError(error);
@@ -364,43 +399,8 @@ export async function getSessionPolicySnapshotAction(): Promise<SessionPolicySna
   }
 
   try {
+    const session = await requireAuthenticatedUser();
     const supabase = await createAuthenticatedServerClient();
-    const {
-      data: { user: authUser },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError) {
-      const status = classifySessionProbeError(authError);
-      if (requiresSessionReauth(status)) {
-        return reauthSnapshot(status === "revoked" ? "revoked" : "unauthenticated");
-      }
-      return unreachableSnapshot(
-        status === "timeout" || status === "network" || status === "transient"
-          ? status
-          : "indeterminate",
-      );
-    }
-
-    if (!authUser) {
-      return reauthSnapshot("unauthenticated");
-    }
-
-    // Load roles via the canonical helper only after a verified auth user exists.
-    let session;
-    try {
-      session = await requireAuthenticatedUser();
-    } catch (error) {
-      const status = classifyCaughtSessionError(error);
-      if (requiresSessionReauth(status)) {
-        return reauthSnapshot(status === "revoked" ? "revoked" : "unauthenticated");
-      }
-      return unreachableSnapshot(
-        status === "timeout" || status === "network" || status === "transient"
-          ? status
-          : "indeterminate",
-      );
-    }
 
     const identity = await resolveAuthSessionIdentity(supabase);
     if (!identity) {
@@ -525,21 +525,49 @@ export async function forgotPasswordAction(formData: FormData): Promise<ActionRe
   }
 
   const supabase = await createAuthenticatedServerClient();
-  const moduleRaw = String(formData.get("module") || "ACADEMICS").toUpperCase();
+  const moduleRaw = String(formData.get("module") || "ACADEMICS").trim().toUpperCase();
   const requestedModule =
-    moduleRaw === "GLOBAL" ? "ACADEMICS" : (parseOsModule(moduleRaw) ?? "ACADEMICS");
+    moduleRaw === "GLOBAL"
+      ? "GLOBAL"
+      : moduleRaw === "SMART"
+        ? "SMART"
+        : (parseOsModule(moduleRaw) ?? "ACADEMICS");
   const { error } = await supabase.auth.resetPasswordForEmail(parsed.data.email, {
     redirectTo: `${redirectOrigin}/auth/callback?next=${encodeURIComponent(`/reset-password?module=${requestedModule}`)}`,
   });
 
   if (error) {
-    logger.warn("Password reset request failed", { reason: error.name });
+    const code = String(error.code ?? "").toLowerCase();
+    const msg = String(error.message ?? "").toLowerCase();
+    const status = error.status ?? null;
+    const isRateLimit = status === 429 || code === "over_email_send_rate_limit" || /rate.?limit/.test(`${code} ${msg}`);
+    const isSmtpOrProviderOutage =
+      !isRateLimit &&
+      ((status !== null && status >= 500) ||
+        /smtp|error sending|unable to send|unexpected_failure|timeout|fetch failed/.test(`${code} ${msg}`));
+
+    logger.warn("Password reset request failed", {
+      reason: isRateLimit
+        ? "RECOVERY_RATE_LIMITED"
+        : isSmtpOrProviderOutage
+          ? "RECOVERY_EMAIL_DELIVERY_FAILED"
+          : "RECOVERY_REQUEST_FAILED",
+      status,
+    });
+
+    if (isSmtpOrProviderOutage) {
+      return {
+        ok: false,
+        message:
+          "Password reset emails are temporarily unavailable. Please try again shortly.",
+      };
+    }
   }
 
   return {
     ok: true,
     message:
-      "If an account exists for that email, a password reset link will be sent.",
+      "If an account exists for this email address, a password reset link will be sent.",
   };
 }
 
@@ -569,14 +597,42 @@ export async function resetPasswordAction(formData: FormData): Promise<ActionRes
   }
 
   const supabase = await createAuthenticatedServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
+  const verification = await verifyActiveRecoverySession(supabase);
+  if (!verification.ok) {
+    logger.warn("Password reset rejected", { reason: verification.reason });
+    if (verification.reason === "ACCOUNT_STATUS_UNAVAILABLE") {
+      return {
+        ok: false,
+        message: "Unable to verify your account status right now. Please try again.",
+      };
+    }
+    if (verification.reason === "ACCOUNT_DISABLED") {
+      await clearRecoveryCookies();
+      await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+      return {
+        ok: false,
+        message: "This account is disabled. Contact the administrator.",
+      };
+    }
+    if (verification.reason !== "PASSWORD_LOGIN_SESSION") {
+      await clearRecoveryCookies();
+    }
     return {
       ok: false,
       message:
-        "This reset link is invalid or has expired. Request a new password reset and try again.",
+        "This reset link is invalid or has expired. Please request a new link.",
+    };
+  }
+
+  // Claim nonce in-process before calling updateUser to block concurrent duplicate submissions.
+  if (!claimRecoveryNonceLocally(verification.payload)) {
+    logger.warn("Password reset rejected concurrent duplicate submission", {
+      reason: "CONCURRENT_OR_REPLAYED",
+    });
+    return {
+      ok: false,
+      message:
+        "This reset link is invalid or has expired. Please request a new link.",
     };
   }
 
@@ -585,12 +641,71 @@ export async function resetPasswordAction(formData: FormData): Promise<ActionRes
   });
 
   if (error) {
-    logger.warn("Password reset failed", { reason: error.name });
+    releaseRecoveryNonceClaim(verification.payload);
+    const code = String(error.code ?? "").toLowerCase();
+    const msg = String(error.message ?? "").toLowerCase();
+    if (code === "same_password" || /same.?password|different from the old/.test(`${code} ${msg}`)) {
+      logger.warn("Password reset rejected same password", { reason: "SAME_PASSWORD" });
+      return {
+        ok: false,
+        message: "Please choose a new password that is different from your current password.",
+      };
+    }
+    if (code === "weak_password" || /weak|should be at least|password.*policy/.test(`${code} ${msg}`)) {
+      logger.warn("Password reset rejected weak password", { reason: "WEAK_PASSWORD" });
+      return {
+        ok: false,
+        message: "Password does not meet security requirements. Choose a stronger password.",
+      };
+    }
+    logger.warn("Password reset failed", { reason: "PASSWORD_UPDATE_FAILED", code: error.code ?? null });
     const safe = toSafeClientError(new AppError("INTERNAL_ERROR"));
     return { ok: false, message: safe.message };
   }
 
-  return { ok: true, message: "Password updated. You can sign in." };
+  await clearRecoveryCookies();
+  await clearSessionPolicyCookies();
+
+  let globallyRevoked = false;
+  for (let attempt = 0; attempt < 2 && !globallyRevoked; attempt += 1) {
+    try {
+      const { error: signOutError } = await supabase.auth.signOut({ scope: "global" });
+      if (!signOutError) {
+        globallyRevoked = true;
+      }
+    } catch {
+      // Retry once below.
+    }
+  }
+  if (!globallyRevoked) {
+    try {
+      const { isServiceRoleConfigured } = await import("@/lib/env/server");
+      if (isServiceRoleConfigured()) {
+        const { createServiceRoleClient } = await import("@/server/db/service-role-client");
+        const admin = createServiceRoleClient();
+        const { error: adminSignOutError } = await admin.auth.admin.signOut(
+          verification.accessToken,
+          "global",
+        );
+        globallyRevoked = !adminSignOutError;
+      }
+    } catch {
+      // Fall through to local cookie clearing below.
+    }
+  }
+  if (!globallyRevoked) {
+    logger.warn("Global session revocation after password reset fell back to local signOut", {
+      reason: "GLOBAL_SIGNOUT_FALLBACK",
+    });
+    await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+  }
+
+  await markRecoveryResetDoneCookie();
+
+  return {
+    ok: true,
+    message: "Your password has been reset successfully. Please sign in with your new password.",
+  };
 }
 
 export type ActiveAuthUserProbe =

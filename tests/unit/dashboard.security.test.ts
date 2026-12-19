@@ -82,7 +82,7 @@ describe("deferred fake metrics remain forbidden", () => {
 describe("SEC-DASH-02 service-role key stays off the public env helper", () => {
   it("does not read the service-role key from public env", () => {
     expect(publicEnv).not.toContain("process.env.SUPABASE_SECRET_KEY");
-    expect(publicEnv).toContain("SERVER_ONLY_ENV_KEYS");
+    expect(publicEnv).not.toContain("SUPABASE_SECRET_KEY");
   });
 });
 

@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -585,7 +586,7 @@ export function StaffCommunicationPermissionsPanel({
             {history.map((item) => (
               <li key={item.id} className="list-none text-sm text-[var(--issm-ink)]">
                 <time dateTime={item.createdAt}>
-                  {item.createdAt ? new Date(item.createdAt).toLocaleString() : ""}
+                  {item.createdAt ? formatDisplayDateTime(item.createdAt) : ""}
                 </time>
                 {" · "}
                 {item.summary}

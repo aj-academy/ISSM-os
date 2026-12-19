@@ -158,7 +158,6 @@ export function CreateAssessmentQuestionSection({
           [
             ["upload", "Upload Questions"],
             ["google", "Google Forms Link"],
-            ["native", "Create Questions Manually"],
           ] as const
         ).map(([id, label]) => (
           <Button
@@ -391,8 +390,8 @@ export function CreateAssessmentQuestionSection({
 
 export function emptyCreateQuestionDraft(): CreateQuestionDraft {
   return {
-    method: "native",
-    questions: [blankQuestion(0)],
+    method: "upload",
+    questions: [],
     googleFormUrl: "",
     pdfFileName: null,
     importIssueCount: 0,

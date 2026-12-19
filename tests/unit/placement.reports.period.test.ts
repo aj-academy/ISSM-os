@@ -52,13 +52,13 @@ describe("placement report periods", () => {
       dateFrom: "2026-09-28",
       dateTo: "2026-10-04",
     });
-    expect(formatPlacementWeekLabel("2026-09-28")).toBe("28 Sep – 4 Oct 2026");
+    expect(formatPlacementWeekLabel("2026-09-28")).toBe("28/09/26 – 04/10/26");
     expect(weekCivilRange("2026-12-28")).toEqual({
       dateFrom: "2026-12-28",
       dateTo: "2027-01-03",
     });
     expect(mondayOfCivilWeek("2027-01-03")).toBe("2026-12-28");
-    expect(formatPlacementWeekLabel("2026-12-28")).toBe("28 Dec 2026 – 3 Jan 2027");
+    expect(formatPlacementWeekLabel("2026-12-28")).toBe("28/12/26 – 03/01/27");
     expect(weekCivilRange("2026-12-27")).toEqual({
       dateFrom: "2026-12-21",
       dateTo: "2026-12-27",

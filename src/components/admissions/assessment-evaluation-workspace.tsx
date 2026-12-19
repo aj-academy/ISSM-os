@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
@@ -21,13 +22,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function answerText(value: unknown[]) {
@@ -252,8 +247,8 @@ export function AssessmentEvaluationWorkspace({
             ) : null}
             <div className="mt-3 flex flex-wrap gap-2">
               {locked ? (
-                <Button type="submit" name="intent" value="CORRECT" disabled={pending}>
-                  {pending ? "Saving…" : "Save authorized correction"}
+                <Button type="submit" name="intent" value="CORRECT" disabled={pending} loading={pending} loadingLabel="Saving…">
+                  Save authorized correction
                 </Button>
               ) : (
                 <>

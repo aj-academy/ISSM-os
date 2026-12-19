@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
+import { IssmSpinner } from "@/components/ux/issm-loader";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
@@ -44,12 +45,36 @@ function Button({
   variant,
   size,
   asChild = false,
+  loading = false,
+  loadingLabel,
+  disabled,
+  children,
   ...props
 }: React.ComponentProps<"button"> &
-  VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
+  VariantProps<typeof buttonVariants> & {
+    asChild?: boolean;
+    loading?: boolean;
+    loadingLabel?: string;
+  }) {
   const Comp = asChild ? Slot : "button";
+  const showLoading = Boolean(loading) && !asChild;
   return (
-    <Comp className={cn(buttonVariants({ variant, size, className }))} {...props} />
+    <Comp
+      {...props}
+      className={cn(buttonVariants({ variant, size, className }))}
+      disabled={asChild ? disabled : disabled || showLoading}
+      aria-busy={showLoading || undefined}
+      data-loading={showLoading ? "true" : undefined}
+    >
+      {showLoading ? (
+        <>
+          <IssmSpinner className="text-current" />
+          <span>{loadingLabel ?? children}</span>
+        </>
+      ) : (
+        children
+      )}
+    </Comp>
   );
 }
 

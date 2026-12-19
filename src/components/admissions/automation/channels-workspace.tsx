@@ -113,8 +113,8 @@ function ChannelForm({
               </label>
             )}
             <div className="md:col-span-2">
-              <Button type="submit" size="sm" disabled={configPending}>
-                {configPending ? "Saving…" : "Save config"}
+              <Button type="submit" size="sm" disabled={configPending} loading={configPending} loadingLabel="Saving…">
+                Save config
               </Button>
               {configResult ? (
                 <p className={`mt-2 text-sm ${configResult.ok ? "text-green-700" : "text-red-700"}`}>
@@ -148,8 +148,8 @@ function ChannelForm({
               </label>
             )}
             <div className="md:col-span-2">
-              <Button type="submit" size="sm" variant="outline" disabled={secretPending}>
-                {secretPending ? "Saving…" : "Save secrets"}
+              <Button type="submit" size="sm" variant="outline" disabled={secretPending} loading={secretPending} loadingLabel="Saving…">
+                Save secrets
               </Button>
               {secretResult ? (
                 <p className={`mt-2 text-sm ${secretResult.ok ? "text-green-700" : "text-red-700"}`}>
@@ -184,8 +184,8 @@ export function AutomationChannelsWorkspace({
       {canManage && channels.length === 0 ? (
         <AdmissionsSectionCard title="Channels" description="Create WhatsApp and Email channel rows.">
           <form data-issm-confirm="save" action={ensureAction}>
-            <Button type="submit" disabled={ensurePending}>
-              {ensurePending ? "Creating…" : "Initialize channels"}
+            <Button type="submit" disabled={ensurePending} loading={ensurePending} loadingLabel="Creating…">
+              Initialize channels
             </Button>
           </form>
           {ensureResult ? (

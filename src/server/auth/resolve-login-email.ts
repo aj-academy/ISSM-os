@@ -2,6 +2,7 @@ import "server-only";
 
 import { classifyLoginIdentifier } from "@/lib/auth/login-identifier";
 import { isServiceRoleConfigured } from "@/lib/env/server";
+import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 
@@ -21,7 +22,7 @@ export async function resolveLoginEmail(rawIdentifier: string): Promise<string |
 
   if (!isServiceRoleConfigured()) {
     logger.warn("Username login unavailable: privileged DB client not configured");
-    return null;
+    throw new AppError("INTERNAL_ERROR");
   }
 
   // Privileged server lookup only. Never return the resolved email to the browser;
@@ -35,11 +36,10 @@ export async function resolveLoginEmail(rawIdentifier: string): Promise<string |
     .limit(2);
 
   if (error) {
-    // Missing column / relation means migration not applied yet — treat as auth failure.
     logger.warn("Username login lookup failed", {
-      reason: error.code ?? error.message?.slice(0, 80) ?? "unknown",
+      code: error.code ?? "UNKNOWN",
     });
-    return null;
+    throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
   }
 
   const rows = data ?? [];

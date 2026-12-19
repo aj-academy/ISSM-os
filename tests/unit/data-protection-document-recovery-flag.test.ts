@@ -5,7 +5,7 @@ import {
   DOCUMENT_RECOVERY_FLAG_ENV,
   parseDocumentRecoveryEnabledFlag,
 } from "@/lib/data-protection/document-recovery-flag";
-import { SERVER_ONLY_ENV_KEYS } from "@/lib/env/public";
+import { SERVER_ONLY_ENV_KEYS } from "@/lib/env/server-only-keys";
 
 function read(file: string) {
   return readFileSync(path.resolve(process.cwd(), file), "utf8");

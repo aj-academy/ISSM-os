@@ -22,16 +22,16 @@ import {
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Record<string, string | string[] | undefined>;
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function AdmissionsEmailCenterPage({
   searchParams,
 }: {
-  searchParams: Promise<SearchParams> | SearchParams;
+  searchParams: SearchParams;
 }) {
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
-  const resolved = await Promise.resolve(searchParams);
+  const resolved = await searchParams;
   const filters = parseEmailCenterFilters(resolved);
   const retryHref = (() => {
     const params = emailCenterFiltersToParams(filters);

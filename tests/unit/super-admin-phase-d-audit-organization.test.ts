@@ -90,7 +90,7 @@ describe("Super Admin Phase D — Audit Trail + Organization", () => {
       nested: { service_role: "no", value: 2 },
     });
     expect(cleaned).toEqual({ ok: 1, nested: { value: 2 } });
-    expect(formatInstantInTimeZone("2026-01-15T10:00:00.000Z", "Asia/Kolkata")).toMatch(/2026/);
+    expect(formatInstantInTimeZone("2026-01-15T10:00:00.000Z", "Asia/Kolkata")).toBe("15/01/26, 15:30");
     expect(formatInstantInTimeZone("2026-01-15T10:00:00.000Z", null)).toContain("2026-01-15");
   });
 

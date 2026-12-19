@@ -26,10 +26,15 @@ async function run(
   try {
     const result = await work();
     revalidatePath("/academics/admin/students");
-    const id =
-      options?.includeId && result && typeof result === "object" && "id" in result
+    revalidatePath("/academics/admin");
+    const entityId =
+      result && typeof result === "object" && "id" in result
         ? String((result as { id: string }).id)
         : undefined;
+    if (entityId) {
+      revalidatePath(`/academics/admin/students/${entityId}`);
+    }
+    const id = options?.includeId ? entityId : undefined;
     return { ok: true, message: label, id };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -63,9 +68,15 @@ export async function updateOwnStudentProfileAction(formData: FormData) {
     });
     revalidatePath("/student/profile");
     revalidatePath("/student");
+    revalidatePath("/academics/student/profile");
+    revalidatePath("/academics/student");
     return { ok: true as const, message: "Contact details saved." };
   } catch (error) {
     const safe = toSafeClientError(error);
-    return { ok: false as const, message: safe.message };
+    return {
+      ok: false as const,
+      message: safe.message,
+      fieldErrors: safe.fieldErrors,
+    };
   }
 }

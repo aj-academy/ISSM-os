@@ -60,14 +60,7 @@ export const coordinatorNavLinks: NavLink[] = [
     group: "Operations",
   },
   {
-    href: academicsPath("/academics/coordinator/announcements"),
-    label: "Announcements",
-    key: "announcements",
-    icon: "Megaphone",
-    group: "Operations",
-  },
-  {
-    href: academicsPath("/academics/coordinator/assessments/reports"),
+    href: academicsPath("/academics/coordinator/reports"),
     label: "Reports",
     key: "reports",
     icon: "ChartNoAxesCombined",
@@ -105,10 +98,17 @@ export const facultyNavLinks: NavLink[] = [
     group: "My Work",
   },
   {
-    href: academicsPath("/academics/faculty/classes"),
-    label: "Classes",
-    key: "classes",
-    icon: "BookOpen",
+    href: academicsPath("/academics/faculty/class-students"),
+    label: "My Class Students",
+    key: "class-students",
+    icon: "GraduationCap",
+    group: "My Work",
+  },
+  {
+    href: academicsPath("/academics/faculty/mentees"),
+    label: "My Mentees",
+    key: "mentees",
+    icon: "UserCheck",
     group: "My Work",
   },
   {
@@ -126,17 +126,10 @@ export const facultyNavLinks: NavLink[] = [
     group: "My Work",
   },
   {
-    href: academicsPath("/academics/faculty/documents"),
-    label: "Documents",
-    key: "documents",
+    href: academicsPath("/academics/faculty/teaching-materials"),
+    label: "Teaching Materials",
+    key: "teaching-materials",
     icon: "FolderOpen",
-    group: "My Work",
-  },
-  {
-    href: academicsPath("/academics/faculty/announcements"),
-    label: "Announcements",
-    key: "announcements",
-    icon: "Megaphone",
     group: "My Work",
   },
   {
@@ -199,10 +192,10 @@ export const studentNavLinks: NavLink[] = [
     group: "My Academics",
   },
   {
-    href: academicsPath("/academics/student/announcements"),
-    label: "Announcements",
-    key: "announcements",
-    icon: "Megaphone",
+    href: academicsPath("/academics/student/teaching-materials"),
+    label: "Teaching Materials",
+    key: "teaching-materials",
+    icon: "BookOpen",
     group: "My Academics",
   },
   {

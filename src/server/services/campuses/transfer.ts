@@ -300,9 +300,15 @@ export async function listStudentCampusTransferHistory(
   }
   if (!UUID.test(studentProfileId)) return [];
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("list_student_campus_transfer_history", {
-    p_student_profile_id: studentProfileId,
-  });
+  // Query RLS-enforced table directly rather than list_student_campus_transfer_history RPC,
+  // whose Nov 2026 isolation patch referenced nonexistent transfer.scope_id (42703).
+  const { data, error } = await supabase
+    .from("student_campus_transfers")
+    .select(
+      "id, from_campus_id, to_campus_id, effective_on, reason, status, completed_at, created_at, from_campus:campuses!student_campus_transfers_from_campus_id_fkey(code, name), to_campus:campuses!student_campus_transfers_to_campus_id_fkey(code, name), initiator:users!student_campus_transfers_initiated_by_fkey(full_name)",
+    )
+    .eq("student_profile_id", studentProfileId)
+    .order("created_at", { ascending: false });
   if (error) {
     logger.error("Campus transfer history failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
@@ -311,19 +317,37 @@ export async function listStudentCampusTransferHistory(
   return rows.map((row) => {
     const record = row as Record<string, unknown>;
     const status = String(record.status ?? "");
+    const fromCampusRaw = record.from_campus as
+      | { code?: string | null; name?: string | null }
+      | Array<{ code?: string | null; name?: string | null }>
+      | null
+      | undefined;
+    const toCampusRaw = record.to_campus as
+      | { code?: string | null; name?: string | null }
+      | Array<{ code?: string | null; name?: string | null }>
+      | null
+      | undefined;
+    const initiatorRaw = record.initiator as
+      | { full_name?: string | null }
+      | Array<{ full_name?: string | null }>
+      | null
+      | undefined;
+    const fromCampus = Array.isArray(fromCampusRaw) ? fromCampusRaw[0] : fromCampusRaw;
+    const toCampus = Array.isArray(toCampusRaw) ? toCampusRaw[0] : toCampusRaw;
+    const initiator = Array.isArray(initiatorRaw) ? initiatorRaw[0] : initiatorRaw;
     return {
       id: String(record.id),
       fromCampusId: String(record.from_campus_id),
-      fromCampusCode: String(record.from_campus_code ?? ""),
-      fromCampusName: String(record.from_campus_name ?? ""),
+      fromCampusCode: String(fromCampus?.code ?? ""),
+      fromCampusName: String(fromCampus?.name ?? ""),
       toCampusId: String(record.to_campus_id),
-      toCampusCode: String(record.to_campus_code ?? ""),
-      toCampusName: String(record.to_campus_name ?? ""),
+      toCampusCode: String(toCampus?.code ?? ""),
+      toCampusName: String(toCampus?.name ?? ""),
       effectiveOn: String(record.effective_on ?? ""),
       reason: String(record.reason ?? ""),
       status:
         status === "COMPLETED" || status === "CANCELLED" ? status : "READY_FOR_ALLOCATION",
-      initiatedByName: String(record.initiated_by_name ?? ""),
+      initiatedByName: String(initiator?.full_name ?? ""),
       completedAt: record.completed_at == null ? null : String(record.completed_at),
     };
   });

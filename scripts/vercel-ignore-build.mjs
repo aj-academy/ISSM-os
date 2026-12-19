@@ -83,6 +83,64 @@ const counsellorScopePreview =
   vercelEnv === "preview" &&
   ref === "fix/admissions-counselor-scope-reassignment-20261113";
 
+/** Temporary: Admissions RBAC Corrections QA Preview only — do not broaden. */
+const rbacCorrectionsPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/admissions-rbac-corrections";
+
+/** Temporary: institution-wide duplicate detection + assign-permission QA Preview. */
+const duplicateDetectionQaPreview =
+  vercelEnv === "preview" &&
+  (ref === "fix/p0-lead-desk-load-zero-records" ||
+    ref === "fix/admissions-duplicate-detection-qa-20261123");
+
+/** Temporary: Admissions Lead Desk Performance Optimization QA Preview only — do not broaden. */
+const leadDeskPerfPreview =
+  vercelEnv === "preview" &&
+  ref === "perf/lead-desk-performance-optimization";
+
+/** Temporary: Student Management enhancement QA Preview only — do not broaden. */
+const studentManagementPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/student-management-full-enhancement";
+
+/**
+ * Temporary: ISSM Notifications V1 QA Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const notificationsV1Preview =
+  vercelEnv === "preview" && ref === "feature/issm-notifications-v1";
+
+/**
+ * Temporary: Emergency Performance Release Candidate QA Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const emergencyPerformanceRcPreview =
+  vercelEnv === "preview" && ref === "release/emergency-performance-rc";
+
+/** Temporary: lead deletion access/audit/notify QA Preview only — do not broaden. */
+const leadDeletionAccessAuditNotifyPreview =
+  vercelEnv === "preview" &&
+  ref === "feature/admissions-lead-deletion-access-audit-notify";
+
+/**
+ * Temporary: P0 CRM activity persistence & performance QA Preview only.
+ * Exact ref match — no wildcards. Production remains main/hold only.
+ */
+const crmActivityPersistenceP0Preview =
+  vercelEnv === "preview" &&
+  ref === "fix/crm-activity-persistence-performance-p0";
+
+// Allow the stabilization branch to use its dedicated QA Preview environment.
+const platformReliabilityPreview =
+  vercelEnv === "preview" &&
+  ref === "fix/p0-platform-reliability-concurrency-performance";
+
+/** Temporary: PR #411 application ownership / notify QA Preview only — do not broaden. */
+const applicationOwnershipNotifyPreview =
+  vercelEnv === "preview" &&
+  ref === "fix/admissions-application-ownership-notify";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -94,7 +152,17 @@ process.exit(
     navigationFiltersPerfPreview ||
     performanceIntegrationPreview ||
     sessionNetworkLogoutHotfixPreview ||
-    counsellorScopePreview
+    counsellorScopePreview ||
+    rbacCorrectionsPreview ||
+    duplicateDetectionQaPreview ||
+    leadDeskPerfPreview ||
+    studentManagementPreview ||
+    notificationsV1Preview ||
+    emergencyPerformanceRcPreview ||
+    leadDeletionAccessAuditNotifyPreview ||
+    crmActivityPersistenceP0Preview ||
+    platformReliabilityPreview ||
+    applicationOwnershipNotifyPreview
     ? 1
     : 0,
 );

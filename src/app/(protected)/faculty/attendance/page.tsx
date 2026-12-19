@@ -1,98 +1,94 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { FacultyAttendanceLanding } from "@/components/attendance/faculty-attendance-landing";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
+import { addCivilDays } from "@/lib/timetable/day-of-week";
+import { requireRole } from "@/server/authz/require-user";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import {
   getFacultyOwnAttendanceSummary,
-  listFacultyPeriodClassesForDate,
-  listFacultyTwiceDailySummaries,
-  resolveFacultyAttendanceToday,
+  listFacultyPeriodOccurrencesInRange,
+  resolveAttendanceCivilDate,
 } from "@/server/services/attendance";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
 export const dynamic = "force-dynamic";
-
-type ModeTab = "MORNING" | "AFTERNOON" | "PERIOD_WISE";
-
-function parseMode(raw: string | undefined): ModeTab {
-  if (raw === "afternoon") return "AFTERNOON";
-  if (raw === "period" || raw === "period_wise" || raw === "period-wise") return "PERIOD_WISE";
-  return "MORNING";
-}
-
-function shiftCivilDate(iso: string, days: number) {
-  const date = new Date(`${iso}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
 
 export default async function FacultyAttendancePage({
   searchParams,
 }: {
-  searchParams: Promise<{ date?: string; mode?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; date?: string; mode?: string }>;
 }) {
   await guardRoleRoute(["FACULTY"]);
   const params = await searchParams;
   const configured = isPublicSupabaseConfigured();
 
   let today = "";
-  let attendanceDate = "";
+  let fromDate = "";
+  let toDate = "";
   let loadError: string | undefined;
-  let twiceDaily: Awaited<ReturnType<typeof listFacultyTwiceDailySummaries>> = [];
-  let periodClasses: Awaited<ReturnType<typeof listFacultyPeriodClassesForDate>> = [];
+  let occurrences: Awaited<ReturnType<typeof listFacultyPeriodOccurrencesInRange>> = [];
   let summary: Awaited<ReturnType<typeof getFacultyOwnAttendanceSummary>> | null = null;
-  const mode = parseMode(params.mode);
+  let institutionTimeZone: string | null = null;
 
   if (configured) {
     try {
-      today = await resolveFacultyAttendanceToday();
-      attendanceDate = params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) ? params.date : today;
-      if (attendanceDate > today) {
-        loadError = "Future attendance dates are not allowed.";
-        attendanceDate = today;
+      const actor = await requireRole(["FACULTY"]);
+      institutionTimeZone = await getInstitutionTimezone(actor.user.institution_id);
+      today = await resolveAttendanceCivilDate(actor.user.institution_id);
+      // Legacy ?date= still accepted as a single-day window.
+      if (params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date) && !params.from && !params.to) {
+        fromDate = params.date;
+        toDate = params.date;
+      } else {
+        fromDate =
+          params.from && /^\d{4}-\d{2}-\d{2}$/.test(params.from)
+            ? params.from
+            : addCivilDays(today, -7);
+        toDate =
+          params.to && /^\d{4}-\d{2}-\d{2}$/.test(params.to)
+            ? params.to
+            : addCivilDays(today, 7);
       }
-      const summaryFrom = shiftCivilDate(today, -30);
-      const [summaryResult, classResult] = await Promise.allSettled([
+      if (fromDate > toDate) {
+        loadError = "Date range start must be on or before the end date.";
+        fromDate = addCivilDays(today, -7);
+        toDate = addCivilDays(today, 7);
+      }
+      const summaryFrom = addCivilDays(today, -30);
+      const [summaryResult, occurrenceResult] = await Promise.all([
         getFacultyOwnAttendanceSummary({ fromDate: summaryFrom, toDate: today }),
-        mode === "PERIOD_WISE"
-          ? listFacultyPeriodClassesForDate(attendanceDate)
-          : listFacultyTwiceDailySummaries({
-              attendanceDate,
-              dailySlot: mode,
-            }),
+        listFacultyPeriodOccurrencesInRange({ fromDate, toDate }),
       ]);
-      if (summaryResult.status === "fulfilled") summary = summaryResult.value;
-      if (classResult.status === "fulfilled") {
-        if (mode === "PERIOD_WISE") {
-          periodClasses = classResult.value as typeof periodClasses;
-        } else {
-          twiceDaily = classResult.value as typeof twiceDaily;
-        }
-      } else if (!loadError) {
-        loadError = "Attendance could not be loaded.";
-      }
+      summary = summaryResult;
+      occurrences = occurrenceResult;
+      void params.mode; // Morning/Afternoon moved to My Class Students.
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Attendance could not be loaded.";
     }
   }
 
   return (
-    <>
-
+    <AcademicsDeskPageChrome
+      showBack={false}
+      title="Attendance"
+      backFallbackHref={academicsPath("/academics/faculty")}
+    >
       <div className="space-y-3">
         {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
         {configured ? (
           <FacultyAttendanceLanding
-            today={today || attendanceDate}
-            initialDate={attendanceDate || today}
-            initialMode={mode}
-            twiceDaily={twiceDaily}
-            periodClasses={periodClasses}
+            today={today || fromDate}
+            fromDate={fromDate || today}
+            toDate={toDate || today}
+            occurrences={occurrences}
             dateError={loadError}
             summary={summary}
+            institutionTimeZone={institutionTimeZone}
           />
         ) : null}
       </div>
-    
-    </>
+    </AcademicsDeskPageChrome>
   );
 }

@@ -19,6 +19,12 @@ vi.mock("@/server/services/placement/mentors", () => ({
   getPlacementMentorById: vi.fn(),
   resolveActiveMentorIdByName: vi.fn(),
 }));
+vi.mock("@/server/services/placement/campus-scope", () => ({
+  resolvePlacementSelectedCampusContext: async () => ({
+    campusId: "campus-alu",
+    campusCode: "ALU",
+  }),
+}));
 
 import { savePlacementStudentData } from "@/server/services/placement/student-dataset";
 

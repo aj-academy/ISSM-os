@@ -18,6 +18,8 @@ export {
 
   listSectionRosterForAttendance,
 
+  listAttendanceSessionRosterRows,
+
 } from "@/server/services/attendance/entries";
 
 export {
@@ -49,6 +51,8 @@ export {
   listFacultyAttendanceSectionOptions,
 
   listFacultyPeriodClassesForDate,
+
+  listFacultyPeriodOccurrencesInRange,
 
   listFacultyTwiceDailySummaries,
 

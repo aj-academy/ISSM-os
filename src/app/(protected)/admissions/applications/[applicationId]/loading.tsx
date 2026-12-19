@@ -1,12 +1,5 @@
-import { AdmissionsPageSkeleton } from "@/components/admissions/ui";
+﻿import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-export default function AdmissionsApplicationDetailLoading() {
-  return (
-    <AdmissionsPageSkeleton
-      label="Loading application workspace"
-      showStats
-      showTable={false}
-      showPanel
-    />
-  );
+export default function Loading() {
+  return <AdmissionsRoutePending label="Opening application…" />;
 }

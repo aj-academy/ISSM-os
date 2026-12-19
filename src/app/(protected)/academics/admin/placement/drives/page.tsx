@@ -1,4 +1,7 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { DriveWorkspace } from "@/components/placement/drive-workspace";
+import { adminPlacementSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseDriveListQuery } from "@/lib/placement/drive-query";
@@ -55,6 +58,12 @@ export default async function PlacementDrivesPage({
   }
 
   return (
+    <AcademicsDeskPageChrome
+      title="Drives"
+      backFallbackHref={academicsPath("/academics/admin")}
+      subnavItems={adminPlacementSubnav()}
+      subnavAriaLabel="Placement"
+    >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
           Maintain Placement drives for this institution. Open a drive to manage eligibility,
@@ -75,5 +84,6 @@ export default async function PlacementDrivesPage({
           timeZone={timeZone}
         />
       </div>
+    </AcademicsDeskPageChrome>
   );
 }

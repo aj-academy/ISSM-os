@@ -374,7 +374,7 @@ export async function getDetailedAdmissionConfirmationReadiness(
 
   const blockers: string[] = [];
   if (!applicationReady) blockers.push("Application must be submitted.");
-  if (!documentsReady) blockers.push("Required documents are not complete.");
+  // Documents are optional and non-blocking in the approved admission journey.
   if (!eligibilityReady) {
     blockers.push("Eligibility must be ELIGIBLE or CONDITIONALLY_ELIGIBLE.");
   }
@@ -392,7 +392,6 @@ export async function getDetailedAdmissionConfirmationReadiness(
 
   const ready =
     applicationReady &&
-    documentsReady &&
     eligibilityReady &&
     assessmentReady &&
     interviewReady &&
@@ -502,6 +501,10 @@ export async function confirmAdmission(input: unknown, clientInstitutionId: stri
       application_id: confirmation.application_id ?? data.applicationId,
     },
   });
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(ctx.session.user.institution_id, confirmation.id),
+  );
   return confirmation;
 }
 
@@ -1003,12 +1006,14 @@ export async function listAdmissionConfirmations(
   {
     let countQuery = supabase
       .from("admission_confirmations")
-      .select(CONFIRMATION_LIST_SELECT, { count: "exact", head: true })
+      .select(CONFIRMATION_LIST_SELECT, { count: "estimated", head: true })
       .eq("institution_id", institutionId);
     if (applicationIds) countQuery = countQuery.in("application_id", applicationIds);
     if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
       countQuery = countQuery.eq("status", data.status);
     }
+    if (data.confirmedFrom) countQuery = countQuery.gte("confirmed_at", data.confirmedFrom);
+    if (data.confirmedTo) countQuery = countQuery.lte("confirmed_at", data.confirmedTo);
     if (data.awardingUniversityId === CONFIRMATION_UNIVERSITY_UNSET) {
       countQuery = countQuery.is("awarding_university_id", null);
     } else if (data.awardingUniversityId) {
@@ -1041,6 +1046,8 @@ export async function listAdmissionConfirmations(
         if (data.status === "CONFIRMED" || data.status === "CANCELLED") {
           query = query.eq("status", data.status);
         }
+        if (data.confirmedFrom) query = query.gte("confirmed_at", data.confirmedFrom);
+        if (data.confirmedTo) query = query.lte("confirmed_at", data.confirmedTo);
         // Authoritative confirmation university (not live application university).
         if (data.awardingUniversityId === CONFIRMATION_UNIVERSITY_UNSET) {
           query = query.is("awarding_university_id", null);

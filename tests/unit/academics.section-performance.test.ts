@@ -36,9 +36,12 @@ const ACADEMICS_ROUTES = [
   "/academics/admin/faculty",
   "/academics/admin/faculty/import",
   "/academics/admin/faculty/:id",
+  "/academics/admin/houses",
   "/academics/admin/mappings",
+  "/academics/admin/mentors",
   "/academics/admin/pending-mappings",
   "/academics/admin/placement-data",
+  "/academics/admin/reports",
   "/academics/admin/scheduling",
   "/academics/admin/scopes",
   "/academics/admin/timetable",
@@ -60,6 +63,7 @@ const ACADEMICS_ROUTES = [
   "/academics/coordinator/faculty",
   "/academics/coordinator/students/:id",
   "/academics/coordinator/mappings",
+  "/academics/coordinator/reports",
   "/academics/coordinator/scheduling",
   "/academics/coordinator/timetable",
   "/academics/coordinator/attendance",
@@ -74,8 +78,11 @@ const ACADEMICS_ROUTES = [
   "/academics/coordinator/announcements",
   "/academics/coordinator/notifications",
   "/academics/faculty",
+  "/academics/faculty/class-students",
   "/academics/faculty/classes",
   "/academics/faculty/classes/:assignmentId",
+  "/academics/faculty/interviews",
+  "/academics/faculty/interviews/:interviewId",
   "/academics/faculty/timetable",
   "/academics/faculty/attendance",
   "/academics/faculty/attendance/session/:sessionId",
@@ -86,7 +93,9 @@ const ACADEMICS_ROUTES = [
   "/academics/faculty/marks",
   "/academics/faculty/marks/:assessmentId",
   "/academics/faculty/marks/reports",
+  "/academics/faculty/mentees",
   "/academics/faculty/documents",
+  "/academics/faculty/teaching-materials",
   "/academics/faculty/announcements",
   "/academics/faculty/notifications",
   "/academics/faculty/profile",
@@ -98,6 +107,7 @@ const ACADEMICS_ROUTES = [
   "/academics/student/results",
   "/academics/student/results/:assessmentId",
   "/academics/student/documents",
+  "/academics/student/teaching-materials",
   "/academics/student/announcements",
   "/academics/student/notifications",
   "/academics/student/profile",
@@ -134,7 +144,8 @@ describe("Academics section performance — query shape regressions", () => {
     const start = src.indexOf("export async function saveAttendanceDraftMarks");
     const end = src.indexOf("export async function ", start + 1);
     const fn = src.slice(start, end);
-    expect(fn).toContain('.upsert(payload, { onConflict: "attendance_session_id,student_profile_id" })');
+    expect(fn).toContain('.upsert(');
+    expect(fn).toContain('onConflict: "attendance_session_id,student_profile_id"');
     expect(fn).toContain("assertStudentsEligibleForSession(");
     expect(fn).not.toContain("markAttendanceEntry(");
     const entries = read("src/server/services/attendance/entries.ts");
@@ -157,7 +168,7 @@ describe("Academics section performance — query shape regressions", () => {
     const src = read("src/server/services/timetable/resolve.ts");
     expect(src).toContain("facultyAssignmentIds");
     expect(src).toContain("sectionId");
-    expect(src).toContain("listOwnFacultyAssignmentsLabeled()");
+    expect(src).toContain("getFacultyAssignmentsFromSession");
     expect(src).toContain("getActiveStudentEnrolment");
     expect(src).toContain('.in("faculty_assignment_id",');
   });

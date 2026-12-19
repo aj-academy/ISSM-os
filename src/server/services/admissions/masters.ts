@@ -121,8 +121,9 @@ async function audit(
   });
 }
 
-function toIsoDateTime(value: string) {
-  const parsed = Date.parse(value);
+function toIsoDateTime(value: string | null | undefined) {
+  if (!value || typeof value !== "string" || value.trim().length === 0) return null;
+  const parsed = Date.parse(value.trim());
   if (!Number.isFinite(parsed)) {
     throw new AppError("VALIDATION_ERROR", "Please provide a valid date and time.");
   }
@@ -327,7 +328,10 @@ export async function createAdmissionIntake(input: unknown, clientInstitutionId:
   if (cycle!.status === "ARCHIVED") {
     throw new AppError("VALIDATION_ERROR", "Archived cycles cannot receive new intakes.");
   }
-  if (data.startsOn < cycle!.starts_on || data.endsOn > cycle!.ends_on) {
+  if (
+    (data.startsOn && cycle?.starts_on && data.startsOn < cycle.starts_on) ||
+    (data.endsOn && cycle?.ends_on && data.endsOn > cycle.ends_on)
+  ) {
     throw new AppError("VALIDATION_ERROR", "Intake dates must fall within the parent cycle.");
   }
 
@@ -383,7 +387,10 @@ export async function updateAdmissionIntake(input: unknown, clientInstitutionId:
     .maybeSingle();
   if (cycleError) throw new AppError("INTERNAL_ERROR");
   assertSameInstitution(institutionId, cycle, "Admission cycle");
-  if (data.startsOn < cycle!.starts_on || data.endsOn > cycle!.ends_on) {
+  if (
+    (data.startsOn && cycle?.starts_on && data.startsOn < cycle.starts_on) ||
+    (data.endsOn && cycle?.ends_on && data.endsOn > cycle.ends_on)
+  ) {
     throw new AppError("VALIDATION_ERROR", "Intake dates must fall within the parent cycle.");
   }
 

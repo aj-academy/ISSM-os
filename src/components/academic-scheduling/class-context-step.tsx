@@ -208,8 +208,8 @@ export function ClassContextStep({
           size="compact"
           disabled={!ready || pending}
           onClick={continueToAllocate}
-        >
-          {pending ? "Opening…" : "Continue to allocation"}
+         loading={pending} loadingLabel="Opening…">
+          Continue to allocation
         </Button>
       </div>
     </div>

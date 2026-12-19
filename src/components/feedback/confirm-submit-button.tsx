@@ -18,6 +18,7 @@ export function ConfirmSubmitButton({
   confirmLabel,
   destructive,
   pending = false,
+  loadingLabel = "Saving...",
   children,
   form,
   ...buttonProps
@@ -30,6 +31,7 @@ export function ConfirmSubmitButton({
   confirmLabel?: string;
   destructive?: boolean;
   pending?: boolean;
+  loadingLabel?: string;
   children: React.ReactNode;
   form?: string;
 } & Omit<ComponentProps<typeof Button>, "type" | "onClick" | "form">) {
@@ -42,6 +44,8 @@ export function ConfirmSubmitButton({
       {...buttonProps}
       type="button"
       form={form}
+      loading={pending}
+      loadingLabel={loadingLabel}
       disabled={buttonProps.disabled || pending || asking}
       onClick={async (event) => {
         if (lockRef.current || pending || asking) return;
@@ -76,7 +80,7 @@ export function ConfirmSubmitButton({
         }
       }}
     >
-      {pending ? "Saving..." : children}
+      {children}
     </Button>
   );
 }

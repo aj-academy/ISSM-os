@@ -19,10 +19,12 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const rawLimit = Number(url.searchParams.get("limit") ?? "100");
-  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 100;
+  const rawLimit = Number(url.searchParams.get("limit") ?? "500");
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 1000) : 500;
+  const eventType =
+    url.searchParams.get("eventType") === "LEAD_REASSIGNED" ? "LEAD_REASSIGNED" : undefined;
 
-  const hasFilters = [
+  const hasAdvancedFilters = [
     "search",
     "reassignmentStatus",
     "previousAssigneeId",
@@ -37,12 +39,14 @@ export async function GET(request: Request) {
   try {
     const ctx = await requireAdmissionsLeadOpsManager();
     const [events, timeZone] = await Promise.all([
-      hasFilters
+      hasAdvancedFilters
         ? listAssignmentHistoryPage({
             page: 1,
-            pageSize: limit,
+            pageSize: Math.min(limit, 100),
             search: url.searchParams.get("search") ?? undefined,
-            reassignmentStatus: url.searchParams.get("reassignmentStatus") ?? undefined,
+            reassignmentStatus:
+              url.searchParams.get("reassignmentStatus") ??
+              (eventType === "LEAD_REASSIGNED" ? "REASSIGNED" : undefined),
             previousAssigneeId: url.searchParams.get("previousAssigneeId") ?? undefined,
             newAssigneeId: url.searchParams.get("newAssigneeId") ?? undefined,
             reassignedById: url.searchParams.get("reassignedById") ?? undefined,
@@ -51,7 +55,7 @@ export async function GET(request: Request) {
             historySource: url.searchParams.get("historySource") ?? undefined,
             historyProgrammeId: url.searchParams.get("historyProgrammeId") ?? undefined,
           }).then((result) => result.rows)
-        : listRecentAssignmentHistory(limit),
+        : listRecentAssignmentHistory(limit, eventType),
       getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
     ]);
     const csv = buildAssignmentHistoryCsv(events, timeZone);

@@ -25,8 +25,10 @@ export default async function PlacementsDashboardPage() {
   const isStudent = session.roles.includes("STUDENT");
   const canManageOps = isPlacementHead || isCoordinator;
 
-  const staffDashboard = canManageOps ? await getPlacementStaffDashboard() : null;
-  const studentSummary = isStudent ? await getPlacementStudentSummary() : null;
+  const [staffDashboard, studentSummary] = await Promise.all([
+    canManageOps ? getPlacementStaffDashboard() : Promise.resolve(null),
+    isStudent ? getPlacementStudentSummary() : Promise.resolve(null),
+  ]);
 
   return (
     <>

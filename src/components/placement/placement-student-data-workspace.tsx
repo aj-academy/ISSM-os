@@ -1388,8 +1388,8 @@ function BulkUploadDialog({
             </div>
           ) : null}
           <PlacementModalFooter>
-            <Button type="button" disabled={pending || previewCounts.ready === 0} onClick={() => void onImport()}>
-              {pending ? "Importing..." : "Import Students"}
+            <Button type="button" disabled={pending || previewCounts.ready === 0} onClick={() => void onImport()} loading={pending} loadingLabel="Importing...">
+              Import Students
             </Button>
           </PlacementModalFooter>
         </div>

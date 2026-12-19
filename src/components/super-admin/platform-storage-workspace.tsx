@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
@@ -81,10 +82,7 @@ function fileDisplayName(row: PlatformStorageFileRow) {
 function formatWhen(value: unknown) {
   if (typeof value !== "string" || !value) return "—";
   try {
-    return new Intl.DateTimeFormat("en-IN", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(value));
+    return formatDisplayDateTime(value);
   } catch {
     return value;
   }

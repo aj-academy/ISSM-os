@@ -44,11 +44,22 @@ export function combineParentReads(
   if (present.some((read) => read.readable && isTest(read.dataClass))) {
     return { readable: true, dataClass: "TEST" };
   }
-  if (present.some((read) => read.readable && !isReal(read.dataClass))) {
+  if (
+    present.some(
+      (read) =>
+        read.readable &&
+        read.dataClass !== null &&
+        String(read.dataClass).trim() !== "" &&
+        !isReal(read.dataClass),
+    )
+  ) {
     return { readable: true, dataClass: null };
   }
   if (present.some((read) => read.readable && isReal(read.dataClass))) {
     return { readable: true, dataClass: "REAL" };
+  }
+  if (present.some((read) => read.readable)) {
+    return { readable: true, dataClass: null };
   }
   return { readable: false, dataClass: null };
 }

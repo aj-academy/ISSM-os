@@ -2,6 +2,7 @@ import { AcademicsAdmissionsHandoverWorkspace } from "@/components/academic/acad
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseListQuery } from "@/lib/pagination";
+import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import {
   listAcademicsAdmissionsHandovers,
@@ -29,7 +30,7 @@ export default async function AcademicsAdmissionsHandoverPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await guardRoleRoute(["SUPER_ADMIN"]);
+  const session = await guardRoleRoute(["SUPER_ADMIN"]);
   const params = await searchParams;
   const query = parseListQuery({
     page: params.page,
@@ -69,6 +70,8 @@ export default async function AcademicsAdmissionsHandoverPage({
     loadError = "Database is not configured.";
   }
 
+  const deskAuth = await resolveSoftDeskAuthStamp(session, { role: "MODULE_ADMIN" });
+
   return (
     <AcademicsAdmissionsHandoverWorkspace
       items={items}
@@ -79,6 +82,7 @@ export default async function AcademicsAdmissionsHandoverPage({
       workspaceStatus={workspaceStatus}
       loadError={loadError}
       awardingUniversityOptions={awardingUniversityOptions}
+      deskAuthKey={deskAuth.authKey}
     />
   );
 }

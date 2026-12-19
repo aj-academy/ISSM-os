@@ -1,4 +1,6 @@
+import { isSuccessfulCallOutcome } from "@/lib/admissions/first-contact-sla";
 import {
+  ADMISSION_LEAD_CALL_OUTCOMES,
   type AdmissionCallsDailyPoint,
   type AdmissionCallsOutcomeBreakdown,
   type AdmissionCallsSummary,
@@ -15,13 +17,7 @@ export type CallsSummaryInputRow = {
 };
 
 export function emptyCallsOutcomeBreakdown(): AdmissionCallsOutcomeBreakdown {
-  return {
-    ATTEMPTED: 0,
-    CONNECTED: 0,
-    NO_ANSWER: 0,
-    BUSY: 0,
-    CALLBACK_REQUESTED: 0,
-  };
+  return Object.fromEntries(ADMISSION_LEAD_CALL_OUTCOMES.map((outcome) => [outcome, 0])) as AdmissionCallsOutcomeBreakdown;
 }
 
 /** Pure KPI / chart aggregation for Calls / Activities (filter-consistent). */
@@ -58,8 +54,10 @@ export function buildCallsSummary(rows: CallsSummaryInputRow[]): AdmissionCallsS
       leads: new Set<string>(),
     };
     counsellor.calls += 1;
-    if (outcome === "CONNECTED") counsellor.connected += 1;
-    if (outcome === "CALLBACK_REQUESTED") counsellor.callbackRequested += 1;
+    if (isSuccessfulCallOutcome(outcome)) counsellor.connected += 1;
+    if (outcome === "CALLBACK_REQUESTED" || outcome === "FOLLOW_UP_REQUIRED") {
+      counsellor.callbackRequested += 1;
+    }
     counsellor.leads.add(row.lead_id);
     if (!counsellor.staffName && row.staff_name) counsellor.staffName = row.staff_name;
     counsellorMap.set(row.staff_user_id, counsellor);
@@ -69,7 +67,9 @@ export function buildCallsSummary(rows: CallsSummaryInputRow[]): AdmissionCallsS
   }
 
   const totalCalls = rows.length;
-  const connected = outcomeBreakdown.CONNECTED;
+  const connected = outcomeBreakdown.CONNECTED + outcomeBreakdown.INTERESTED;
+  const callbackRequired =
+    outcomeBreakdown.CALLBACK_REQUESTED + outcomeBreakdown.FOLLOW_UP_REQUIRED;
   const counsellorStats = [...counsellorMap.entries()]
     .map(([staffUserId, value]) => ({
       staffUserId,
@@ -90,7 +90,7 @@ export function buildCallsSummary(rows: CallsSummaryInputRow[]): AdmissionCallsS
     connected,
     connectedRate: totalCalls > 0 ? connected / totalCalls : null,
     noAnswer: outcomeBreakdown.NO_ANSWER,
-    callbackRequired: outcomeBreakdown.CALLBACK_REQUESTED,
+    callbackRequired,
     uniqueLeads: leadIds.size,
     averageDurationSeconds: durationCount > 0 ? durationSum / durationCount : null,
     outcomeBreakdown,

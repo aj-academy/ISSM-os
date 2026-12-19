@@ -132,7 +132,8 @@ describe("Excel/CSV interactive mapping + exports", () => {
     expect(leadImport).toContain("email_normalized");
     expect(batchDetail).toContain("Download Invalid Rows");
     expect(batchDetail).toContain("Download Duplicate Rows");
-    expect(batchDetail).toContain("exportLeadImportDuplicateCsvAction");
+    expect(batchDetail).toContain("/export?kind=invalid");
+    expect(batchDetail).toContain("/export?kind=duplicates");
   });
 });
 

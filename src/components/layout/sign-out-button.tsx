@@ -5,10 +5,17 @@ import { useRouter } from "next/navigation";
 import { LogOut } from "lucide-react";
 import { useIssmConfirm } from "@/components/feedback/issm-confirm-provider";
 import { logoutAction, signOutAllDevicesAction } from "@/server/auth/actions";
+import { revokeDevicePushBeforeSignOut } from "@/lib/notifications/client-device";
 import { clearPwaStateAfterSignOut } from "@/components/pwa/clear-pwa-state";
-import { broadcastActiveAuthUser } from "@/lib/auth/active-identity-sync";
+import {
+  broadcastActiveAuthUser,
+  markLocalSignOutInProgress,
+} from "@/lib/auth/active-identity-sync";
+import { clearAllSoftDeskCaches } from "@/lib/academics/soft-desk-page-cache";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+
+const UNIFIED_SIGNED_OUT_HREF = "/login?reason=signed_out";
 
 export function SignOutButton({
   compact = false,
@@ -23,25 +30,22 @@ export function SignOutButton({
   const [pending, startTransition] = useTransition();
 
   function signOut() {
+    if (pending) return;
     startTransition(async () => {
+      markLocalSignOutInProgress(true);
+      await revokeDevicePushBeforeSignOut();
       // Local scope only — does not revoke other devices.
       await logoutAction({ scope: "local" });
       broadcastActiveAuthUser(null);
+      clearAllSoftDeskCaches();
       try {
         await clearPwaStateAfterSignOut();
       } finally {
-        router.replace("/login?reason=signed_out");
-      }
-    });
-  }
-
-  function finishHere() {
-    startTransition(async () => {
-      broadcastActiveAuthUser(null);
-      try {
-        await clearPwaStateAfterSignOut();
-      } finally {
-        router.replace("/login?reason=signed_out");
+        if (typeof window !== "undefined") {
+          window.location.replace(UNIFIED_SIGNED_OUT_HREF);
+        } else {
+          router.replace("/login?reason=signed_out");
+        }
       }
     });
   }
@@ -58,8 +62,20 @@ export function SignOutButton({
     });
     if (!ok) return;
     startTransition(async () => {
+      markLocalSignOutInProgress(true);
+      await revokeDevicePushBeforeSignOut();
       await signOutAllDevicesAction();
-      finishHere();
+      broadcastActiveAuthUser(null);
+      clearAllSoftDeskCaches();
+      try {
+        await clearPwaStateAfterSignOut();
+      } finally {
+        if (typeof window !== "undefined") {
+          window.location.replace(UNIFIED_SIGNED_OUT_HREF);
+        } else {
+          router.replace("/login?reason=signed_out");
+        }
+      }
     });
   }
 

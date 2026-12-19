@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { isHtmlExamMessage } from "@/lib/admissions/html-assessment";
+import { getMetIncidentBanner, type MetIncidentAction } from "@/lib/admissions/met-incidents";
 import { metSecondsRemaining } from "@/lib/admissions/met-runner";
 import {
   recordMetMonitoringEventAction,
@@ -18,6 +19,7 @@ export function HtmlExamFrame({
   serverNow,
   monitorTabSwitch,
   monitorFullscreen,
+  initialIncidentCount = 0,
   onDone,
   onUnavailable,
 }: {
@@ -28,11 +30,16 @@ export function HtmlExamFrame({
   serverNow: string;
   monitorTabSwitch: boolean;
   monitorFullscreen: boolean;
+  initialIncidentCount?: number;
   onDone: (summary: MetResultSummary) => void;
   onUnavailable: (reason: MetUnavailableReason, message: string) => void;
 }) {
   const frameRef = useRef<HTMLIFrameElement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [incidentCount, setIncidentCount] = useState(initialIncidentCount);
+  const [incidentAction, setIncidentAction] = useState<MetIncidentAction>(
+    initialIncidentCount >= 2 ? "FINAL_WARNING" : initialIncidentCount === 1 ? "WARNING" : "LOGGED",
+  );
   const submittedRef = useRef(false);
   const offsetRef = useRef(0);
 
@@ -42,7 +49,27 @@ export function HtmlExamFrame({
 
   useEffect(() => {
     const send = (eventType: string) => {
-      void recordMetMonitoringEventAction(token, eventType);
+      void recordMetMonitoringEventAction(token, eventType).then((res) => {
+        if (!res.ok || !res.incident) return;
+        const { action, incidentCount: serverCount } = res.incident;
+        setIncidentCount(serverCount);
+        if (action === "WARNING" || action === "FINAL_WARNING" || action === "AUTO_SUBMITTED") {
+          setIncidentAction(action);
+        }
+        if (action === "AUTO_SUBMITTED" && !submittedRef.current) {
+          submittedRef.current = true;
+          onDone({
+            title,
+            status: "PENDING_REVIEW",
+            score: null,
+            maxScore: null,
+            percentage: null,
+            result: null,
+            submittedAt: new Date().toISOString(),
+            autoSubmitted: true,
+          });
+        }
+      });
     };
     const onMessage = (event: MessageEvent) => {
       if (event.source !== frameRef.current?.contentWindow) return;
@@ -98,7 +125,9 @@ export function HtmlExamFrame({
       window.removeEventListener("offline", onOffline);
       window.clearInterval(timer);
     };
-  }, [deadlineAt, monitorFullscreen, monitorTabSwitch, onDone, onUnavailable, token]);
+  }, [deadlineAt, monitorFullscreen, monitorTabSwitch, onDone, onUnavailable, title, token]);
+
+  const incidentBanner = getMetIncidentBanner(incidentAction, incidentCount);
 
   return (
     <section className="mt-4" aria-label={title}>
@@ -107,6 +136,19 @@ export function HtmlExamFrame({
         This assessment runs in an isolated frame. Its own timer is the one you see inside the test.
         The college still closes the attempt when the authorised window ends.
       </p>
+      {incidentBanner ? (
+        <div
+          role="alert"
+          className={`mt-3 rounded-lg border px-4 py-3 text-sm ${
+            incidentBanner.severity === "danger"
+              ? "border-red-400 bg-red-50 text-red-900"
+              : "border-amber-400 bg-amber-50 text-amber-900"
+          }`}
+        >
+          <p className="font-semibold">{incidentBanner.title}</p>
+          <p className="mt-1">{incidentBanner.body}</p>
+        </div>
+      ) : null}
       {error ? (
         <p className="mt-3 text-sm text-red-700" role="alert">
           {error}

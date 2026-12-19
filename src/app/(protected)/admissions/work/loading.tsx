@@ -1,11 +1,5 @@
-import { AdmissionsPageSkeleton } from "@/components/admissions/ui";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 
-export default function AdmissionsMyWorkLoading() {
-  return (
-    <AdmissionsPageSkeleton
-      label="Loading My Work"
-      showStats={false}
-      showTable
-    />
-  );
+export default function AdmissionsWorkLoading() {
+  return <AdmissionsRoutePending label="Opening work queue…" />;
 }

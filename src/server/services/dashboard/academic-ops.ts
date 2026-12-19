@@ -33,11 +33,25 @@ export async function loadAcademicOpsSnapshot(
   supabase: SupabaseClient,
   options?: {
     userId?: string;
+    campusId?: string | null;
     /** When set, upcoming assessments use student-visible statuses only. */
     studentVisibleUpcoming?: boolean;
+    /**
+     * Student home hides the marks workflow. Skip those five exact counts.
+     * Faculty and admin keep the default.
+     */
+    includeMarksBreakdown?: boolean;
   },
 ): Promise<Omit<AcademicOpsSnapshot, "publishedResults"> & { publishedResults?: undefined }> {
   const nowIso = new Date().toISOString();
+  const assessmentSelect = options?.campusId ? "id, sections!inner(campus_id)" : "id";
+  const countAssessments = () => {
+    let q = supabase.from("academic_assessments").select(assessmentSelect, { count: "exact", head: true });
+    if (options?.campusId) {
+      q = q.eq("sections.campus_id", options.campusId);
+    }
+    return q;
+  };
 
   const unreadPromise = options?.userId
     ? countExact(
@@ -51,20 +65,13 @@ export async function loadAcademicOpsSnapshot(
 
   const upcomingPromise = options?.studentVisibleUpcoming
     ? countExact(
-        supabase
-          .from("academic_assessments")
-          .select("id", { count: "exact", head: true })
+        countAssessments()
           .in("status", ["SCHEDULED", "COMPLETED", "CANCELLED"])
           .gte("starts_at", nowIso),
       )
-    : countExact(
-        supabase
-          .from("academic_assessments")
-          .select("id", { count: "exact", head: true })
-          .eq("status", "SCHEDULED")
-          .gte("starts_at", nowIso),
-      );
+    : countExact(countAssessments().eq("status", "SCHEDULED").gte("starts_at", nowIso));
 
+  const includeMarks = options?.includeMarksBreakdown !== false;
   const [
     unreadNotifications,
     upcomingAssessments,
@@ -76,41 +83,23 @@ export async function loadAcademicOpsSnapshot(
   ] = await Promise.all([
     unreadPromise,
     upcomingPromise,
-    countExact(
-      supabase
-        .from("academic_assessments")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "COMPLETED")
-        .is("marks_status", null),
-    ),
-    countExact(
-      supabase
-        .from("academic_assessments")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "COMPLETED")
-        .eq("marks_status", "DRAFT"),
-    ),
-    countExact(
-      supabase
-        .from("academic_assessments")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "COMPLETED")
-        .eq("marks_status", "SUBMITTED"),
-    ),
-    countExact(
-      supabase
-        .from("academic_assessments")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "COMPLETED")
-        .eq("marks_status", "LOCKED"),
-    ),
-    countExact(
-      supabase
-        .from("academic_assessments")
-        .select("id", { count: "exact", head: true })
-        .eq("status", "COMPLETED")
-        .not("results_published_at", "is", null),
-    ),
+    includeMarks
+      ? countExact(countAssessments().eq("status", "COMPLETED").is("marks_status", null))
+      : Promise.resolve(0),
+    includeMarks
+      ? countExact(countAssessments().eq("status", "COMPLETED").eq("marks_status", "DRAFT"))
+      : Promise.resolve(0),
+    includeMarks
+      ? countExact(countAssessments().eq("status", "COMPLETED").eq("marks_status", "SUBMITTED"))
+      : Promise.resolve(0),
+    includeMarks
+      ? countExact(countAssessments().eq("status", "COMPLETED").eq("marks_status", "LOCKED"))
+      : Promise.resolve(0),
+    includeMarks
+      ? countExact(
+          countAssessments().eq("status", "COMPLETED").not("results_published_at", "is", null),
+        )
+      : Promise.resolve(0),
   ]);
 
   return {

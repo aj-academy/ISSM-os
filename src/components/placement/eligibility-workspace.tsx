@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { ChevronRight } from "lucide-react";
@@ -357,8 +358,8 @@ export function EligibilityWorkspace({
                   <option value="RESTRICTED">{PLACEMENT_APPLICATION_AUDIENCE_LABELS.RESTRICTED}</option>
                   <option value="OPEN">{PLACEMENT_APPLICATION_AUDIENCE_LABELS.OPEN}</option>
                 </select>
-                <Button type="submit" disabled={!configured || audiencePending}>
-                  {audiencePending ? "Saving..." : "Save"}
+                <Button type="submit" disabled={!configured || audiencePending} loading={audiencePending} loadingLabel="Saving...">
+                  Save
                 </Button>
               </form>
             )}
@@ -411,8 +412,8 @@ export function EligibilityWorkspace({
                 result={saveResult}
                 readOnly={false}
               />
-              <Button type="submit" disabled={savePending || !configured}>
-                {savePending ? "Saving..." : "Save criteria"}
+              <Button type="submit" disabled={savePending || !configured} loading={savePending} loadingLabel="Saving...">
+                Save criteria
               </Button>
               {saveResult ? (
                 <PlacementFeedback ok={saveResult.ok} message={saveResult.message} />
@@ -500,7 +501,7 @@ export function EligibilityWorkspace({
             </p>
             {generation ? (
               <p className="sm:col-span-2 text-[var(--issm-muted)]">
-                Evaluated at {new Date(generation.evaluated_at).toLocaleString()}.
+                Evaluated at {formatDisplayDateTime(generation.evaluated_at)}.
               </p>
             ) : null}
           </div>

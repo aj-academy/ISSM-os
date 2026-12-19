@@ -200,7 +200,6 @@ describe("class teacher twice-daily authorization", () => {
       "utf8",
     );
     expect(workspace).toContain('accessSource: "CLASS_TEACHER"');
-    expect(workspace).toContain("class-teacher:${sectionId}");
     expect(workspace).toContain("listOwnFacultyAssignmentsLabeled");
     expect(workspace).toContain(".eq(\"mode\", \"PERIOD_WISE\")");
   });

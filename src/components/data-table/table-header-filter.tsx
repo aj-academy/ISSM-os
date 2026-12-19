@@ -79,7 +79,7 @@ export function TableHeaderFilter({
           id={listId}
           role="listbox"
           aria-label={`${label} filter`}
-          className="absolute left-0 z-30 mt-1 max-h-64 min-w-[11rem] overflow-auto rounded-md border border-[var(--issm-line)] bg-white py-1 shadow-md"
+          className="absolute right-0 z-40 mt-1 max-h-72 min-w-[16rem] w-max max-w-[min(22rem,calc(100vw-2rem))] overflow-auto rounded-md border border-[var(--issm-line)] bg-white py-1 shadow-lg"
         >
           <button
             type="button"
@@ -105,7 +105,7 @@ export function TableHeaderFilter({
                 role="option"
                 aria-selected={selected}
                 className={cn(
-                  "block w-full px-3 py-1.5 text-left text-sm hover:bg-secondary/60",
+                  "block w-full whitespace-nowrap px-3 py-1.5 text-left text-sm hover:bg-secondary/60",
                   selected ? "font-semibold text-[var(--issm-brand-dark)]" : "text-[var(--issm-ink)]",
                 )}
                 onClick={() => {

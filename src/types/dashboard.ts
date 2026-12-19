@@ -59,9 +59,15 @@ export type AcademicOpsSummaryDto = {
 
 export type SuperAdminDashboardDto = {
   activeStudents: number;
+  /** When true, Students KPI must not be shown as a verified exact total. */
+  activeStudentsCountIncomplete?: boolean;
   activeFaculty: number;
+  /** When true, Faculty KPI must not be shown as a verified exact total. */
+  activeFacultyCountIncomplete?: boolean;
   activeProgrammes: number;
   activeEnrolments: number;
+  /** When true, Enrolments KPI must not be shown as a verified exact total. */
+  activeEnrolmentsCountIncomplete?: boolean;
   activeAssignments: number;
   studentsWithoutEnrolment: number;
   pendingImportMappings: number;
@@ -72,6 +78,8 @@ export type SuperAdminDashboardDto = {
     sections: number;
     subjects: number;
   };
+  /** When true, structure widget counts are not verified (timeout/partial failure). */
+  structureCountsIncomplete?: boolean;
   recent: RecentActivityDto[];
   todaysClasses: TodaysClassesMetric;
   academicOps: AcademicOpsSummaryDto;

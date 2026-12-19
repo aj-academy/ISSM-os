@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -387,11 +388,7 @@ export function AdmissionsReportsWorkspace({
   const summaryStats = report?.summary.slice(0, 4) ?? [];
   const generatedLabel = useMemo(
     () =>
-      new Intl.DateTimeFormat("en-IN", {
-        dateStyle: "medium",
-        timeStyle: "short",
-        timeZone: "Asia/Kolkata",
-      }).format(new Date()),
+      formatDisplayDateTime(new Date(), { timeZone: "Asia/Kolkata" }),
     [],
   );
 
@@ -422,6 +419,7 @@ export function AdmissionsReportsWorkspace({
                 <li key={id} className="list-none">
                   <Link
                     href={hrefFor({ report: id })}
+                    prefetch={false}
                     aria-current={active ? "page" : undefined}
                     onClick={() => setPickerOpen(false)}
                     className={cn(
@@ -464,7 +462,7 @@ export function AdmissionsReportsWorkspace({
       {loadError ? (
         <AdmissionsErrorState
           title="Unable to load report"
-          description="Check filters and try again."
+          description={loadError}
           onRetry={() => router.refresh()}
         />
       ) : null}
@@ -586,6 +584,17 @@ export function AdmissionsReportsWorkspace({
               description={`${report.dateRangeLabel} · As of ${generatedLabel} IST`}
               className="issm-report-print"
             >
+              {report.truncated ? (
+                <div
+                  role="status"
+                  className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-[12px] text-amber-900"
+                >
+                  Showing the first 2,000 detail rows for performance. Summary totals are calculated
+                  from the complete filtered dataset. Narrow the filters to inspect a complete detail
+                  list before exporting.
+                </div>
+              ) : null}
+
               {/* Keep legacy string for source-contract tests / print branding */}
               <p className="sr-only">Admissions Reports</p>
               {summaryStats.length > 0 ? (

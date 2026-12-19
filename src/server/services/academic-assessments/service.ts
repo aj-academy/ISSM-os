@@ -24,6 +24,7 @@ import type {
   StudentAssessmentService,
 } from "@/lib/academic/assessment-service-contract";
 import {
+  EMPTY_ASSESSMENT_SUMMARY,
   summarizeAssessments,
   type AssessmentListFilters,
 } from "@/lib/academic/assessment-ui";
@@ -38,6 +39,8 @@ import {
 } from "@/server/authz/assessment-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { requireActiveUser } from "@/server/authz/require-user";
+import { loadSuperAdminCampusView, resolveActorCampusIdForSession } from "@/server/services/campuses/access";
+import { isGlobalSuperAdminRole } from "@/types/roles";
 import { maybeNotifyAssessmentLifecycle } from "@/server/services/notifications/assessment-notify";
 import type { AssessmentDetail } from "@/lib/academic/assessment-ui";
 import type { AcademicAssessmentAction } from "@/types/academic-assessments";
@@ -119,6 +122,7 @@ async function listAssessmentsInternal(
   filters: AssessmentListFilters,
   options: ListOptions = {},
 ): Promise<AssessmentListResult> {
+  const session = await requireActiveUser();
   const { timeZone } = await institutionTimeZone();
   const supabase = await createAuthenticatedServerClient();
   const pageSize = options.fetchLimit ?? ASSESSMENT_LIST_PAGE_SIZE;
@@ -126,11 +130,32 @@ async function listAssessmentsInternal(
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
+  let campusId: string | null = null;
+  if (isGlobalSuperAdminRole(session.roles)) {
+    campusId = (await loadSuperAdminCampusView())?.selected?.id ?? null;
+  } else if ((session.activeCampusIds?.length ?? 0) > 1) {
+    try {
+      campusId = await resolveActorCampusIdForSession(session);
+    } catch {
+      return {
+        persistence: "READY",
+        items: [],
+        summary: { ...EMPTY_ASSESSMENT_SUMMARY },
+        total: 0,
+        page,
+        pageCount: 1,
+      };
+    }
+  }
+
   let query = supabase
     .from("academic_assessments")
     .select(ASSESSMENT_READ_SELECT, { count: "exact" })
     .order("starts_at", { ascending: true })
     .order("id", { ascending: true });
+  if (campusId) {
+    query = query.eq("sections.campus_id", campusId);
+  }
   query = applyListFilters(query, filters, timeZone);
   query = query.range(from, to);
 
@@ -303,7 +328,7 @@ async function scheduleAssessmentInternal(input: { id: string }): Promise<Assess
   if (!row?.id) {
     return { ok: false, code: "VALIDATION_ERROR", message: "The assessment could not be scheduled." };
   }
-  void maybeNotifyAssessmentFromDetail(detail.assessment, "SCHEDULE");
+  await maybeNotifyAssessmentFromDetail(detail.assessment, "SCHEDULE");
   return { ok: true, id: row.id };
 }
 
@@ -342,7 +367,7 @@ async function rescheduleAssessmentInternal(
   if (!row?.id) {
     return { ok: false, code: "VALIDATION_ERROR", message: "The assessment could not be rescheduled." };
   }
-  void maybeNotifyAssessmentFromDetail(
+  await maybeNotifyAssessmentFromDetail(
     { ...detail.assessment, startsAt: instants.startsAt, endsAt: instants.endsAt },
     "RESCHEDULE",
   );
@@ -409,7 +434,7 @@ async function cancelAssessmentInternal(
   if (!row?.id) {
     return { ok: false, code: "VALIDATION_ERROR", message: "The assessment could not be cancelled." };
   }
-  void maybeNotifyAssessmentFromDetail(detail.assessment, "CANCEL");
+  await maybeNotifyAssessmentFromDetail(detail.assessment, "CANCEL");
   return { ok: true, id: row.id };
 }
 

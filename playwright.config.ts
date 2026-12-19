@@ -17,7 +17,8 @@ if (supabaseUrl.trim() || databaseUrl.trim()) {
 }
 
 const port = Number(process.env.ISSM_PLAYWRIGHT_PORT ?? 3000);
-const baseURL = `http://127.0.0.1:${port}`;
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || `http://127.0.0.1:${port}`;
+const isCi = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
 
 export default defineConfig({
   testDir: "tests/e2e",
@@ -29,19 +30,25 @@ export default defineConfig({
     baseURL,
     trace: "on-first-retry",
   },
-  webServer: {
-    command: `node --use-system-ca ./node_modules/next/dist/bin/next dev --turbopack --port ${port}`,
-    url: baseURL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-    env: {
-      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --use-system-ca`.trim(),
-    },
-  },
+  webServer: process.env.PLAYWRIGHT_BASE_URL
+    ? undefined
+    : {
+        command: isCi
+          ? `node ./node_modules/next/dist/bin/next start --port ${port} --hostname 127.0.0.1`
+          : `node --use-system-ca ./node_modules/next/dist/bin/next dev --turbopack --port ${port}`,
+        url: baseURL,
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+        env: {
+          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --use-system-ca`.trim(),
+        },
+      },
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"], channel: "chrome" },
+      use: isCi
+        ? { ...devices["Desktop Chrome"] }
+        : { ...devices["Desktop Chrome"], channel: "chrome" },
     },
   ],
 });

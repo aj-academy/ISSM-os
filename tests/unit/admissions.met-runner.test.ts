@@ -141,6 +141,7 @@ describe("MET runner security wiring", () => {
     expect(service).toContain('randomBytes(32).toString("base64url")');
     expect(service).toContain("/met/${rawToken}");
     expect(service).toContain("createManualJob");
+    expect(service).toContain("idempotencyKey: `met-invitation:${attempt.id}`");
     expect(service).toContain("resolveAppUrl");
   });
 

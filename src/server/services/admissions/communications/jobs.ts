@@ -1,5 +1,6 @@
 import "server-only";
 
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -39,7 +40,7 @@ import {
   loadInstitutionUser,
   verifyInstitutionReferences,
 } from "@/server/services/admissions/communications/scope";
-import { loadWhatsAppConsentStatus } from "@/server/services/admissions/communications/whatsapp-consent";
+import { loadWhatsAppConsentBundle } from "@/server/services/admissions/communications/whatsapp-consent";
 import type {
   AdmissionCommunicationJob,
   AdmissionCommunicationJobStatus,
@@ -395,7 +396,7 @@ export async function createManualJob(input: {
     );
     const { data: waTemplateMeta } = await service
       .from("admission_communication_templates")
-      .select("code")
+      .select("code, meta_category, meta_status")
       .eq("id", input.templateId)
       .eq("institution_id", institutionId)
       .maybeSingle();
@@ -409,16 +410,21 @@ export async function createManualJob(input: {
     if (!qaGate.allowed) {
       throw new AppError("FORBIDDEN", qaGate.message);
     }
-    const consentStatus = await loadWhatsAppConsentStatus({
+    const consentBundle = await loadWhatsAppConsentBundle({
       institutionId,
       leadId: recipient.leadId,
     });
     const gate = evaluateWhatsAppSendGate({
       channelEnabled: enabled,
       liveEnabled: security.liveEnabled,
-      consentStatus,
+      consentStatus: consentBundle.status,
       hasAccessToken: Boolean(accessToken),
       hasPhoneNumberId: Boolean(phoneNumberId),
+      metaCategory:
+        typeof waTemplateMeta?.meta_category === "string" ? waTemplateMeta.meta_category : null,
+      marketingConsentStatus: consentBundle.marketingStatus,
+      metaStatus: typeof waTemplateMeta?.meta_status === "string" ? waTemplateMeta.meta_status : null,
+      requireMetaApproved: true,
     });
     if (!gate.allowed) {
       throw new AppError("VALIDATION_ERROR", gate.message);
@@ -450,29 +456,45 @@ export async function createManualJob(input: {
   if (conversationId && input.channel === "WHATSAPP") {
     variableOverrides.__wa_conversation_id__ = conversationId;
   }
-  const { data, error } = await service
+  const baseManualRow = {
+    institution_id: institutionId,
+    domain_event_id: null,
+    rule_id: null,
+    template_id: input.templateId,
+    channel: input.channel,
+    status: "PENDING",
+    recipient_type: input.recipientType,
+    recipient_key: recipient.recipientKey,
+    recipient_address_redacted: redactRecipientAddress(recipient.address, input.channel),
+    lead_id: recipient.leadId,
+    application_id: recipient.applicationId,
+    idempotency_key: idempotencyKey,
+    scheduled_for: input.scheduledFor ?? new Date().toISOString(),
+    trigger_source: "MANUAL" satisfies AdmissionCommunicationTriggerSource,
+    variable_overrides: variableOverrides,
+  };
+  let { data, error } = await service
     .from("admission_communication_jobs")
     .insert({
-      institution_id: institutionId,
-      domain_event_id: null,
-      rule_id: null,
-      template_id: input.templateId,
-      channel: input.channel,
-      status: "PENDING",
-      recipient_type: input.recipientType,
-      recipient_key: recipient.recipientKey,
-      recipient_address_redacted: redactRecipientAddress(recipient.address, input.channel),
-      lead_id: recipient.leadId,
-      application_id: recipient.applicationId,
-      idempotency_key: idempotencyKey,
-      scheduled_for: input.scheduledFor ?? new Date().toISOString(),
-      trigger_source: "MANUAL" satisfies AdmissionCommunicationTriggerSource,
-      variable_overrides: variableOverrides,
+      ...baseManualRow,
       created_by_user_id: ctx.session.user.id,
       manual_stage: input.manualStage ?? null,
     })
     .select("*")
     .single();
+  if (
+    error &&
+    input.manualStage == null &&
+    (error.code === "PGRST204" ||
+      error.code === "42703" ||
+      /created_by_user_id|manual_stage/i.test(error.message ?? ""))
+  ) {
+    ({ data, error } = await service
+      .from("admission_communication_jobs")
+      .insert(baseManualRow)
+      .select("*")
+      .single());
+  }
   if (error) {
     const stableKey =
       Boolean(input.idempotencyKey?.trim()) ||
@@ -592,16 +614,30 @@ export async function retryCommunicationJob(jobId: string): Promise<AdmissionCom
       secrets.access_token ?? secrets.ACCESS_TOKEN ?? secrets.whatsapp_access_token ?? "";
     const phoneNumberId =
       security.phoneNumberId ?? secrets.phone_number_id ?? secrets.PHONE_NUMBER_ID ?? "";
-    const consentStatus = await loadWhatsAppConsentStatus({
+    const consentBundle = await loadWhatsAppConsentBundle({
       institutionId,
       leadId: existing.lead_id,
     });
+    const { data: retryTemplateMeta } = await createServiceRoleClient()
+      .from("admission_communication_templates")
+      .select("meta_category, meta_status")
+      .eq("id", existing.template_id)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
     const gate = evaluateWhatsAppSendGate({
       channelEnabled: enabled,
       liveEnabled: security.liveEnabled,
-      consentStatus,
+      consentStatus: consentBundle.status,
       hasAccessToken: Boolean(accessToken),
       hasPhoneNumberId: Boolean(phoneNumberId),
+      metaCategory:
+        typeof retryTemplateMeta?.meta_category === "string"
+          ? retryTemplateMeta.meta_category
+          : null,
+      marketingConsentStatus: consentBundle.marketingStatus,
+      metaStatus:
+        typeof retryTemplateMeta?.meta_status === "string" ? retryTemplateMeta.meta_status : null,
+      requireMetaApproved: true,
     });
     if (!gate.allowed) {
       throw new AppError("VALIDATION_ERROR", gate.message);
@@ -746,11 +782,13 @@ export async function insertAutomationJobIdempotent(input: {
   recipientAddress: string;
   leadId?: string | null;
   applicationId?: string | null;
+  scopeId?: string | null;
   delaySeconds?: number;
   triggerSource?: AdmissionCommunicationTriggerSource;
+  idempotencyKey?: string;
 }): Promise<"created" | "duplicate"> {
   const service = createServiceRoleClient();
-  const idempotencyKey = communicationJobIdempotencyKey({
+  const idempotencyKey = input.idempotencyKey ?? communicationJobIdempotencyKey({
     domainEventId: input.domainEventId,
     ruleId: input.ruleId,
     channel: input.channel,
@@ -773,16 +811,29 @@ export async function insertAutomationJobIdempotent(input: {
     scheduled_for: scheduledFor,
     trigger_source: input.triggerSource ?? "AUTOMATION",
   };
+  const scopedBaseRow = input.scopeId ? { ...baseRow, scope_id: input.scopeId } : baseRow;
   // Prefer classified AUTOMATIC rows when composer migrations are applied; fall back
   // so existing environments without those columns keep working.
   let { error } = await service.from("admission_communication_jobs").insert({
-    ...baseRow,
+    ...scopedBaseRow,
     origin: "AUTOMATIC",
     message_class: "TRANSACTIONAL",
     module_code: "ADMISSIONS",
   });
-  if (error && (error.code === "PGRST204" || /origin|message_class|module_code/i.test(error.message ?? ""))) {
-    ({ error } = await service.from("admission_communication_jobs").insert(baseRow));
+  if (
+    error &&
+    (error.code === "PGRST204" ||
+      error.code === "42703" ||
+      /origin|message_class|module_code|scope_id/i.test(error.message ?? ""))
+  ) {
+    ({ error } = await service.from("admission_communication_jobs").insert(scopedBaseRow));
+    if (
+      error &&
+      input.scopeId &&
+      (error.code === "PGRST204" || error.code === "42703" || /scope_id/i.test(error.message ?? ""))
+    ) {
+      ({ error } = await service.from("admission_communication_jobs").insert(baseRow));
+    }
   }
   if (error) {
     if (error.code === "23505") return "duplicate";
@@ -978,10 +1029,12 @@ export async function queueAssessmentSubmittedEmail(input: {
   const email = applicant?.email?.trim();
   if (!email) return "SKIPPED";
 
-  const submitted = new Date(input.submittedAt);
-  const assessmentAt = Number.isNaN(submitted.getTime())
-    ? input.submittedAt
-    : submitted.toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }) + " UTC";
+  const formattedSubmitted = formatDisplayDateTime(input.submittedAt, {
+    timeZone: "UTC",
+    fallbackTimeZone: "UTC",
+    fallback: "",
+  });
+  const assessmentAt = formattedSubmitted ? `${formattedSubmitted} UTC` : input.submittedAt;
 
   const { error } = await service.from("admission_communication_jobs").insert({
     institution_id: input.institutionId,

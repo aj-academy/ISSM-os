@@ -1,4 +1,7 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { RegistrationWorkspace } from "@/components/placement/registration-workspace";
+import { adminPlacementSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { parseRegistrationListQuery } from "@/lib/placement/registration-query";
@@ -49,6 +52,12 @@ export default async function PlacementRegistrationsPage({
   }
 
   return (
+    <AcademicsDeskPageChrome
+      title="Registrations"
+      backFallbackHref={academicsPath("/academics/admin/placement/drives")}
+      subnavItems={adminPlacementSubnav()}
+      subnavAriaLabel="Placement"
+    >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
           Review student responses for this Placement drive. Students respond through the
@@ -73,5 +82,6 @@ export default async function PlacementRegistrationsPage({
           </p>
         )}
       </div>
+    </AcademicsDeskPageChrome>
   );
 }

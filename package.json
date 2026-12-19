@@ -7,7 +7,7 @@
     "dev": "node --use-system-ca ./node_modules/next/dist/bin/next dev --turbopack",
     "dev:qa": "node scripts/dev-qa.mjs",
     "check:qa-env": "node scripts/check-qa-runtime-env.mjs",
-    "build": "node scripts/check-supabase-deployment-isolation.mjs && next build",
+    "build": "node scripts/check-supabase-deployment-isolation.mjs && node scripts/check-admissions-schema-compat.mjs --build-gate && next build",
     "check:supabase-isolation": "node scripts/check-supabase-deployment-isolation.mjs",
     "start": "node --use-system-ca ./node_modules/next/dist/bin/next start",
     "lint": "eslint .",
@@ -17,6 +17,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "check:bundle-secrets": "node scripts/check-client-bundle-secrets.mjs",
+    "check:admissions-schema": "node scripts/check-admissions-schema-compat.mjs --static",
     "identities:dry-run": "node scripts/reset-compromised-dev-identities.mjs --dry-run",
     "identities:reset": "node scripts/reset-compromised-dev-identities.mjs",
     "identities:provision": "node scripts/provision-dev-identities.mjs",
@@ -25,6 +26,9 @@
     "placements:demo-seed": "node scripts/seed-placement-demo-data.mjs",
     "admissions:provision-uat": "node scripts/provision-admissions-uat-identities.mjs",
     "admissions:seed-uat": "node scripts/seed-admissions-uat-data.mjs",
+    "admissions:demo-import-csv": "node scripts/generate-admissions-demo-import.mjs",
+    "admissions:demo-seed-5k": "node scripts/seed-admissions-demo-leads.mjs --rows=5000",
+    "admissions:demo-seed-duplicates-qa": "node scripts/seed-admissions-qa-duplicates.mjs --rows=300",
     "auth:audit-identities": "node scripts/audit-auth-identities.mjs",
     "auth:repair-dev-identity": "node scripts/repair-dev-auth-identity.mjs",
     "backup:worker": "node scripts/disaster-recovery/backup-worker.mjs"
@@ -44,6 +48,7 @@
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "react": "^19.3.1",
+    "react-day-picker": "^9.11.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.71.1",
     "server-only": "^0.0.1",
@@ -52,6 +57,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@emnapi/core": "^1.11.3",
     "@emnapi/runtime": "^1.11.3",
     "@playwright/test": "^1.58.2",
@@ -63,6 +69,7 @@
     "@types/react-dom": "^19.2.3",
     "eslint": "^9.39.2",
     "eslint-config-next": "16.4.6",
+    "jsdom": "^26.1.0",
     "tailwindcss": "^4.1.18",
     "typescript": "^5.9.3",
     "vitest": "^4.0.18"

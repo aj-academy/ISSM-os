@@ -5,7 +5,12 @@ import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { useActionState, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import {
   finalizeEligibilityReviewAction,
   reopenEligibilityReviewAction,
@@ -28,6 +33,7 @@ export function ApplicationEligibilityPanel({
   canReview,
   embedded = false,
   identityLabel,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
@@ -37,8 +43,10 @@ export function ApplicationEligibilityPanel({
   embedded?: boolean;
   /** Applicant + application identity shown inside popup workflows. */
   identityLabel?: string;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const { report } = useGuardedMutation();
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +70,7 @@ export function ApplicationEligibilityPanel({
       if (result.ok) {
         setError(null);
         setMessage(result.message);
-        router.refresh();
+        refresh();
       } else {
         setMessage(null);
         setError(result.message);
@@ -175,12 +183,11 @@ export function ApplicationEligibilityPanel({
                       <input type="hidden" name="institutionId" value={institutionId} />
                       <input type="hidden" name="applicationId" value={applicationId} />
                       <input type="hidden" name="id" value={result.id} />
-                      <label className="text-xs font-semibold uppercase">
-                        Result
+                      <AdmissionsField label="Result">
                         <select
                           name="resultStatus"
                           defaultValue={result.result_status}
-                          className="mt-1 h-9 rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                          className={admissionsControlClassName}
                         >
                           {ADMISSION_ELIGIBILITY_RULE_RESULT_STATUSES.map((status) => (
                             <option key={status} value={status}>
@@ -188,15 +195,14 @@ export function ApplicationEligibilityPanel({
                             </option>
                           ))}
                         </select>
-                      </label>
-                      <label className="text-xs font-semibold uppercase">
-                        Remarks
+                      </AdmissionsField>
+                      <AdmissionsField label="Remarks">
                         <input
                           name="remarks"
                           defaultValue={result.remarks ?? ""}
-                          className="mt-1 h-9 rounded border border-[var(--issm-border)] bg-white px-2 text-sm"
+                          className={admissionsControlClassName}
                         />
-                      </label>
+                      </AdmissionsField>
                       <Button type="submit" variant="outline" disabled={saving}>
                         {busyKey === `rule:${result.id}` ? "Saving…" : "Save"}
                       </Button>
@@ -236,26 +242,24 @@ export function ApplicationEligibilityPanel({
                       <input type="hidden" name="id" value={review.id} />
                       <input type="hidden" name="toStatus" value={status} />
                       {status === "CONDITIONALLY_ELIGIBLE" ? (
-                        <label className="block text-xs font-semibold uppercase">
-                          Conditions
+                        <AdmissionsField label="Conditions" required>
                           <textarea
                             name="conditions"
                             required
                             rows={2}
-                            className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-2 py-1 text-sm"
+                            className={admissionsTextareaClassName}
                           />
-                        </label>
+                        </AdmissionsField>
                       ) : null}
                       {status === "NOT_ELIGIBLE" ? (
-                        <label className="block text-xs font-semibold uppercase">
-                          Decision reason
+                        <AdmissionsField label="Decision reason" required>
                           <textarea
                             name="decisionReason"
                             required
                             rows={2}
-                            className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-2 py-1 text-sm"
+                            className={admissionsTextareaClassName}
                           />
-                        </label>
+                        </AdmissionsField>
                       ) : null}
                       <Button
                         type="submit"

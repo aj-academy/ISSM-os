@@ -1,18 +1,29 @@
 import "server-only";
 
-import { toCsv } from "@/lib/imports/csv";
+import { randomUUID } from "node:crypto";
+import { collectBoundedPages, BoundedPageFetchError } from "@/lib/admissions/bounded-page-fetch";
+import { escapeCsvCell, toCsv } from "@/lib/imports/csv";
+import {
+  ADMISSIONS_IMPORT_FILE_MAX_BYTES,
+  ADMISSIONS_IMPORT_FILE_MAX_ROWS,
+  ADMISSIONS_IMPORT_STAGING_BUCKET,
+  IMPORT_FILE_ALLOWED_EXT,
+  admissionsImportFileMaxMbLabel,
+} from "@/lib/imports/import-file-limits";
 import { sanitizeImportRaw } from "@/lib/imports/sanitize";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import {
   admissionLeadImportConfirmSchema,
+  admissionLeadImportDeleteSchema,
   admissionLeadImportPreviewMetaSchema,
   zodFieldErrors,
 } from "@/lib/validation/admissions";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
-  requireAdmissionsLeadOpsManager,
+  requireAdmissionsBulkLeadImporter,
+  requireAdmissionsImportHistoryAdmin,
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -29,8 +40,10 @@ import {
   type LeadImportLookupMaps,
 } from "@/lib/admissions/lead-import-validation";
 import {
+  ADMISSION_LEAD_IMPORT_PAGE_SIZES,
   type AdmissionLeadImportAssignmentStrategy,
   type AdmissionLeadImportBatch,
+  type AdmissionLeadImportPage,
   type AdmissionLeadImportPreviewSummary,
   type AdmissionLeadImportRow,
   type AdmissionLeadImportRowNormalizedPayload,
@@ -42,6 +55,8 @@ const FRIENDLY_TEMPLATE_HEADERS = [
   "Name",
   "Mobile Number",
   "Email",
+  "College Name",
+  "College Degree / Dept",
   "Programme",
   "Offering",
   "Lead Source",
@@ -50,11 +65,22 @@ const FRIENDLY_TEMPLATE_HEADERS = [
 ] as const;
 
 const OPEN_LEAD_STATUSES_EXCLUDED = ["CLOSED", "NOT_INTERESTED"] as const;
+/** Keep `.in()` URL short — PostgREST rejects / truncates large key sets. */
+const DUPLICATE_LOOKUP_IN_CHUNK = 100;
+const LOOKUP_PAGE_SIZE = 500;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
   }
+}
+
+function chunkValues<T>(values: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let offset = 0; offset < values.length; offset += size) {
+    out.push(values.slice(offset, offset + size));
+  }
+  return out;
 }
 
 function parseOrThrow<T>(
@@ -99,11 +125,13 @@ export function getLeadImportTemplateCsv(): string {
   return toCsv(
     [...FRIENDLY_TEMPLATE_HEADERS],
     [
-      ["Ravi", "9361489738", "", "", "", "", "", ""],
+      ["Ravi", "9361489738", "", "", "", "", "", "", "", ""],
       [
         "Roja",
         "9361489739",
         "roja@gmail.com",
+        "Loyola College",
+        "B.Com",
         "MBA",
         "",
         "Walk-in",
@@ -120,11 +148,13 @@ export async function getLeadImportTemplateXlsx(): Promise<Uint8Array> {
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.aoa_to_sheet([
     [...FRIENDLY_TEMPLATE_HEADERS],
-    ["Ravi", "9361489738", "", "", "", "", "", ""],
+    ["Ravi", "9361489738", "", "", "", "", "", "", "", ""],
     [
       "Roja",
       "9361489739",
       "roja@gmail.com",
+      "Loyola College",
+      "B.Com",
       "MBA",
       "",
       "Walk-in",
@@ -144,40 +174,105 @@ function normalizeMobileForCheck(value: string) {
 
 async function loadLookupMaps(institutionId: string): Promise<LeadImportLookupMaps> {
   const supabase = await createAuthenticatedServerClient();
-  const [programmesResult, offeringsResult, staffResult] = await Promise.all([
-    supabase.from("programmes").select("id, code").eq("institution_id", institutionId),
-    supabase
-      .from("admission_program_offerings")
-      .select(
-        "id, programme_id, programmes!admission_program_offerings_programme_id_fkey ( code ), admission_intakes!admission_program_offerings_admission_intake_id_fkey ( code )",
-      )
-      .eq("institution_id", institutionId),
-    supabase
-      .from("admissions_staff_memberships")
-      .select(
-        "user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, email, status )",
-      )
-      .eq("institution_id", institutionId)
-      .eq("status", "ACTIVE")
-      .in("role_code", ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"]),
-  ]);
 
-  if (programmesResult.error || offeringsResult.error || staffResult.error) {
-    logger.error("Lead import lookup maps failed", {
-      programmes: programmesResult.error?.message ?? null,
-      offerings: offeringsResult.error?.message ?? null,
-      staff: staffResult.error?.message ?? null,
-    });
-    throw new AppError("INTERNAL_ERROR");
+  async function pageTable<T extends { id: string }>(
+    label: string,
+    fetchPage: (from: number, to: number) => Promise<{
+      rows: T[];
+      error: { code?: string; message?: string } | null;
+    }>,
+  ) {
+    try {
+      return await collectBoundedPages(fetchPage, {
+        pageSize: LOOKUP_PAGE_SIZE,
+        maxPages: 40,
+      });
+    } catch (error) {
+      if (error instanceof BoundedPageFetchError) {
+        logger.error("Lead import lookup maps failed", {
+          label,
+          message: error.message,
+          code: error.causeError?.code ?? "UNKNOWN",
+        });
+      }
+      throw new AppError("INTERNAL_ERROR");
+    }
   }
 
+  const [programmes, offerings, staff] = await Promise.all([
+    pageTable<{ id: string; code: string }>("programmes", async (from, to) => {
+      const { data, error } = await supabase
+        .from("programmes")
+        .select("id, code")
+        .eq("institution_id", institutionId)
+        .order("id", { ascending: true })
+        .range(from, to);
+      return { rows: (data ?? []) as { id: string; code: string }[], error };
+    }),
+    pageTable<{
+      id: string;
+      programme_id: string;
+      programmes: { code: string } | { code: string }[] | null;
+      admission_intakes: { code: string } | { code: string }[] | null;
+    }>("offerings", async (from, to) => {
+      const { data, error } = await supabase
+        .from("admission_program_offerings")
+        .select(
+          "id, programme_id, programmes!admission_program_offerings_programme_id_fkey ( code ), admission_intakes!admission_program_offerings_admission_intake_id_fkey ( code )",
+        )
+        .eq("institution_id", institutionId)
+        .order("id", { ascending: true })
+        .range(from, to);
+      return {
+        rows: (data ?? []) as Array<{
+          id: string;
+          programme_id: string;
+          programmes: { code: string } | { code: string }[] | null;
+          admission_intakes: { code: string } | { code: string }[] | null;
+        }>,
+        error,
+      };
+    }),
+    pageTable<{
+      id: string;
+      user_id: string;
+      role_code: string;
+      status: string;
+      users: { id: string; email: string; status: string } | { id: string; email: string; status: string }[] | null;
+    }>("staff", async (from, to) => {
+      const { data, error } = await supabase
+        .from("admissions_staff_memberships")
+        .select(
+          "id, user_id, role_code, status, users!admissions_staff_memberships_user_id_fkey!inner ( id, email, status )",
+        )
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .in("role_code", ["ADMISSIONS_ADMIN", "ADMISSIONS_MANAGER", "COUNSELLOR"])
+        .order("id", { ascending: true })
+        .range(from, to);
+      return {
+        rows: (data ?? []) as Array<{
+          id: string;
+          user_id: string;
+          role_code: string;
+          status: string;
+          users:
+            | { id: string; email: string; status: string }
+            | { id: string; email: string; status: string }[]
+            | null;
+        }>,
+        error,
+      };
+    }),
+  ]);
+
   const programmesByCode = new Map<string, { id: string }>();
-  for (const row of programmesResult.data ?? []) {
+  for (const row of programmes) {
     programmesByCode.set(String(row.code).trim().toLowerCase(), { id: row.id });
   }
 
   const offeringsByCode = new Map<string, { id: string; programmeId: string }>();
-  for (const row of offeringsResult.data ?? []) {
+  for (const row of offerings) {
     const programme = Array.isArray(row.programmes) ? row.programmes[0] : row.programmes;
     const intake = Array.isArray(row.admission_intakes) ? row.admission_intakes[0] : row.admission_intakes;
     if (!programme || !intake) continue;
@@ -186,7 +281,7 @@ async function loadLookupMaps(institutionId: string): Promise<LeadImportLookupMa
   }
 
   const counsellorsByEmail = new Map<string, { id: string }>();
-  for (const row of staffResult.data ?? []) {
+  for (const row of staff) {
     const user = Array.isArray(row.users) ? row.users[0] : row.users;
     if (!user || user.status !== "ACTIVE") continue;
     counsellorsByEmail.set(String(user.email).trim().toLowerCase(), { id: user.id });
@@ -195,11 +290,201 @@ async function loadLookupMaps(institutionId: string): Promise<LeadImportLookupMa
   return { programmesByCode, offeringsByCode, counsellorsByEmail };
 }
 
+/** Chunked + paged `.in()` so bulk previews do not miss duplicates or trip URI limits. */
+async function loadExistingLeadsByField(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  institutionId: string,
+  field: "mobile_canonical" | "email_normalized",
+  keys: string[],
+): Promise<Map<string, { id: string }>> {
+  const map = new Map<string, { id: string }>();
+  if (keys.length === 0) return map;
+
+  for (const keyChunk of chunkValues(keys, DUPLICATE_LOOKUP_IN_CHUNK)) {
+    try {
+      const matches = await collectBoundedPages<{ id: string } & Record<string, string | null>>(
+        async (from, to) => {
+          const { data, error } = await supabase
+            .from("admission_leads")
+            .select(`id, ${field}`)
+            .eq("institution_id", institutionId)
+            .is("deleted_at", null)
+            .in(field, keyChunk)
+            .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`)
+            .order("id", { ascending: true })
+            .range(from, to);
+          return {
+            rows: (data ?? []) as Array<{ id: string } & Record<string, string | null>>,
+            error: error
+              ? {
+                  code: error.code,
+                  message: error.message,
+                  details: error.details,
+                  hint: error.hint,
+                }
+              : null,
+          };
+        },
+        { pageSize: LOOKUP_PAGE_SIZE, maxPages: 40 },
+      );
+      for (const lead of matches) {
+        const key = (lead[field] as string | null) ?? "";
+        if (key && !map.has(key)) map.set(key, { id: lead.id });
+      }
+    } catch (error) {
+      if (error instanceof BoundedPageFetchError) {
+        logger.error(`Lead import ${field} duplicate lookup failed`, {
+          message: error.message,
+          code: error.causeError?.code ?? "UNKNOWN",
+          chunkSize: keyChunk.length,
+        });
+      }
+      throw new AppError("INTERNAL_ERROR");
+    }
+  }
+  return map;
+}
+
 
 export async function inspectLeadImportFile(file: File) {
   requireConfigured();
-  await requireAdmissionsLeadOpsManager();
-  return inspectImportFile(file, { rejectOverLimit: true });
+  await requireAdmissionsBulkLeadImporter();
+  return inspectImportFile(file, {
+    rejectOverLimit: true,
+    maxBytes: ADMISSIONS_IMPORT_FILE_MAX_BYTES,
+    maxRows: ADMISSIONS_IMPORT_FILE_MAX_ROWS,
+  });
+}
+
+function sanitizeStagingFileName(fileName: string) {
+  const base = fileName.split(/[\\/]/).pop()?.trim() || "leads.csv";
+  const safe = base.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 120);
+  return safe || "leads.csv";
+}
+
+function resolveImportMimeType(fileName: string, contentType?: string | null) {
+  const lower = fileName.toLowerCase();
+  if (contentType && contentType.trim().length > 0) return contentType.trim();
+  if (lower.endsWith(".xlsx")) {
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  }
+  if (lower.endsWith(".xls")) {
+    return "application/vnd.ms-excel";
+  }
+  return "text/csv";
+}
+
+export async function createLeadImportStagingUploadUrl(input: {
+  fileName: string;
+  fileSize: number;
+  contentType?: string | null;
+}) {
+  requireConfigured();
+  const ctx = await requireAdmissionsBulkLeadImporter();
+  const fileName = input.fileName.trim();
+  const lower = fileName.toLowerCase();
+  if (!fileName || !IMPORT_FILE_ALLOWED_EXT.some((ext) => lower.endsWith(ext))) {
+    throw new AppError("VALIDATION_ERROR", "Upload a CSV, XLS, or XLSX file.");
+  }
+  if (!Number.isFinite(input.fileSize) || input.fileSize <= 0) {
+    throw new AppError("VALIDATION_ERROR", "Choose a CSV, XLS, or XLSX file to upload.");
+  }
+  if (input.fileSize > ADMISSIONS_IMPORT_FILE_MAX_BYTES) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      `Import files must be ${admissionsImportFileMaxMbLabel()} or smaller.`,
+    );
+  }
+
+  const institutionId = ctx.session.user.institution_id;
+  const userId = ctx.session.user.id;
+  const safeName = sanitizeStagingFileName(fileName);
+  const storagePath = `${institutionId}/${userId}/${randomUUID()}-${safeName}`;
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.storage
+    .from(ADMISSIONS_IMPORT_STAGING_BUCKET)
+    .createSignedUploadUrl(storagePath);
+
+  if (error || !data?.signedUrl) {
+    logger.error("Lead import staging signed upload URL failed", {
+      message: error?.message ?? "missing_signed_url",
+    });
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Could not initialize large-file upload. Please try again.",
+    );
+  }
+
+  return {
+    signedUrl: data.signedUrl,
+    token: data.token,
+    storagePath: data.path,
+    bucket: ADMISSIONS_IMPORT_STAGING_BUCKET,
+  };
+}
+
+export async function previewLeadImportFromStorage(input: {
+  storagePath: string;
+  fileName: string;
+  contentType?: string | null;
+  fixedSource?: string | null;
+  columnMapping?: ImportColumnMapping | null;
+  assignmentStrategy?: AdmissionLeadImportAssignmentStrategy;
+  fixedAssigneeUserId?: string | null;
+}): Promise<AdmissionLeadImportPreviewSummary> {
+  requireConfigured();
+  const ctx = await requireAdmissionsBulkLeadImporter();
+  const institutionId = ctx.session.user.institution_id;
+  const userId = ctx.session.user.id;
+  const expectedPrefix = `${institutionId}/${userId}/`;
+  const storagePath = input.storagePath.trim();
+  if (
+    !storagePath.startsWith(expectedPrefix) ||
+    storagePath.includes("..") ||
+    storagePath.length <= expectedPrefix.length
+  ) {
+    throw new AppError("FORBIDDEN", "Invalid staged import file path.");
+  }
+
+  const supabase = await createAuthenticatedServerClient();
+  try {
+    const { data: blob, error } = await supabase.storage
+      .from(ADMISSIONS_IMPORT_STAGING_BUCKET)
+      .download(storagePath);
+    if (error || !blob) {
+      logger.error("Lead import staging download failed", {
+        message: error?.message ?? "missing_blob",
+      });
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Uploaded file could not be read from staging. Please re-upload and try again.",
+      );
+    }
+    if (blob.size === 0) {
+      throw new AppError("VALIDATION_ERROR", "Choose a CSV, XLS, or XLSX file to upload.");
+    }
+    if (blob.size > ADMISSIONS_IMPORT_FILE_MAX_BYTES) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        `Import files must be ${admissionsImportFileMaxMbLabel()} or smaller.`,
+      );
+    }
+
+    const fileName = sanitizeStagingFileName(input.fileName);
+    const mimeType = resolveImportMimeType(fileName, input.contentType ?? blob.type);
+    const file = new File([blob], fileName, { type: mimeType });
+    return await previewLeadImport(file, {
+      fixedSource: input.fixedSource,
+      columnMapping: input.columnMapping,
+      assignmentStrategy: input.assignmentStrategy,
+      fixedAssigneeUserId: input.fixedAssigneeUserId,
+    });
+  } finally {
+    await supabase.storage
+      .from(ADMISSIONS_IMPORT_STAGING_BUCKET)
+      .remove([storagePath])
+      .catch(() => undefined);
+  }
 }
 
 export async function previewLeadImport(
@@ -212,14 +497,25 @@ export async function previewLeadImport(
   } = {},
 ): Promise<AdmissionLeadImportPreviewSummary> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const institutionId = ctx.session.user.institution_id;
+  const requestedStrategy = options.assignmentStrategy ?? "UNASSIGNED";
+  // Scoped counsellor importers may only create leads assigned to themselves.
+  const forcedSelfAssign = !ctx.canManageLeadOps && !ctx.canAssignLeads;
   const meta = admissionLeadImportPreviewMetaSchema.parse({
     fixedSource: options.fixedSource ?? null,
-    assignmentStrategy: options.assignmentStrategy ?? "COUNSELLOR_COLUMN",
-    fixedAssigneeUserId: options.fixedAssigneeUserId ?? "",
+    assignmentStrategy: forcedSelfAssign ? "FIXED_STAFF" : requestedStrategy,
+    fixedAssigneeUserId: forcedSelfAssign
+      ? ctx.session.user.id
+      : (options.fixedAssigneeUserId ?? ""),
   });
   const assignmentStrategy = meta.assignmentStrategy;
+  if (assignmentStrategy !== "UNASSIGNED" && !ctx.canAssignLeads && !forcedSelfAssign) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only a Super Admin or Admissions Admin can assign counsellors during import. Use Unassigned.",
+    );
+  }
   const fixedAssigneeUserId =
     assignmentStrategy === "FIXED_STAFF" ? (meta.fixedAssigneeUserId ?? null) : null;
 
@@ -235,6 +531,8 @@ export async function previewLeadImport(
   const rows = await parseImportFile(file, {
     columnMapping: options.columnMapping,
     rejectOverLimit: true,
+    maxBytes: ADMISSIONS_IMPORT_FILE_MAX_BYTES,
+    maxRows: ADMISSIONS_IMPORT_FILE_MAX_ROWS,
   });
   if (rows.length === 0) {
     throw new AppError("VALIDATION_ERROR", "The file has no data rows.");
@@ -278,53 +576,11 @@ export async function previewLeadImport(
       .map((r) => (r.validation.normalized.email as string).toLowerCase()),
   );
 
-  const existingLeadsByMobile = new Map<string, { id: string }>();
-  const existingLeadsByEmail = new Map<string, { id: string }>();
-  // Indexed normalized lookups — no table-wide open-lead scan, no arbitrary row limit.
-  if (validMobiles.size > 0) {
-    const { data, error } = await supabase
-      .from("admission_leads")
-      .select("id, mobile_canonical")
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null)
-      .in("mobile_canonical", [...validMobiles])
-      .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
-    if (error) {
-      logger.error("Lead import mobile duplicate lookup failed", {
-        code: error.code,
-        message: error.message,
-      });
-      throw new AppError("INTERNAL_ERROR");
-    }
-    for (const lead of data ?? []) {
-      const key = (lead.mobile_canonical as string | null) ?? "";
-      if (key && !existingLeadsByMobile.has(key)) {
-        existingLeadsByMobile.set(key, { id: lead.id as string });
-      }
-    }
-  }
-  if (validEmails.size > 0) {
-    const { data, error } = await supabase
-      .from("admission_leads")
-      .select("id, email_normalized")
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null)
-      .in("email_normalized", [...validEmails])
-      .not("status", "in", `(${OPEN_LEAD_STATUSES_EXCLUDED.join(",")})`);
-    if (error) {
-      logger.error("Lead import email duplicate lookup failed", {
-        code: error.code,
-        message: error.message,
-      });
-      throw new AppError("INTERNAL_ERROR");
-    }
-    for (const lead of data ?? []) {
-      const key = (lead.email_normalized as string | null) ?? "";
-      if (key && !existingLeadsByEmail.has(key)) {
-        existingLeadsByEmail.set(key, { id: lead.id as string });
-      }
-    }
-  }
+  // Indexed normalized lookups — chunked `.in()` + paged reads for bulk files.
+  const [existingLeadsByMobile, existingLeadsByEmail] = await Promise.all([
+    loadExistingLeadsByField(supabase, institutionId, "mobile_canonical", [...validMobiles]),
+    loadExistingLeadsByField(supabase, institutionId, "email_normalized", [...validEmails]),
+  ]);
 
   let validCount = 0;
   let duplicateCount = 0;
@@ -473,15 +729,60 @@ export async function previewLeadImport(
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const { error: rowsError } = await supabase.from("admission_lead_import_rows").insert(
-    rowsToInsert.map((row) => ({ ...row, batch_id: batch.id })),
-  );
+  // Chunk inserts with bounded concurrency so 20,000-row previews stage quickly without tripping PostgREST timeouts.
+  const ROW_INSERT_CHUNK = 500;
+  const ROW_INSERT_CONCURRENCY = 4;
+  const rowsWithBatch = rowsToInsert.map((row) => ({ ...row, batch_id: batch.id }));
+  const rowSlices = chunkValues(rowsWithBatch, ROW_INSERT_CHUNK);
+  let rowsError: { code?: string; message?: string; offset: number; attempted: number } | null = null;
+
+  for (let wave = 0; wave < rowSlices.length && !rowsError; wave += ROW_INSERT_CONCURRENCY) {
+    const batchSlices = rowSlices.slice(wave, wave + ROW_INSERT_CONCURRENCY);
+    const results = await Promise.all(
+      batchSlices.map(async (slice, idx) => {
+        const { error } = await supabase.from("admission_lead_import_rows").insert(slice);
+        return error
+          ? {
+              code: error.code,
+              message: error.message,
+              offset: (wave + idx) * ROW_INSERT_CHUNK,
+              attempted: slice.length,
+            }
+          : null;
+      }),
+    );
+    rowsError = results.find((item) => item !== null) ?? null;
+  }
+
   if (rowsError) {
     logger.error("Lead import rows create failed", {
       code: rowsError.code,
       message: rowsError.message,
+      offset: rowsError.offset,
+      attempted: rowsError.attempted,
     });
-    throw new AppError("INTERNAL_ERROR");
+    // Remove the half-written preview so the user can retry cleanly.
+    await supabase
+      .from("admission_lead_import_rows")
+      .delete()
+      .eq("batch_id", batch.id)
+      .eq("institution_id", institutionId);
+    await supabase
+      .from("admission_lead_import_batches")
+      .update({
+        status: "FAILED",
+        failure_message: "ROW_INSERT_FAILED",
+        total_rows: totalRows,
+        valid_rows: 0,
+        duplicate_rows: 0,
+        invalid_rows: 0,
+      })
+      .eq("id", batch.id)
+      .eq("institution_id", institutionId);
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Import rows could not be saved. Split the file and retry.",
+    );
   }
 
   await audit(ctx.session, "LEAD_IMPORT_PREVIEWED", batch.id, {
@@ -515,7 +816,7 @@ export async function discardLeadImportOptionalFields(input: unknown): Promise<{
   validRows: number;
 }> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const data = parseOrThrow(admissionLeadImportConfirmSchema, input);
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
@@ -525,6 +826,7 @@ export async function discardLeadImportOptionalFields(input: unknown): Promise<{
     .select("id, status, valid_rows, invalid_rows, needs_review_rows")
     .eq("id", data.batchId)
     .eq("institution_id", institutionId)
+    .is("archived_at", null)
     .maybeSingle();
   if (batchError) throw new AppError("INTERNAL_ERROR");
   if (!batch) throw new AppError("NOT_FOUND", "Import batch was not found.");
@@ -532,34 +834,78 @@ export async function discardLeadImportOptionalFields(input: unknown): Promise<{
     throw new AppError("CONFLICT", "Only a previewed import can resolve optional fields.");
   }
 
-  const { data: reviewRows, error: rowsError } = await supabase
-    .from("admission_lead_import_rows")
-    .select("id, normalized_payload, validation_reason")
-    .eq("batch_id", batch.id)
-    .eq("institution_id", institutionId)
-    .eq("status", "NEEDS_REVIEW");
-  if (rowsError) throw new AppError("INTERNAL_ERROR");
-
-  let resolved = 0;
-  for (const row of reviewRows ?? []) {
-    const normalized = discardLeadImportOptionalWarnings(
-      (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>,
+  let reviewList: Array<{
+    id: string;
+    normalized_payload: unknown;
+    validation_reason: string | null;
+  }> = [];
+  try {
+    reviewList = await collectBoundedPages(
+      async (from, to) => {
+        const { data, error } = await supabase
+          .from("admission_lead_import_rows")
+          .select("id, normalized_payload, validation_reason")
+          .eq("batch_id", batch.id)
+          .eq("institution_id", institutionId)
+          .eq("status", "NEEDS_REVIEW")
+          .order("row_number", { ascending: true })
+          .range(from, to);
+        return {
+          rows: (data ?? []) as Array<{
+            id: string;
+            normalized_payload: unknown;
+            validation_reason: string | null;
+          }>,
+          error: error
+            ? {
+                code: error.code,
+                message: error.message,
+                details: error.details,
+                hint: error.hint,
+              }
+            : null,
+        };
+      },
+      { pageSize: LOOKUP_PAGE_SIZE, maxPages: 40 },
     );
-    // Ensure source always present for intake.
-    if (!normalized.source) normalized.source = LEAD_IMPORT_DEFAULT_SOURCE;
-    const { error: updateError } = await supabase
-      .from("admission_lead_import_rows")
-      .update({
-        status: "VALID",
-        validation_reason: row.validation_reason
-          ? `Optional fields discarded: ${row.validation_reason}`
-          : "Optional fields discarded — imported with Name + Mobile only.",
-        normalized_payload: normalized,
-      })
-      .eq("id", row.id)
-      .eq("institution_id", institutionId)
-      .eq("status", "NEEDS_REVIEW");
-    if (!updateError) resolved += 1;
+  } catch (error) {
+    if (error instanceof BoundedPageFetchError) {
+      logger.error("Lead import discard optional fields page fetch failed", {
+        batchId: batch.id,
+        message: error.message,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    throw error;
+  }
+
+  const DISCARD_CONCURRENCY = 20;
+  let resolved = 0;
+  for (let offset = 0; offset < reviewList.length; offset += DISCARD_CONCURRENCY) {
+    const slice = reviewList.slice(offset, offset + DISCARD_CONCURRENCY);
+    const outcomes = await Promise.all(
+      slice.map(async (row) => {
+        const normalized = discardLeadImportOptionalWarnings(
+          (row.normalized_payload ?? {}) as Partial<AdmissionLeadImportRowNormalizedPayload>,
+        );
+        // Ensure source always present for intake.
+        if (!normalized.source) normalized.source = LEAD_IMPORT_DEFAULT_SOURCE;
+        const { error: updateError } = await supabase
+          .from("admission_lead_import_rows")
+          .update({
+            status: "VALID",
+            validation_reason: row.validation_reason
+              ? `Optional fields discarded: ${row.validation_reason}`
+              : "Optional fields discarded — imported with Name + Mobile only.",
+            normalized_payload: normalized,
+          })
+          .eq("id", row.id)
+          .eq("institution_id", institutionId)
+          .eq("status", "NEEDS_REVIEW");
+        return !updateError;
+      }),
+    );
+    resolved += outcomes.filter(Boolean).length;
   }
 
   const priorNeedsReview = Number(
@@ -580,7 +926,9 @@ export async function discardLeadImportOptionalFields(input: unknown): Promise<{
     .from("admission_lead_import_batches")
     .update(batchUpdate)
     .eq("id", batch.id)
-    .eq("institution_id", institutionId);
+    .eq("institution_id", institutionId)
+    .eq("status", "PREVIEWED")
+    .is("archived_at", null);
 
   await audit(ctx.session, "LEAD_IMPORT_OPTIONALS_DISCARDED", batch.id, {
     resolved_rows: resolved,
@@ -593,7 +941,7 @@ export async function discardLeadImportOptionalFields(input: unknown): Promise<{
 
 export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadImportBatch> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const data = parseOrThrow(admissionLeadImportConfirmSchema, input);
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
@@ -603,11 +951,25 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
     .select("*")
     .eq("id", data.batchId)
     .eq("institution_id", institutionId)
+    .is("archived_at", null)
     .maybeSingle();
   if (batchError) throw new AppError("INTERNAL_ERROR");
   if (!batch) throw new AppError("NOT_FOUND", "Import batch was not found.");
   if (batch.status !== "PREVIEWED") {
     throw new AppError("CONFLICT", "This import batch has already been processed.");
+  }
+  const needsReview = Number(batch.needs_review_rows ?? 0);
+  const readyRows = Number(batch.valid_rows ?? 0);
+  const duplicateRows = Number(batch.duplicate_rows ?? 0);
+  if (needsReview > 0) {
+    throw new AppError(
+      "CONFLICT",
+      "Resolve optional fields first, or import without optional fields.",
+    );
+  }
+  // Duplicate-only batches still confirm so preview-DUPLICATE attribution can run.
+  if (readyRows <= 0 && duplicateRows <= 0) {
+    throw new AppError("CONFLICT", "This batch has no ready or duplicate rows to process.");
   }
 
   const nowIso = new Date().toISOString();
@@ -626,6 +988,7 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
     .eq("id", batch.id)
     .eq("institution_id", institutionId)
     .eq("status", "PREVIEWED")
+    .is("archived_at", null)
     .select("id");
   if (!claimedBatch || claimedBatch.length === 0) {
     throw new AppError("CONFLICT", "This import batch has already been processed.");
@@ -634,7 +997,19 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
   // First chunk runs inline so small files finish immediately; larger files
   // continue in the Admissions worker (lease + heartbeat, crash-safe).
   const { processLeadImportChunk } = await import("@/server/services/admissions/lead-import-chunks");
-  await processLeadImportChunk({ batchId: batch.id, institutionId });
+  try {
+    await processLeadImportChunk({ batchId: batch.id, institutionId });
+  } catch (error) {
+    // Batch is already IMPORTING — return it so the page can auto-advance / Continue
+    // instead of stranding the user on a generic "Something went wrong" toast.
+    logger.error("Lead import first chunk failed after confirm", {
+      batchId: batch.id,
+      message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+    });
+    const current = await reloadImportBatch(supabase, batch.id, institutionId).catch(() => null);
+    if (current?.status === "IMPORTING") return current;
+    throw error instanceof AppError ? error : new AppError("INTERNAL_ERROR");
+  }
 
   return reloadImportBatch(supabase, batch.id, institutionId);
 }
@@ -649,6 +1024,7 @@ async function reloadImportBatch(
     .select("*")
     .eq("id", batchId)
     .eq("institution_id", institutionId)
+    .is("archived_at", null)
     .single();
   if (currentError || !current) {
     logger.error("Lead import batch reload failed", { code: currentError?.code ?? "UNKNOWN" });
@@ -660,87 +1036,171 @@ async function reloadImportBatch(
 /** Runs the next chunk of an IMPORTING batch on demand (same lease as the worker). */
 export async function continueLeadImport(input: unknown): Promise<AdmissionLeadImportBatch> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const data = parseOrThrow(admissionLeadImportConfirmSchema, input);
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
   const current = await reloadImportBatch(supabase, data.batchId, institutionId).catch(() => null);
   if (!current) throw new AppError("NOT_FOUND", "Import batch was not found.");
+  // Idempotent: clicking Continue after completion must not show a red conflict toast.
   if (current.status !== "IMPORTING") {
-    throw new AppError("CONFLICT", "Only an import in progress can be continued.");
+    return current;
   }
   const { processLeadImportChunk } = await import("@/server/services/admissions/lead-import-chunks");
-  const result = await processLeadImportChunk({ batchId: data.batchId, institutionId });
-  if (!result) {
-    throw new AppError("CONFLICT", "This import is already being processed. Refresh in a moment.");
+  // Drain several chunks per Continue so bulk files finish without endless refreshes.
+  const CONTINUE_BUDGET_MS = 20_000;
+  const deadline = Date.now() + CONTINUE_BUDGET_MS;
+  try {
+    let progressed = false;
+    let chunkLimit: number | undefined;
+    while (Date.now() < deadline) {
+      const result = await processLeadImportChunk({
+        batchId: data.batchId,
+        institutionId,
+        limit: chunkLimit,
+      });
+      // Null = another caller holds the lease (auto-advance / worker). Soft-success.
+      if (!result) {
+        if (!progressed) {
+          return reloadImportBatch(supabase, data.batchId, institutionId);
+        }
+        break;
+      }
+      progressed = true;
+      if (result.effectiveLimit) {
+        chunkLimit = result.effectiveLimit;
+      }
+      if (result.remaining === 0 || result.status !== "IMPORTING") break;
+    }
+  } catch (error) {
+    logger.error("Lead import continue chunk failed", {
+      batchId: data.batchId,
+      message: error instanceof Error ? error.message.slice(0, 200) : "unknown",
+    });
+    const recovered = await reloadImportBatch(supabase, data.batchId, institutionId).catch(() => null);
+    const moved =
+      recovered &&
+      (recovered.status !== "IMPORTING" ||
+        Number(recovered.processed_rows ?? 0) > Number(current.processed_rows ?? 0));
+    if (moved && recovered) return recovered;
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Import did not advance. Please retry Continue import.",
+    );
   }
   return reloadImportBatch(supabase, data.batchId, institutionId);
 }
 
 export async function listLeadImportBatches(): Promise<AdmissionLeadImportBatch[]> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsBulkLeadImporter();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  let request = supabase
     .from("admission_lead_import_batches")
     .select("*")
     .eq("institution_id", ctx.session.user.institution_id)
+    .is("archived_at", null)
     .order("uploaded_at", { ascending: false })
+    .order("id", { ascending: false })
     .limit(50);
+  // Scoped importers only see their own upload history.
+  if (!ctx.canManageLeadOps) {
+    request = request.eq("uploaded_by", ctx.session.user.id);
+  }
+  const { data, error } = await request;
   if (error) throw new AppError("INTERNAL_ERROR");
   return (data ?? []) as AdmissionLeadImportBatch[];
 }
 
-export async function getLeadImportBatch(batchId: string): Promise<{
-  batch: AdmissionLeadImportBatch;
-  rows: AdmissionLeadImportRow[];
-}> {
+export async function getLeadImportBatch(
+  batchId: string,
+  options: { page?: string | string[]; pageSize?: string | string[] } = {},
+): Promise<AdmissionLeadImportPage> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(batchId)) {
-    throw new AppError("VALIDATION_ERROR", "Select a valid import batch.");
-  }
+  const ctx = await requireAdmissionsBulkLeadImporter();
+  const input = parseOrThrow(admissionLeadImportConfirmSchema, { batchId });
+  const requestedPage =
+    typeof options.page === "string" && /^\d+$/.test(options.page)
+      ? Math.min(Number(options.page), 2_147_483_647)
+      : 1;
+  const pageSize =
+    ADMISSION_LEAD_IMPORT_PAGE_SIZES.find((size) => String(size) === options.pageSize) ?? 50;
   const supabase = await createAuthenticatedServerClient();
-  const { data: batch, error: batchError } = await supabase
-    .from("admission_lead_import_batches")
-    .select("*")
-    .eq("id", batchId)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .maybeSingle();
-  if (batchError) throw new AppError("INTERNAL_ERROR");
-  if (!batch) throw new AppError("NOT_FOUND", "Import batch was not found.");
-
-  const { data: rows, error: rowsError } = await supabase
-    .from("admission_lead_import_rows")
-    .select("*")
-    .eq("batch_id", batchId)
-    .eq("institution_id", ctx.session.user.institution_id)
-    .order("row_number", { ascending: true });
-  if (rowsError) throw new AppError("INTERNAL_ERROR");
-
-  return {
-    batch: batch as AdmissionLeadImportBatch,
-    rows: (rows ?? []) as AdmissionLeadImportRow[],
-  };
+  const { data, error } = await supabase.rpc("get_admission_lead_import_page", {
+    p_batch_id: input.batchId,
+    p_institution_id: ctx.session.user.institution_id,
+    p_page: Math.max(1, requestedPage),
+    p_page_size: pageSize,
+  });
+  if (error) {
+    logger.error("Lead import page RPC failed", {
+      batchId: input.batchId,
+      code: error.code,
+      message: error.message,
+    });
+    throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
+  }
+  if (!data) throw new AppError("NOT_FOUND", "Import batch was not found.");
+  return data as AdmissionLeadImportPage;
 }
 
-export async function exportLeadImportRejectedCsv(batchId: string): Promise<string> {
+export async function deleteLeadImportBatches(input: unknown): Promise<number> {
+  requireConfigured();
+  await requireAdmissionsImportHistoryAdmin();
+  const { batchIds, reason, confirmed } = parseOrThrow(admissionLeadImportDeleteSchema, input);
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("delete_admission_lead_import_batches", {
+    p_batch_ids: [...new Set(batchIds)],
+    p_reason: reason,
+    p_confirmed: confirmed,
+  });
+  if (error?.code === "42501") throw new AppError("FORBIDDEN");
+  if (error?.code === "P0002") {
+    throw new AppError("NOT_FOUND", "An import batch was not found. Refresh the import history.");
+  }
+  if (error?.code === "55000") {
+    throw new AppError("CONFLICT", "Imports in progress cannot be deleted.");
+  }
+  if (error?.code === "22023") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Select batches, confirm deletion, and provide a reason.",
+    );
+  }
+  if (error || typeof data !== "number") {
+    throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
+  }
+  return data;
+}
+
+export async function exportLeadImportRejectedCsv(batchId: string) {
   return exportLeadImportRowsCsv(batchId, "INVALID");
 }
 
-export async function exportLeadImportDuplicateCsv(batchId: string): Promise<string> {
+export async function exportLeadImportDuplicateCsv(batchId: string) {
   return exportLeadImportRowsCsv(batchId, "DUPLICATE");
 }
 
-async function exportLeadImportRowsCsv(
-  batchId: string,
-  status: "INVALID" | "DUPLICATE",
-): Promise<string> {
-  const { rows } = await getLeadImportBatch(batchId);
-  const filtered =
-    status === "INVALID"
-      ? rows.filter((row) => row.status === "INVALID" || row.status === "SKIPPED")
-      : rows.filter((row) => row.status === "DUPLICATE");
+async function exportLeadImportRowsCsv(batchId: string, status: "INVALID" | "DUPLICATE") {
+  requireConfigured();
+  const ctx = await requireAdmissionsBulkLeadImporter();
+  const input = parseOrThrow(admissionLeadImportConfirmSchema, { batchId });
+  const institutionId = ctx.session.user.institution_id;
+  const supabase = await createAuthenticatedServerClient();
+  const { data: batch, error: batchError } = await supabase
+    .from("admission_lead_import_batches")
+    .select("id")
+    .eq("id", input.batchId)
+    .eq("institution_id", institutionId)
+    .is("archived_at", null)
+    .maybeSingle();
+  if (batchError) throw new AppError("INTERNAL_ERROR", undefined, { cause: batchError });
+  if (!batch) throw new AppError("NOT_FOUND", "Import batch was not found.");
+
+  const pageSize = 500;
+  const statusFilter = status === "DUPLICATE"
+    ? "status.eq.DUPLICATE,and(status.eq.SKIPPED,created_lead_id.not.is.null)"
+    : "status.eq.INVALID,and(status.eq.SKIPPED,created_lead_id.is.null)";
   const headers = [
     "Student Name",
     "Mobile Number",
@@ -752,7 +1212,36 @@ async function exportLeadImportRowsCsv(
     "reason",
     "existing_lead_id",
   ];
-  const csvRows = filtered.map((row) => {
+  const encoder = new TextEncoder();
+
+  async function readPage(afterRow: number) {
+    const { data, error } = await supabase
+      .from("admission_lead_import_rows")
+      .select("row_number,status,normalized_payload,sanitized_payload,validation_reason,match_reason,existing_lead_id,created_lead_id")
+      .eq("batch_id", input.batchId)
+      .eq("institution_id", institutionId)
+      .or(statusFilter)
+      .gt("row_number", afterRow)
+      .order("row_number", { ascending: true })
+      .limit(pageSize);
+    if (error) throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
+    return data ?? [];
+  }
+
+  const firstPage = await readPage(0);
+  async function* csvChunks() {
+    yield encoder.encode(headers.join(",") + "\r\n");
+    let page = firstPage;
+    while (page.length > 0) {
+      yield encoder.encode(page.map(formatRow).join("\r\n") + "\r\n");
+      if (page.length < pageSize) return;
+      page = await readPage(page[page.length - 1].row_number);
+    }
+  }
+
+  function formatRow(row: Pick<AdmissionLeadImportRow,
+    "status" | "normalized_payload" | "sanitized_payload" | "validation_reason" |
+    "match_reason" | "existing_lead_id" | "created_lead_id">) {
     const normalized = (row.normalized_payload ?? {}) as Record<string, unknown>;
     const sanitized = (row.sanitized_payload ?? {}) as Record<string, string>;
     const first = String(normalized.firstName ?? sanitized.first_name ?? "");
@@ -762,10 +1251,7 @@ async function exportLeadImportRowsCsv(
       sanitized.student_name ||
       sanitized["Student Name"] ||
       "";
-    const reason =
-      status === "INVALID"
-        ? row.validation_reason ?? ""
-        : row.match_reason ?? "";
+    const reason = (row.status === "DUPLICATE" ? row.match_reason : row.validation_reason) ?? "";
     return [
       studentName,
       String(normalized.mobile ?? sanitized.mobile ?? sanitized["Mobile Number"] ?? ""),
@@ -775,8 +1261,19 @@ async function exportLeadImportRowsCsv(
       String(normalized.source ?? sanitized.source ?? sanitized["Lead Source"] ?? ""),
       row.status,
       reason,
-      row.existing_lead_id ?? "",
-    ];
+      row.existing_lead_id ?? (status === "DUPLICATE" ? row.created_lead_id : null) ?? "",
+    ].map(escapeCsvCell).join(",");
+  }
+
+  const chunks = csvChunks();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      const next = await chunks.next();
+      if (next.done) controller.close();
+      else controller.enqueue(next.value);
+    },
+    async cancel() {
+      await chunks.return(undefined);
+    },
   });
-  return toCsv(headers, csvRows);
 }

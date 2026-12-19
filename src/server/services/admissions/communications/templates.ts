@@ -8,6 +8,11 @@ import {
   ADMISSION_TEMPLATE_VARIABLE_ALLOWLIST,
   findUnknownTemplateVariables,
 } from "@/lib/admissions/communications/policy";
+import {
+  isAdmissionTemplateMetaCategory,
+  isAdmissionTemplateMetaStatus,
+  isAdmissionTemplateProductCategory,
+} from "@/lib/admissions/communications/template-manager-policy";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type {
@@ -50,9 +55,25 @@ function asTemplate(row: unknown): AdmissionCommunicationTemplate {
   };
 }
 
+function parseOptionalEnum<T extends string>(
+  value: string | null | undefined,
+  guard: (v: unknown) => v is T,
+  field: string,
+): T | null {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return null;
+  if (!guard(trimmed)) {
+    throw new AppError("VALIDATION_ERROR", `Invalid ${field}.`);
+  }
+  return trimmed;
+}
+
 export async function listCommunicationTemplates(options?: {
   channel?: AdmissionCommunicationChannel;
   activeOnly?: boolean;
+  productCategory?: string;
+  metaStatus?: string;
+  metaCategory?: string;
 }): Promise<AdmissionCommunicationTemplate[]> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
@@ -64,6 +85,9 @@ export async function listCommunicationTemplates(options?: {
     .order("name", { ascending: true });
   if (options?.channel) query = query.eq("channel", options.channel);
   if (options?.activeOnly) query = query.eq("active", true);
+  if (options?.productCategory) query = query.eq("product_category", options.productCategory);
+  if (options?.metaStatus) query = query.eq("meta_status", options.metaStatus);
+  if (options?.metaCategory) query = query.eq("meta_category", options.metaCategory);
   const { data, error } = await query;
   if (error) {
     logger.error("listCommunicationTemplates failed", { code: error.code });
@@ -99,6 +123,12 @@ export async function createCommunicationTemplate(input: {
   whatsappLanguage?: string | null;
   variableMap?: Record<string, string>;
   active?: boolean;
+  productCategory?: string | null;
+  metaCategory?: string | null;
+  metaStatus?: string | null;
+  usageNotes?: string | null;
+  audienceNotes?: string | null;
+  primaryLanguage?: string | null;
 }): Promise<AdmissionCommunicationTemplate> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
@@ -108,6 +138,31 @@ export async function createCommunicationTemplate(input: {
   const name = input.name.trim();
   if (!name) throw new AppError("VALIDATION_ERROR", "Template name is required.");
   assertKnownVariables(input);
+
+  const productCategory = parseOptionalEnum(
+    input.productCategory,
+    isAdmissionTemplateProductCategory,
+    "product category",
+  );
+  const metaCategory = parseOptionalEnum(
+    input.metaCategory,
+    isAdmissionTemplateMetaCategory,
+    "Meta category",
+  );
+  const metaStatus =
+    parseOptionalEnum(input.metaStatus, isAdmissionTemplateMetaStatus, "Meta status") ?? "DRAFT";
+  // Never allow staff to invent Meta approval without sync confirmation path.
+  if (metaStatus === "APPROVED") {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Templates cannot be marked Meta-approved manually. Sync status from Meta after provider approval.",
+    );
+  }
+
+  const primaryLanguage = (input.primaryLanguage?.trim() || input.whatsappLanguage?.trim() || "en").slice(
+    0,
+    15,
+  );
 
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
@@ -122,6 +177,12 @@ export async function createCommunicationTemplate(input: {
       body_text: input.bodyText ?? null,
       whatsapp_template_name: input.whatsappTemplateName?.trim() || null,
       whatsapp_language: input.whatsappLanguage?.trim() || "en",
+      primary_language: primaryLanguage,
+      product_category: productCategory,
+      meta_category: input.channel === "WHATSAPP" ? metaCategory : null,
+      meta_status: metaStatus,
+      usage_notes: input.usageNotes?.trim().slice(0, 2000) || null,
+      audience_notes: input.audienceNotes?.trim().slice(0, 2000) || null,
       variable_map: input.variableMap ?? {},
       created_by: ctx.session.user.id,
       updated_by: ctx.session.user.id,
@@ -145,10 +206,17 @@ export async function updateCommunicationTemplate(input: {
   whatsappLanguage?: string | null;
   variableMap?: Record<string, string>;
   active?: boolean;
+  productCategory?: string | null;
+  metaCategory?: string | null;
+  metaStatus?: string | null;
+  usageNotes?: string | null;
+  audienceNotes?: string | null;
+  primaryLanguage?: string | null;
 }): Promise<AdmissionCommunicationTemplate> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   assertKnownVariables(input);
+  const existing = await getCommunicationTemplate(input.templateId);
   const patch: Record<string, unknown> = {
     updated_by: ctx.session.user.id,
     updated_at: new Date().toISOString(),
@@ -169,6 +237,43 @@ export async function updateCommunicationTemplate(input: {
   }
   if (input.variableMap !== undefined) patch.variable_map = input.variableMap;
   if (input.active !== undefined) patch.active = input.active;
+  if (input.productCategory !== undefined) {
+    patch.product_category = parseOptionalEnum(
+      input.productCategory,
+      isAdmissionTemplateProductCategory,
+      "product category",
+    );
+  }
+  if (input.metaCategory !== undefined) {
+    patch.meta_category = parseOptionalEnum(
+      input.metaCategory,
+      isAdmissionTemplateMetaCategory,
+      "Meta category",
+    );
+  }
+  if (input.metaStatus !== undefined) {
+    const metaStatus = parseOptionalEnum(
+      input.metaStatus,
+      isAdmissionTemplateMetaStatus,
+      "Meta status",
+    );
+    if (metaStatus === "APPROVED" && existing.meta_status !== "APPROVED") {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Templates cannot be marked Meta-approved manually. Sync status from Meta after provider approval.",
+      );
+    }
+    patch.meta_status = metaStatus ?? "DRAFT";
+  }
+  if (input.usageNotes !== undefined) {
+    patch.usage_notes = input.usageNotes?.trim().slice(0, 2000) || null;
+  }
+  if (input.audienceNotes !== undefined) {
+    patch.audience_notes = input.audienceNotes?.trim().slice(0, 2000) || null;
+  }
+  if (input.primaryLanguage !== undefined) {
+    patch.primary_language = input.primaryLanguage?.trim().slice(0, 15) || "en";
+  }
 
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
@@ -184,4 +289,41 @@ export async function updateCommunicationTemplate(input: {
   }
   if (!data) throw new AppError("NOT_FOUND", "Template was not found.");
   return asTemplate(data);
+}
+
+/** Soft-delete / restore via `active` — keeps rule FKs intact. */
+export async function setCommunicationTemplateActive(input: {
+  templateId: string;
+  active: boolean;
+}): Promise<AdmissionCommunicationTemplate> {
+  return updateCommunicationTemplate({
+    templateId: input.templateId,
+    active: input.active,
+  });
+}
+
+/** Duplicate an existing template as a new Draft custom row (no code; never restores deleted originals). */
+export async function duplicateCommunicationTemplate(
+  templateId: string,
+): Promise<AdmissionCommunicationTemplate> {
+  const source = await getCommunicationTemplate(templateId);
+  return createCommunicationTemplate({
+    name: `${source.name} (Copy)`,
+    channel: source.channel,
+    subject: source.subject,
+    bodyHtml: source.body_html,
+    bodyText: source.body_text,
+    whatsappTemplateName: source.whatsapp_template_name
+      ? `${source.whatsapp_template_name}_copy`
+      : null,
+    whatsappLanguage: source.whatsapp_language ?? "en",
+    variableMap: source.variable_map,
+    active: false,
+    productCategory: source.product_category,
+    metaCategory: source.meta_category,
+    metaStatus: "DRAFT",
+    usageNotes: source.usage_notes,
+    audienceNotes: source.audience_notes,
+    primaryLanguage: source.primary_language ?? source.whatsapp_language ?? "en",
+  });
 }

@@ -168,7 +168,8 @@ describe("provider adapters — Meta / Google / Sheets / Website", () => {
 
 describe("manual excel/csv + mapping aliases", () => {
   it("accepts csv/xlsx/xls and maps vendor headers onto ISSM fields", () => {
-    expect(parseFile).toContain('".xls"');
+    expect(parseFile).toContain("IMPORT_FILE_ALLOWED_EXT");
+    expect(read("src/lib/imports/import-file-limits.ts")).toContain('".xls"');
     expect(parseFile).toContain("applyHeaderAliases");
     expect(parseFile).toContain("email_id");
     expect(parseFile).toContain("source_name");

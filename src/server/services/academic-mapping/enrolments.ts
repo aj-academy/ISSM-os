@@ -14,7 +14,9 @@ import {
   requireMappingManager,
 } from "@/server/authz/academic-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { ensureVerifiedTestScopeMemberships } from "@/server/identity/ensure-test-scope-membership";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
+import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
 import { loadPlacementRefs } from "@/server/services/academic-mapping/refs";
 import type { StudentAcademicEnrolment } from "@/types/academic-mapping";
 
@@ -47,15 +49,27 @@ export async function listScopedEnrolments() {
   requireConfigured();
   const session = await requireMappingManager();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  let campusId: string | null = null;
+  try {
+    campusId = await resolveActorCampusIdForSession(session);
+  } catch {
+    campusId = null;
+  }
+  let query = supabase
     .from("student_academic_enrolments")
     .select(
-      "*, student_profiles(register_number, full_name), programmes(name, code), batches(name), semesters(name), sections(name), admission_awarding_universities(name, code)",
+      campusId
+        ? "*, student_profiles(register_number, full_name), programmes(name, code), batches(name), semesters(name), sections!inner(name, campus_id), admission_awarding_universities(name, code)"
+        : "*, student_profiles(register_number, full_name), programmes(name, code), batches(name), semesters(name), sections(name), admission_awarding_universities(name, code)",
     )
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
     .order("updated_at", { ascending: false })
     .limit(100);
+  if (campusId) {
+    query = query.eq("sections.campus_id", campusId);
+  }
+  const { data, error } = await query;
   if (error) {
     logger.error("Scoped enrolment list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
@@ -176,6 +190,30 @@ export async function createInitialEnrolment(input: unknown, requestedInstitutio
     },
     reason: parsed.data.changeReason,
   });
+
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "STUDENT_ENROLLED",
+      sourceEntityId: String(data.id),
+    });
+  } catch {
+    // Notification failures must not roll back enrolment creation.
+  }
+
+  const { data: classTeacher } = await supabase
+    .from("section_class_teacher_assignments")
+    .select("faculty_user_id")
+    .eq("section_id", data.section_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+  await ensureVerifiedTestScopeMemberships({
+    scopeIds: [(data as { scope_id?: string | null }).scope_id ?? null],
+    userIds: [classTeacher?.faculty_user_id ?? null],
+  });
+
   return data as StudentAcademicEnrolment;
 }
 
@@ -297,6 +335,17 @@ export async function progressStudentEnrolment(input: unknown) {
     },
     reason: parsed.data.changeReason,
   });
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "STUDENT_ENROLLED",
+      sourceEntityId: String(newId),
+    });
+  } catch {
+    // Notification failures must not roll back student progression.
+  }
   await writeAuditLog({
     institutionId: session.user.institution_id,
     actorUserId: session.user.id,

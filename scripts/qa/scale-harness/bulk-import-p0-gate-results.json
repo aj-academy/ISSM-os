@@ -1,0 +1,92 @@
+{
+  "gate": "bulk-import-p0",
+  "results": [
+    {
+      "rowCount": 1000,
+      "rows": 1000,
+      "chunks": 1,
+      "elapsedMs": 916,
+      "accepted": 1000,
+      "duplicates": 0,
+      "failed": 0,
+      "rowsPerSec": 1092.15,
+      "remaining": 0,
+      "institutionId": "0cc0119c-7ee2-4e7e-9e17-95ef1ab11425",
+      "batchId": "bf09b4e6-fcb5-4884-b4c4-30408a2fcccf"
+    },
+    {
+      "rowCount": 5000,
+      "rows": 5000,
+      "chunks": 1,
+      "elapsedMs": 4316,
+      "accepted": 5000,
+      "duplicates": 0,
+      "failed": 0,
+      "rowsPerSec": 1158.43,
+      "remaining": 0,
+      "institutionId": "ca6f5ddc-b34b-48c4-ac39-4df81df295f0",
+      "batchId": "d35c79c9-ad6b-4ead-97e8-0a681dd6fe91"
+    },
+    {
+      "rowCount": 10000,
+      "rows": 10000,
+      "chunks": 2,
+      "elapsedMs": 5190,
+      "accepted": 10000,
+      "duplicates": 0,
+      "failed": 0,
+      "rowsPerSec": 1926.94,
+      "remaining": 0,
+      "institutionId": "8b03a459-f867-49ce-8824-081879755096",
+      "batchId": "3b6891ed-9be8-44cd-8ae6-8d26c4b66e4d"
+    },
+    {
+      "rowCount": 20000,
+      "rows": 20000,
+      "chunks": 4,
+      "elapsedMs": 21666,
+      "accepted": 20000,
+      "duplicates": 0,
+      "failed": 0,
+      "rowsPerSec": 923.11,
+      "remaining": 0,
+      "institutionId": "3fa095d7-7c2d-47f7-b097-edfa76ef09bc",
+      "batchId": "e00a9630-4021-4483-802f-dd20daa47871"
+    },
+    {
+      "rowCount": 50000,
+      "rows": 50000,
+      "chunks": 10,
+      "elapsedMs": 45658,
+      "accepted": 50000,
+      "duplicates": 0,
+      "failed": 0,
+      "rowsPerSec": 1095.11,
+      "remaining": 0,
+      "institutionId": "48b9e0e4-3f69-4578-9e4e-4f8223241810",
+      "batchId": "dce0b0b0-a6c8-4a4a-82ea-800ecf0c4fd8"
+    }
+  ],
+  "safety": {
+    "seedAccepted": 2000,
+    "concurrentResults": [
+      {
+        "failed": 0,
+        "accepted": 0,
+        "processed": 0,
+        "remaining": 0,
+        "duplicates": 0
+      },
+      {
+        "failed": 0,
+        "accepted": 0,
+        "processed": 0,
+        "remaining": 0,
+        "duplicates": 0
+      }
+    ],
+    "leadsAfterConcurrent": 2000,
+    "intakeAfterConcurrent": 2000,
+    "idempotent": true
+  }
+}

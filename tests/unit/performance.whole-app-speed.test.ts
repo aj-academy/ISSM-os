@@ -10,12 +10,13 @@ describe("Performance whole-app speed — query shape", () => {
   it("admissions dashboard streams metrics after parallel context/filter loads", () => {
     const src = read("src/app/(protected)/admissions/dashboard/page.tsx");
     const metrics = read("src/app/(protected)/admissions/dashboard/dashboard-metrics.tsx");
-    expect(src).toContain("Promise.all([");
     expect(src).toContain("getAdmissionsDashboardContext");
     expect(src).toContain("Suspense");
+    expect(src).toContain("DashboardStream");
     expect(src).toContain("DashboardMetricsPanel");
     expect(metrics).toContain("getCommandCenterPrimaryMetrics");
     expect(metrics).toContain("getCommandCenterSecondaryMetrics");
+    expect(src).not.toContain("CommandCenterFiltersPanel");
     expect(src).not.toMatch(
       /await getAdmissionsDashboardContext[\s\S]*await getCommandCenterMetrics/,
     );
@@ -62,9 +63,16 @@ describe("Performance whole-app speed — query shape", () => {
   });
 
   it("shell streams notification bell so unread count does not block chrome", () => {
-    const src = read("src/components/layout/dashboard-shell.tsx");
-    expect(src).toContain("<Suspense");
-    expect(src).toContain("NotificationBell");
+    const shell = read("src/components/layout/dashboard-shell.tsx");
+    const bell = read("src/components/notifications/notification-bell.tsx");
+    const api = read("src/app/api/notifications/route.ts");
+    expect(shell).toContain("NotificationBell");
+    expect(shell).not.toMatch(/await[\s\S]{0,80}[Nn]otif/);
+    expect(bell).toMatch(/["']use client["']/);
+    expect(bell).toContain("/api/academics/notifications/unread-count");
+    expect(bell).toContain("useEffect");
+    // Security contract preserved: count still comes from auth-gated own inbox API.
+    expect(api).toContain("listOwnNotificationsPaginated");
   });
 
   it("hot list routes have loading boundaries", () => {
@@ -77,7 +85,7 @@ describe("Performance whole-app speed — query shape", () => {
     ]) {
       const src = read(file);
       expect(
-        /aria-busy|OpsListPageSkeleton|AdmissionsPageSkeleton|OpsDashboardSkeleton|OpsReportSkeleton/.test(
+        /aria-busy|OpsListPageSkeleton|AdmissionsPageSkeleton|AdmissionsLoadingState|AdmissionsRoutePending|IssmLoader|OpsDashboardSkeleton|OpsReportSkeleton/.test(
           src,
         ),
       ).toBe(true);

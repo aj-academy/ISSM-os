@@ -69,17 +69,16 @@ describe("faculty attendance landing summary", () => {
     expect(totals.bySubject).toHaveLength(2);
   });
 
-  it("loads TWICE_DAILY class-teacher sessions in getFacultyOwnAttendanceSummary", () => {
+  it("loads PERIOD_WISE teaching sessions only in getFacultyOwnAttendanceSummary", () => {
     const workspace = readFileSync(
       path.resolve(process.cwd(), "src/server/services/attendance/faculty-workspace.ts"),
       "utf8",
     );
+    expect(workspace).toContain("export async function listFacultyPeriodOccurrencesInRange");
     const summary = workspace.slice(workspace.indexOf("export async function getFacultyOwnAttendanceSummary"));
-    expect(summary).toContain('.eq("mode", "TWICE_DAILY")');
-    expect(summary).toContain('.in("class_teacher_assignment_id", classTeacherAssignmentIds)');
+    expect(summary).toContain('.eq("mode", "PERIOD_WISE")');
     expect(summary).toContain("foldFacultyAttendanceSummaryRows");
-    expect(summary).not.toContain("sessionsSubmitted: 0,\n      sessionsDraft: 0,\n      bySubject: [],\n    };\n  }\n  const { data, error } = await supabase");
-    expect(summary).toContain("twiceDailyPromise");
+    expect(summary).not.toContain("twiceDailyPromise");
+    expect(summary).not.toContain('.in("class_teacher_assignment_id", classTeacherAssignmentIds)');
   });
 });
-

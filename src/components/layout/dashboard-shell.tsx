@@ -1,10 +1,11 @@
-import { Suspense, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { AdmissionsChromeSync } from "@/components/layout/admissions-chrome";
 import {
   IssmAppShell,
   type IssmBreadcrumb,
 } from "@/components/layout/issm-app-shell";
-import { NotificationBell } from "@/components/notifications/notification-bell";
+import { AdmissionsNotificationBell } from "@/components/notifications/admissions-notification-bell";
+import { academicsPath } from "@/lib/modules/paths";
 import type { OsModule } from "@/lib/modules/catalog";
 import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
 import { listAuthorizedModules } from "@/server/authz/modules";
@@ -26,6 +27,8 @@ export async function DashboardShell({
   institutionLabel,
   institutionShortName,
   breadcrumbs,
+  authorizedModules,
+  campusView: campusViewProp,
   children,
 }: {
   title: string;
@@ -40,6 +43,9 @@ export async function DashboardShell({
   institutionLabel?: string;
   institutionShortName?: string | null;
   breadcrumbs?: IssmBreadcrumb[];
+  /** When provided by a parent layout, skip a second module-access round trip. */
+  authorizedModules?: OsModule[];
+  campusView?: CampusView | null;
   children?: ReactNode;
 }) {
   /**
@@ -60,19 +66,26 @@ export async function DashboardShell({
     );
   }
 
-  let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = [];
-  let campusView: CampusView | null = null;
-  try {
-    const session = await requireActiveUser();
-    const [authorized, campus] = await Promise.all([
-      listAuthorizedModules(session.user.id).catch(() => [] as OsModule[]),
-      loadDashboardCampusView(roleLabel).catch(() => null),
-    ]);
-    modules = authorized;
-    campusView = campus;
-  } catch {
-    modules = [];
-    campusView = null;
+  let modules: Awaited<ReturnType<typeof listAuthorizedModules>> = authorizedModules ?? [];
+  let campusView: CampusView | null = campusViewProp ?? null;
+  const needsModules = authorizedModules === undefined || authorizedModules.length === 0;
+  if (needsModules || campusViewProp === undefined) {
+    try {
+      const session = await requireActiveUser();
+      const [authorized, campus] = await Promise.all([
+        needsModules
+          ? listAuthorizedModules(session.user.id).catch(() => [] as OsModule[])
+          : Promise.resolve(authorizedModules),
+        campusViewProp === undefined
+          ? loadDashboardCampusView(roleLabel).catch(() => null)
+          : Promise.resolve(campusViewProp),
+      ]);
+      modules = authorized;
+      campusView = campus;
+    } catch {
+      if (needsModules) modules = [];
+      if (campusViewProp === undefined) campusView = null;
+    }
   }
 
   const retentionEnabled = isRetentionGovernanceEnabled();
@@ -84,7 +97,7 @@ export async function DashboardShell({
     if (link.key === "data-protection-disaster-recovery" && !drCenterEnabled) return false;
     return true;
   });
-  const showNotifications = module === "ACADEMICS" && roleLabel !== "Global Super Admin";
+  const showNotifications = module === "ACADEMICS";
   /** Same Academics ops chrome for all Academics roles (visual only — authz unchanged). */
   const academicAdminChrome =
     module === "ACADEMICS" &&
@@ -108,6 +121,15 @@ export async function DashboardShell({
   const opsChrome = academicAdminChrome || placementsOpsChrome;
   const hidePageTitle = suppressPageTitle ?? opsChrome;
 
+  const academicsNotificationInboxHref =
+    roleLabel === "Student"
+      ? academicsPath("/academics/student/notifications")
+      : roleLabel === "Faculty"
+        ? academicsPath("/academics/faculty/notifications")
+        : roleLabel === "Faculty Coordinator"
+          ? academicsPath("/academics/coordinator/notifications")
+          : academicsPath("/academics/admin/notifications");
+
   return (
     <IssmAppShell
       module={module}
@@ -127,16 +149,12 @@ export async function DashboardShell({
       campusView={campusView}
       headerExtras={
         showNotifications ? (
-          <Suspense
-            fallback={
-              <span
-                className="inline-flex h-9 w-9 items-center justify-center"
-                aria-hidden
-              />
-            }
-          >
-            <NotificationBell roleLabel={roleLabel} iconOnly={opsChrome} />
-          </Suspense>
+          <AdmissionsNotificationBell
+            inboxHref={academicsNotificationInboxHref}
+            settingsHref={null}
+            emptyDescription="New academic notices, document requests, marks, and updates will appear here."
+            openMode="direct"
+          />
         ) : null
       }
     >

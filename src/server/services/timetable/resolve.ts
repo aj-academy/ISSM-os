@@ -9,7 +9,7 @@ import { resolveEffectiveOccurrences } from "@/lib/timetable/resolve";
 import { getActiveStudentEnrolment } from "@/server/authz/academic-access";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { listOwnFacultyAssignmentsLabeled } from "@/server/services/academic-mapping/assignments";
+import { getFacultyAssignmentsFromSession } from "@/server/authz/academic-access";
 import { getOwnStudentProfile } from "@/server/services/student-management/students";
 import { loadTimetableClassLabels } from "@/server/services/timetable/labels";
 import type { EffectiveOccurrence, IsoWeekday } from "@/types/timetable";
@@ -17,6 +17,7 @@ import type { EffectiveOccurrence, IsoWeekday } from "@/types/timetable";
 export type ResolvePublishedWeekOptions = {
   facultyAssignmentIds?: string[];
   sectionId?: string;
+  campusId?: string | null;
   /** Manager calendar may include drafts for the selected Section. */
   statuses?: Array<"DRAFT" | "PUBLISHED">;
 };
@@ -71,18 +72,23 @@ async function resolveWeekWindow(
   for (const group of idGroups) {
     for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
       const from = (page - 1) * entryPageSize;
+      const selectColumns =
+        options?.campusId && group.length === 0
+          ? "id, faculty_assignment_id, schedule_type, day_of_week, specific_date, effective_from, effective_to, start_time, end_time, room, status, faculty_assignments!inner(sections!inner(campus_id))"
+          : "id, faculty_assignment_id, schedule_type, day_of_week, specific_date, effective_from, effective_to, start_time, end_time, room, status";
       let request = supabase
         .from("timetable_entries")
-        .select(
-          "id, faculty_assignment_id, schedule_type, day_of_week, specific_date, effective_from, effective_to, start_time, end_time, room, status",
-        )
+        .select(selectColumns)
         .in("status", [...statuses])
         .order("id", { ascending: true })
         .range(from, from + entryPageSize - 1);
       if (group.length > 0) request = request.in("faculty_assignment_id", group);
+      else if (options?.campusId) {
+        request = request.eq("faculty_assignments.sections.campus_id", options.campusId);
+      }
       const { data, error } = await request;
       if (error) throw new AppError("INTERNAL_ERROR");
-      entries.push(...((data ?? []) as typeof entries));
+      entries.push(...((data ?? []) as unknown as typeof entries));
       const decision = shouldContinueBoundedRead({
         page,
         pageCap: SCHEDULING_READ_PAGE_CAP,
@@ -132,22 +138,35 @@ async function resolveWeekWindow(
     }));
   }
 
-  const labels = await loadTimetableClassLabels(ids);
+  const labels = await loadTimetableClassLabels(
+    ids,
+    mapped.map((row) => ({
+      entryId: row.id,
+      assignmentId: row.facultyAssignmentId,
+    })),
+  );
   return {
-    occurrences: resolveEffectiveOccurrences({ entries: mapped, exceptions, dates, labels }),
+    occurrences: resolveEffectiveOccurrences({
+      entries: mapped,
+      exceptions,
+      dates,
+      labels,
+      includeStatuses: [...statuses],
+    }),
     truncated,
   };
 }
 
 export async function resolveOwnFacultyWeek(weekStartOrDate: string) {
   await requireRole(["FACULTY"]);
-  const assignments = await listOwnFacultyAssignmentsLabeled();
-  const facultyAssignmentIds = (assignments as Array<{ id?: string }>).map((row) => String(row.id));
+  // Flat assignment IDs only — request-scoped cache; labels via RPC (+ assignment gap fill).
+  const assignments = await getFacultyAssignmentsFromSession();
+  const facultyAssignmentIds = assignments.map((row) => String(row.id));
   if (facultyAssignmentIds.length === 0) {
     return [];
   }
   // Faculty My Timetable shows own DRAFT (assigned, not yet published) and PUBLISHED classes.
-  // Students remain PUBLISHED-only. Assign Timetable does not auto-publish (avoids emails).
+  // Students remain PUBLISHED-only. Draft save does not auto-publish (avoids emails).
   return resolvePublishedWeek(weekStartOrDate, {
     facultyAssignmentIds,
     statuses: ["DRAFT", "PUBLISHED"],
@@ -166,16 +185,18 @@ export async function resolveOwnStudentWeek(weekStartOrDate: string) {
 
 export async function resolveManagerWeek(
   weekStartOrDate: string,
-  options?: { sectionId?: string },
+  options?: { sectionId?: string; facultyAssignmentIds?: string[] },
 ) {
   const { requireTimetableManager } = await import("@/server/authz/timetable-access");
   await requireTimetableManager();
-  // One Section at a time — do not load institution-wide week into the editable calendar.
-  if (!options?.sectionId) {
+  const hasAssignments = Boolean(options?.facultyAssignmentIds?.length);
+  // Scope to a selected Section or explicit authorized assignment set — never load institution-wide.
+  if (!options?.sectionId && !hasAssignments) {
     return { occurrences: [], truncated: false };
   }
   return resolveWeekWindow(weekStartOrDate, {
-    sectionId: options.sectionId,
+    sectionId: options?.sectionId,
+    facultyAssignmentIds: options?.facultyAssignmentIds,
     statuses: ["DRAFT", "PUBLISHED"],
   });
 }

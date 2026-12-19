@@ -1,3 +1,4 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { AcademicPlacementCard } from "@/components/dashboard/academic-placement-card";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
@@ -26,7 +27,7 @@ export default async function StudentDashboardPage() {
     : null;
 
   return (
-    <div className="space-y-5">
+    <AcademicsDeskPageChrome title="Student Home" showBack={false} className="space-y-5">
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <DashboardError message={loadError} /> : null}
       {data ? (
@@ -133,6 +134,6 @@ export default async function StudentDashboardPage() {
           </section>
         </>
       ) : null}
-    </div>
+    </AcademicsDeskPageChrome>
   );
 }

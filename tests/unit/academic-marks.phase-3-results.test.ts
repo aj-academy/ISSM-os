@@ -24,7 +24,7 @@ describe("Academics Marks Phase 3 results + reports", () => {
     expect(read("src/app/(protected)/student/results/page.tsx")).toContain("Results");
     expect(read("src/app/(protected)/student/results/page.tsx")).not.toMatch(/Marks Entry/i);
     expect(read("src/app/(protected)/student/results/[assessmentId]/page.tsx")).toContain(
-      "STUDENT_RESULTS_PATH",
+      "studentResultsSubnav",
     );
   });
 

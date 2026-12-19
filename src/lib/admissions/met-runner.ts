@@ -60,6 +60,8 @@ export type MetRunnerSession = {
   questions: MetRunnerQuestion[];
   /** Previously autosaved answers, keyed by question id. */
   answers: Record<string, string[]>;
+  /** Server-persisted confirmed tab-switch / focus-loss incident count (survives refresh/reconnect). */
+  tabSwitchIncidentCount?: number;
 };
 
 export type MetResultSummary = {

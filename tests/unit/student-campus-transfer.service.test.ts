@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
   roles: ["MODULE_ADMIN"] as RoleCode[],
   moduleRoles: [{ module: "ACADEMICS", role: "MODULE_ADMIN" }] as ModuleRoleAssignment[],
   rpc: vi.fn(),
+  from: vi.fn(),
 }));
 
 vi.mock("@/lib/env/public", async (orig) => ({
@@ -31,10 +32,12 @@ vi.mock("@/server/authz/require-user", () => ({
 vi.mock("@/server/db/authenticated-client", () => ({
   createAuthenticatedServerClient: async () => ({
     rpc: h.rpc,
+    from: h.from,
   }),
 }));
 
 import {
+  listStudentCampusTransferHistory,
   sessionMayInitiateAcademicCampusTransfer,
   sessionMayInitiateAdmissionsCampusTransfer,
   sessionMayInitiateCampusTransfer,
@@ -50,6 +53,7 @@ describe("student campus transfer service", () => {
     h.roles = ["MODULE_ADMIN"];
     h.moduleRoles = [{ module: "ACADEMICS", role: "MODULE_ADMIN" }];
     h.rpc.mockReset();
+    h.from.mockReset();
     h.rpc.mockResolvedValue({
       data: {
         id: TRANSFER,
@@ -222,5 +226,62 @@ describe("student campus transfer service", () => {
       }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(h.rpc).not.toHaveBeenCalled();
+  });
+
+  it("loads transfer history via RLS-enforced table query without referencing nonexistent scope_id RPC", async () => {
+    const order = vi.fn().mockResolvedValue({
+      data: [
+        {
+          id: TRANSFER,
+          from_campus_id: ALU,
+          to_campus_id: MUST,
+          effective_on: "2026-10-13",
+          reason: "Relocation",
+          status: "COMPLETED",
+          completed_at: "2026-10-15T10:00:00Z",
+          from_campus: { code: "ALU", name: "Alagappa Campus" },
+          to_campus: { code: "MUST", name: "Main Campus" },
+          initiator: { full_name: "QA Admin" },
+        },
+      ],
+      error: null,
+    });
+    const eq = vi.fn().mockReturnValue({ order });
+    const select = vi.fn().mockReturnValue({ eq });
+    h.from.mockReturnValue({ select });
+
+    const rows = await listStudentCampusTransferHistory(STUDENT);
+    expect(h.rpc).not.toHaveBeenCalled();
+    expect(h.from).toHaveBeenCalledWith("student_campus_transfers");
+    expect(select).toHaveBeenCalledWith(expect.not.stringContaining("scope_id"));
+    expect(eq).toHaveBeenCalledWith("student_profile_id", STUDENT);
+    expect(rows).toEqual([
+      {
+        id: TRANSFER,
+        fromCampusId: ALU,
+        fromCampusCode: "ALU",
+        fromCampusName: "Alagappa Campus",
+        toCampusId: MUST,
+        toCampusCode: "MUST",
+        toCampusName: "Main Campus",
+        effectiveOn: "2026-10-13",
+        reason: "Relocation",
+        status: "COMPLETED",
+        initiatedByName: "QA Admin",
+        completedAt: "2026-10-15T10:00:00Z",
+      },
+    ]);
+  });
+
+  it("returns empty transfer history without querying database for unauthorized roles or invalid student IDs", async () => {
+    h.roles = ["FACULTY"];
+    h.moduleRoles = [];
+    expect(await listStudentCampusTransferHistory(STUDENT)).toEqual([]);
+    expect(h.from).not.toHaveBeenCalled();
+
+    h.roles = ["MODULE_ADMIN"];
+    h.moduleRoles = [{ module: "ACADEMICS", role: "MODULE_ADMIN" }];
+    expect(await listStudentCampusTransferHistory("not-a-uuid")).toEqual([]);
+    expect(h.from).not.toHaveBeenCalled();
   });
 });

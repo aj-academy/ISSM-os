@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
@@ -39,13 +40,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 /** datetime-local value (browser time zone) → ISO string, or "" when empty. */
@@ -78,6 +73,7 @@ export function ApplicationMetPanel({
   canSend,
   applicationReady,
   applicantLabel,
+  onRefresh,
 }: {
   applicationId: string;
   tests: MetPublishedTestOption[];
@@ -89,6 +85,7 @@ export function ApplicationMetPanel({
   applicationReady: boolean;
   /** Compact identity line for drawer/header context. */
   applicantLabel?: string;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
@@ -118,7 +115,7 @@ export function ApplicationMetPanel({
   const needsRetestReason =
     Boolean(selected) && usedAttempts >= Number(selected?.attempts_allowed ?? 1);
 
-  const refresh = () => router.refresh();
+  const refresh = onRefresh ?? (() => router.refresh());
 
   const onSend = (formData: FormData) => {
     if (submitLock || pending) return;
@@ -428,8 +425,8 @@ export function ApplicationMetPanel({
               />
             </AdmissionsField>
             <div className="flex flex-wrap gap-2 sm:col-span-2">
-              <Button type="submit" size="sm" disabled={pending || submitLock}>
-                {pending ? "Saving…" : "Save schedule"}
+              <Button type="submit" size="sm" disabled={pending || submitLock} loading={pending} loadingLabel="Saving…">
+                Save schedule
               </Button>
               <Button type="button" size="sm" variant="outline" onClick={() => setRescheduleId(null)}>
                 Close

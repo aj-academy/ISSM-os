@@ -103,7 +103,9 @@ describe("follow-up reschedule records a durable FOLLOW_UP_RESCHEDULED CRM event
   });
 
   it("the Lead 360 timeline distinguishes a rescheduled follow-up from other events", () => {
+    const timeline = read("src/lib/admissions/lead-activity-timeline.ts");
     expect(leadDetail).toContain("crmEvents");
-    expect(leadDetail).toMatch(/FOLLOW_UP_RESCHEDULED/);
+    expect(leadDetail).toContain("buildLeadActivityEntries");
+    expect(timeline).toMatch(/FOLLOW_UP_RESCHEDULED/);
   });
 });

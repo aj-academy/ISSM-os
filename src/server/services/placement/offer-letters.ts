@@ -16,6 +16,7 @@ import { assertCanManagePlacementOffer, assertCanPublishPlacementOffer } from "@
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
+import { resolvePlacementSelectedCampusContext } from "@/server/services/placement/campus-scope";
 import type { PlacementOfferLetterDocument } from "@/types/placement";
 
 function requireConfigured() {
@@ -119,14 +120,21 @@ export async function attachPlacementOfferLetter(input: {
     throw new AppError("VALIDATION_ERROR", validation.message);
   }
 
-  // Load the offer under RLS first to verify institution and scope visibility.
+  // Load the offer under RLS first to verify institution, campus, and scope visibility.
   const supabase = await createAuthenticatedServerClient();
-  type ScopedOfferRow = { id?: string; institution_id?: string; status?: string; scope_id?: string | null };
+  const { campusId } = await resolvePlacementSelectedCampusContext(session, { supabase });
+  type ScopedOfferRow = {
+    id?: string;
+    institution_id?: string;
+    campus_id?: string | null;
+    status?: string;
+    scope_id?: string | null;
+  };
   let offer: ScopedOfferRow | null = null;
   let offerError: { code?: string; message?: string } | null = null;
   const scopedOffer = await supabase
     .from("placement_offers")
-    .select("id, institution_id, status, scope_id")
+    .select("id, institution_id, campus_id, status, scope_id")
     .eq("id", input.offerId)
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
@@ -139,7 +147,7 @@ export async function attachPlacementOfferLetter(input: {
   if (missingScopeColumn) {
     const legacyOffer = await supabase
       .from("placement_offers")
-      .select("id, institution_id, status")
+      .select("id, institution_id, campus_id, status")
       .eq("id", input.offerId)
       .eq("institution_id", session.user.institution_id)
       .maybeSingle();
@@ -154,6 +162,9 @@ export async function attachPlacementOfferLetter(input: {
     throw new AppError("INTERNAL_ERROR");
   }
   if (!offer) throw new AppError("NOT_FOUND", "Offer was not found.");
+  if (campusId && offer.campus_id && String(offer.campus_id) !== campusId) {
+    throw new AppError("FORBIDDEN", "This offer belongs to another campus. Switch campus to continue.");
+  }
   const offerScopeId = typeof offer.scope_id === "string" ? offer.scope_id : null;
 
   const institutionId = String(session.user.institution_id);
@@ -333,15 +344,19 @@ export async function getPlacementOfferLetterSignedUrl(
   assertUuid(offerId, "Offer was not found.");
 
   const supabase = await createAuthenticatedServerClient();
+  const { campusId } = await resolvePlacementSelectedCampusContext(session, { supabase });
   const { data: offer, error } = await supabase
     .from("placement_offers")
     .select(
-      "id, institution_id, offer_letter_storage_bucket, offer_letter_storage_path, offer_letter_file_name",
+      "id, institution_id, campus_id, offer_letter_storage_bucket, offer_letter_storage_path, offer_letter_file_name",
     )
     .eq("id", offerId)
     .eq("institution_id", session.user.institution_id)
     .maybeSingle();
   if (error || !offer) return null;
+  if (campusId && offer.campus_id && String(offer.campus_id) !== campusId) {
+    return null;
+  }
 
   const path = (offer as Record<string, unknown>).offer_letter_storage_path as string | null;
   const bucket =
@@ -384,10 +399,22 @@ export async function getPlacementOfferLetterSignedUrl(
 export async function listPlacementOfferLetterDocuments(
   offerId: string,
 ): Promise<PlacementOfferLetterDocument[]> {
-  await requireOperator();
+  const session = await requireOperator();
   assertUuid(offerId, "Offer was not found.");
 
   const supabase = await createAuthenticatedServerClient();
+  const { campusId } = await resolvePlacementSelectedCampusContext(session, { supabase });
+  if (campusId) {
+    const { data: offer } = await supabase
+      .from("placement_offers")
+      .select("campus_id")
+      .eq("id", offerId)
+      .eq("institution_id", session.user.institution_id)
+      .maybeSingle();
+    if (offer?.campus_id && String(offer.campus_id) !== campusId) {
+      return [];
+    }
+  }
   const { data, error } = await supabase
     .from("placement_offer_letter_documents")
     .select("*")

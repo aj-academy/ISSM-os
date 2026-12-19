@@ -24,9 +24,9 @@ import {
   describeIntakeReceiptDisposition,
   isAutoRetryableIntakeResult,
   isRetryEligibleOutcome,
-  safeIntakeErrorMessage,
   type AdmissionIntakeProviderFailure,
 } from "@/lib/admissions/intake-policy";
+import { safeIntakeErrorMessage } from "@/server/services/admissions/intake/safe-intake-error-message";
 import {
   canonicalIntakeMobile,
   isAcceptableIntakeSourceCode,
@@ -286,6 +286,11 @@ export type IntakeEngineDeps = {
 export type IntakeProcessOptions = {
   /** Operator-initiated: not bound by the automatic attempt cap. */
   manual?: boolean;
+  /**
+   * Request-path deferred recovery pass. Must not schedule another deferred
+   * retry, so a transient failure cannot recurse through `after()`.
+   */
+  deferred?: boolean;
 };
 
 type ValidatedPayload = {
@@ -344,6 +349,7 @@ export function buildSafeRetryPayload(payload: AdmissionLeadIntakePayload): Reco
     forceUnassigned: payload.forceUnassigned === true,
     externalLeadId: payload.externalLeadId ?? null,
     integrationId: payload.integrationId ?? null,
+    importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.importBatchId ?? null : null,
     provider: payload.provider,
     receivedAt: payload.receivedAt ?? null,
     metadata: payload.metadata ?? null,
@@ -360,6 +366,7 @@ export function payloadFromSafeRetry(
     institutionId: receipt.institution_id,
     provider: receipt.provider as AdmissionLeadIntakePayload["provider"],
     integrationId: receipt.integration_id,
+    importBatchId: receipt.provider === "MANUAL_IMPORT" ? text(stored.importBatchId) : null,
     idempotencyKey: receipt.idempotency_key,
     externalLeadId: text(stored.externalLeadId) ?? receipt.external_lead_id,
     formOrCampaign: text(stored.formOrCampaign) ?? receipt.form_or_campaign,
@@ -636,11 +643,15 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
       if (payload.forceUnassigned) {
         return { mode: "MANUAL", assignedToUserId: null as string | null };
       }
+      const preferredAssigneeId = payload.preferredAssigneeId?.trim() || null;
+      if (!preferredAssigneeId) {
+        return { mode: "MANUAL", assignedToUserId: null as string | null };
+      }
       const decision = await deps.assignment.resolveAssignee({
         institutionId: receipt.institution_id,
         programmeId: lead.programme_id,
         offeringId: lead.admission_program_offering_id,
-        preferredAssigneeId: payload.preferredAssigneeId ?? null,
+        preferredAssigneeId,
       });
       if (!decision.assigneeUserId) {
         return { mode: decision.mode, assignedToUserId: null as string | null };
@@ -682,6 +693,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
     origin: "INTEGRATION" | "IMPORT" | "WEBSITE" | "OTHER";
     intakeEventId: string;
     formOrCampaign?: string | null;
+    importBatchId?: string | null;
     isDuplicate: boolean;
     incoming?: {
       firstName?: string | null;
@@ -708,6 +720,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
         sourceId: source.id,
         origin: input.origin,
         intakeEventId: input.intakeEventId,
+        importBatchId: input.importBatchId ?? null,
         formOrCampaign: input.formOrCampaign ?? null,
         seenAt: new Date().toISOString(),
       });
@@ -734,8 +747,11 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
           sourceId: source.id,
           vendorLabel: input.vendorLabel ?? source.name,
           intakeEventId: input.intakeEventId,
+          importBatchId: input.importBatchId ?? null,
           existingLeadId: input.leadId,
           attributionId: attr.attributionId,
+          origin: input.origin === "IMPORT" ? "IMPORT" : "EXTERNAL",
+          suppressNotification: input.origin === "IMPORT",
         });
       }
     } catch (error) {
@@ -774,6 +790,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
       origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
       intakeEventId: receipt.id,
       formOrCampaign: payload.formOrCampaign ?? null,
+      importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.importBatchId ?? null : null,
       isDuplicate: false,
       vendorLabel:
         typeof payload.metadata?.vendor === "string" ? payload.metadata.vendor : null,
@@ -929,11 +946,12 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
           await attributeIntakeSource({
             institutionId: receipt.institution_id,
             leadId: duplicate.existingLeadId,
+            isDuplicate: true,
             sourceCode: validated.source,
             origin: payload.provider === "MANUAL_IMPORT" ? "IMPORT" : "INTEGRATION",
             intakeEventId: finalized.id,
             formOrCampaign: payload.formOrCampaign ?? null,
-            isDuplicate: true,
+            importBatchId: payload.provider === "MANUAL_IMPORT" ? payload.importBatchId ?? null : null,
             incoming: {
               firstName: validated.firstName,
               lastName: validated.lastName,
@@ -1026,7 +1044,7 @@ export function createAdmissionIntakeEngine(deps: IntakeEngineDeps) {
         isTest: payload.isTest === true,
         safeRetryPayload: payload.isTest ? {} : buildSafeRetryPayload(payload),
         vendorId: payload.vendorId ?? null,
-        batchId: payload.batchId ?? null,
+        batchId: payload.provider === "MANUAL_IMPORT" ? null : payload.batchId ?? null,
       }));
     } catch (error) {
       deps.effects.warn("Intake receipt could not be persisted", {

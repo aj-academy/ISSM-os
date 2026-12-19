@@ -1,3 +1,4 @@
+import { formatDisplayDate, formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { escapeCsvCell, toCsv } from "@/lib/imports/csv";
 import { placementReportPeriodFileToken } from "@/lib/placement/reports-period";
 import type {
@@ -105,7 +106,7 @@ export function placementReportLocalDate(value: string | null | undefined, timeZ
   const requested = timeZone.trim();
   if (requested) {
     try {
-      new Intl.DateTimeFormat("en-US", { timeZone: requested }).format(new Date(ms));
+      formatDisplayDate(ms, { timeZone: requested });
       zone = requested;
     } catch {
       zone = "UTC";
@@ -346,28 +347,10 @@ export function placementReportDownloadFilename(input: {
 }
 
 export function formatPlacementReportGeneratedAt(now: Date, timeZone: string): string {
-  const zone = timeZone.trim() || "UTC";
-  try {
-    return new Intl.DateTimeFormat("en-GB", {
-      timeZone: zone,
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(now);
-  } catch {
-    return new Intl.DateTimeFormat("en-GB", {
-      timeZone: "UTC",
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    }).format(now);
-  }
+  return formatDisplayDateTime(now, {
+    timeZone: timeZone.trim() || "UTC",
+    fallbackTimeZone: "UTC",
+  });
 }
 
 export type { PlacementReportPeriod };

@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { flushSync } from "react-dom";
-import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { AdmissionsNavIcon } from "@/components/layout/admissions-nav-icon";
 import { resolveActiveKey } from "@/lib/navigation/resolve-active-key";
@@ -50,10 +49,36 @@ export function IssmSidebarNav({
   /** Only one group stays open, so a fixed sidebar does not need its own scroll. */
   exclusiveGroups?: boolean;
 }) {
+  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const search = searchParams?.toString() ?? "";
   const activeKey = resolveActiveKey(links, current, pathname, search);
+  const intentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prefetchedAtRef = useRef(new Map<string, number>());
+  useEffect(() => {
+    return () => {
+      if (intentTimerRef.current) clearTimeout(intentTimerRef.current);
+    };
+  }, []);
+  function cancelNavIntent() {
+    if (intentTimerRef.current) {
+      clearTimeout(intentTimerRef.current);
+      intentTimerRef.current = null;
+    }
+  }
+  function scheduleNavIntent(href: string, active: boolean) {
+    if (active || !href.startsWith("/academics")) return;
+    cancelNavIntent();
+    intentTimerRef.current = setTimeout(() => {
+      intentTimerRef.current = null;
+      const now = Date.now();
+      const last = prefetchedAtRef.current.get(href) ?? 0;
+      if (now - last < 30_000) return;
+      prefetchedAtRef.current.set(href, now);
+      router.prefetch(href);
+    }, 120);
+  }
   const hasGroups = links.some((link) => link.group);
   const useLucide = links.some((l) => Boolean(l.icon && l.icon.length > 2));
 
@@ -69,7 +94,6 @@ export function IssmSidebarNav({
   }, [links]);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
-  const [pendingNav, setPendingNav] = useState<{ href: string; routeKey: string } | null>(null);
 
   useEffect(() => {
     if (!accordionGroups || !hasGroups) return;
@@ -137,26 +161,24 @@ export function IssmSidebarNav({
       );
     }
     const href = placementOperationalHref(link.key, pathname, search) ?? link.href;
-    const routeKey = link.key;
-    const pending =
-      !active &&
-      pendingNav != null &&
-      (pendingNav.routeKey === routeKey || pendingNav.href === href);
+    const warmRoute = () => {
+      // Intent-only warm — Link prefetch={true} on mounted sidebar groups storms RSC.
+      router.prefetch(href);
+    };
     return (
       <Link
         key={`${link.key}-${link.href}`}
         href={href}
         prefetch={false}
-        className={cn("issm-nav-btn", (active || pending) && "issm-nav-btn-active")}
+        className={cn("issm-nav-btn", active && "issm-nav-btn-active")}
         aria-current={active ? "page" : undefined}
-        aria-busy={pending || undefined}
         title={collapsed ? link.label : undefined}
-        onClick={() => {
-          flushSync(() => {
-            setPendingNav({ href, routeKey });
-          });
-          onNavigate?.();
-        }}
+        onMouseEnter={href.startsWith("/academics") ? () => scheduleNavIntent(href, active) : warmRoute}
+        onFocus={href.startsWith("/academics") ? () => scheduleNavIntent(href, active) : warmRoute}
+        onPointerDown={warmRoute}
+        onMouseLeave={cancelNavIntent}
+        onBlur={cancelNavIntent}
+        onClick={() => onNavigate?.()}
       >
         <span className="issm-nav-ico" aria-hidden>
           {useLucide ? <AdmissionsNavIcon name={link.icon} /> : (link.icon ?? "•")}

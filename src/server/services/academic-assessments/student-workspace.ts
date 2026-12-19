@@ -40,19 +40,15 @@ type StudentContext = { access: StudentAssessmentAccess; timeZone: string | null
 /** Read-only: the caller's own profile and ACTIVE enrolment in their institution. */
 async function loadStudentContext(session: SessionUser): Promise<StudentContext> {
   const supabase = await createAuthenticatedServerClient();
-  const { data: profile, error: profileError } = await supabase
+  const profilePromise = supabase
     .from("student_profiles")
     .select("id, institution_id, status")
     .eq("user_id", session.user.id)
     .maybeSingle();
+  const timeZonePromise = getInstitutionTimezone(session.user.institution_id).catch(() => null);
+  const { data: profile, error: profileError } = await profilePromise;
+  const timeZone = await timeZonePromise;
   if (profileError) throw new AppError("INTERNAL_ERROR");
-
-  let timeZone: string | null = null;
-  try {
-    timeZone = await getInstitutionTimezone(session.user.institution_id);
-  } catch {
-    timeZone = null;
-  }
 
   if (!profile || profile.status !== "ACTIVE") {
     return {
@@ -89,6 +85,7 @@ export type StudentAssessmentListPageData = {
   total: number;
   summary: StudentAssessmentSummary;
   items: StudentAssessmentListItem[];
+  allItems: StudentAssessmentListItem[];
   subjects: Array<{ id: string; label: string }>;
   nowIso: string;
   timeZone: string | null;
@@ -109,6 +106,7 @@ export async function loadStudentAssessmentListPage(
     total: 0,
     summary: { upcoming: 0, completed: 0, cancelled: 0 },
     items: [],
+    allItems: [],
     subjects: [],
     nowIso,
     timeZone: null,
@@ -128,6 +126,7 @@ export async function loadStudentAssessmentListPage(
     data.total = visible.length;
     data.summary = summarizeStudentAssessments(visible, nowIso);
     data.subjects = studentSubjectOptions(visible);
+    data.allItems = visible;
     data.items = filterError ? [] : filterStudentAssessments(visible, filters, nowIso, timeZone);
   } catch (error) {
     data.loadError = safeMessage(error, "Your assessments could not be loaded.");

@@ -35,16 +35,13 @@ create index if not exists admission_leads_inst_assignee_active_created_id_idx
   on public.admission_leads (institution_id, assigned_to_user_id, created_at desc, id desc)
   where deleted_at is null and assigned_to_user_id is not null;
 
-create index if not exists admission_lead_assignment_events_inst_performed_idx
-  on public.admission_lead_assignment_events (institution_id, performed_at desc, id desc);
-
+-- Note: (institution_id, performed_at desc) is already indexed by
+-- admission_lead_assignment_events_inst_performed_idx (20260926130000), and
+-- (institution_id, new_owner_user_id, performed_at desc) is already covered by
+-- admission_lead_assignment_events_inst_owner_perf_idx (20261216141500).
 create index if not exists admission_lead_assignment_events_inst_prev_owner_idx
   on public.admission_lead_assignment_events (institution_id, previous_owner_user_id, performed_at desc)
   where previous_owner_user_id is not null;
-
-create index if not exists admission_lead_assignment_events_inst_new_owner_idx
-  on public.admission_lead_assignment_events (institution_id, new_owner_user_id, performed_at desc)
-  where new_owner_user_id is not null;
 
 create index if not exists admission_lead_assignment_events_inst_actor_idx
   on public.admission_lead_assignment_events (institution_id, performed_by, performed_at desc)

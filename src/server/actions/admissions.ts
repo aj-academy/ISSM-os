@@ -179,6 +179,18 @@ export async function inviteAdmissionsStaffAction(formData: FormData): Promise<A
       code: safe.code,
       detail: safe.message,
     });
+    if (safe.fieldErrors?.authProvisioned === "true" || safe.fieldErrors?.orphanAuthMayExist === "true") {
+      return {
+        ok: false,
+        message:
+          safe.message ||
+          "The invitation may already exist for this email. Fix the reported issue, then retry — a duplicate Auth user will not be created.",
+        fieldErrors: safe.fieldErrors,
+      };
+    }
+    if (safe.code !== "INTERNAL_ERROR" && safe.message) {
+      return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+    }
     return { ok: false, message: ADD_STAFF_FAILURE_MESSAGE, fieldErrors: safe.fieldErrors };
   }
 }

@@ -7,6 +7,7 @@ import type { AssessmentDetail, AssessmentWorkspaceRole } from "@/lib/academic/a
 import type { MarksWorkspaceRole } from "@/lib/academic/marks-ui";
 import type { RoleCode } from "@/types/roles";
 import { hasAnyRole } from "@/types/roles";
+import { assertFacultyStudentAccess } from "@/server/authz/academic-access";
 import { requireActiveUser } from "@/server/authz/require-user";
 import {
   getAcademicAssessmentService,
@@ -20,6 +21,8 @@ import {
   type StudentPublishedResult,
 } from "@/server/services/academic-marks/service";
 import { getStudentById } from "@/server/services/student-management/students";
+import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { isAcademicAdminSession } from "@/server/authz/academic-access";
 import {
   STUDENT_STATUS_LABELS,
   type FacultyProfile,
@@ -44,7 +47,32 @@ export async function loadStudentProfileModalAction(
   id: string,
 ): Promise<AcademicModalLoadResult<StudentProfileModalData>> {
   try {
-    const student = await getStudentById(id);
+    const session = await requireActiveUser();
+    if (isAcademicAdminSession(session)) {
+      const student = await getStudentById(id);
+      return {
+        ok: true,
+        data: {
+          student,
+          statusLabel: STUDENT_STATUS_LABELS[student.status] ?? student.status,
+        },
+      };
+    }
+    // Faculty / class teacher / mentor — scoped access only.
+    await assertFacultyStudentAccess(id);
+    const supabase = await createAuthenticatedServerClient();
+    const { data, error } = await supabase
+      .from("student_profiles")
+      .select(
+        "id, institution_id, user_id, register_number, full_name, official_email, mobile, status, created_at, updated_at",
+      )
+      .eq("id", id)
+      .eq("institution_id", session.user.institution_id)
+      .maybeSingle();
+    if (error || !data) {
+      return { ok: false, message: "Unable to load this record." };
+    }
+    const student = data as unknown as StudentProfile;
     return {
       ok: true,
       data: {

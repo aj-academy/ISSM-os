@@ -20,8 +20,16 @@ function formObject(formData: FormData) {
 
 async function run(label: string, work: () => Promise<unknown>): Promise<PeopleActionResult> {
   try {
-    await work();
+    const result = await work();
     revalidatePath("/academics/admin/faculty");
+    revalidatePath("/academics/admin");
+    const entityId =
+      result && typeof result === "object" && "id" in result
+        ? String((result as { id: string }).id)
+        : undefined;
+    if (entityId) {
+      revalidatePath(`/academics/admin/faculty/${entityId}`);
+    }
     return { ok: true, message: label };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -59,6 +67,8 @@ export async function updateOwnFacultyProfileAction(formData: FormData) {
     });
     revalidatePath("/faculty/profile");
     revalidatePath("/faculty");
+    revalidatePath("/academics/faculty/profile");
+    revalidatePath("/academics/faculty");
     return { ok: true as const, message: "Personal information saved." };
   } catch (error) {
     const safe = toSafeClientError(error);

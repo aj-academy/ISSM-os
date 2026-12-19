@@ -19,6 +19,7 @@ import {
   type IdlePhase,
 } from "@/lib/auth/inactivity-policy";
 import { isSessionPolicyEnabled } from "@/lib/auth/session-policy";
+import { isLocalSignOutInProgress } from "@/lib/auth/active-identity-sync";
 import {
   decideSessionGuardAction,
   isGenuineUserActivityEvent,
@@ -101,7 +102,7 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
     };
 
     const forceReauth = (reason: AuthReasonCode = "session_expired") => {
-      if (stopped || forcingReauth.current) return;
+      if (stopped || forcingReauth.current || isLocalSignOutInProgress()) return;
       forcingReauth.current = true;
       clearRetryTimer();
       void logoutAction({ scope: "local" })
@@ -126,7 +127,7 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
     };
 
     const refresh = async () => {
-      if (stopped || forcingReauth.current) return;
+      if (stopped || forcingReauth.current || isLocalSignOutInProgress()) return;
       let next: SessionPolicySnapshot;
       try {
         next = await getSessionPolicySnapshotAction();
@@ -158,6 +159,14 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       });
 
       if (decision.action === "force_reauth" || next.requiresReauth) {
+        // A missing session during a busy page load is often a token race.
+        // Confirm once before signing the user out. Real expiry still signs out.
+        if (next.status === "unauthenticated" && consecutiveTransient.current < 1) {
+          consecutiveTransient.current += 1;
+          setReconnectStatus("unauthenticated");
+          scheduleReconnect(BASE_RETRY_MS);
+          return;
+        }
         setSnapshot(next);
         setReconnectStatus(null);
         setRetrying(false);
@@ -193,8 +202,12 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
       if (now - lastTouch < ACTIVITY_TOUCH_MS) return;
       lastTouch = now;
       void touchSessionActivityAction().then((result) => {
-        if (result.requiresReauth) {
+        if (result.requiresReauth && result.status !== "unauthenticated") {
           forceReauth(result.status === "revoked" ? "revoked" : "session_expired");
+          return;
+        }
+        if (result.requiresReauth) {
+          void refresh();
           return;
         }
         if (!result.ok) {
@@ -326,6 +339,7 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
   }
 
   function signInAgain() {
+    if (isLocalSignOutInProgress()) return;
     void logoutAction({ scope: "local" })
       .catch(() => undefined)
       .finally(() => {

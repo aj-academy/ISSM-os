@@ -1,9 +1,13 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import Link from "next/link";
 import { AcademicOpsPanel } from "@/components/dashboard/academic-ops-panel";
 import { DashboardError, DashboardUnconfigured } from "@/components/dashboard/dashboard-status";
 import { DashboardMetricBars } from "@/components/dashboard/dashboard-metric-bars";
 import { EmptyDashboardState } from "@/components/dashboard/empty-dashboard-state";
-import { MetricCard } from "@/components/dashboard/metric-card";
+import {
+  AcademicsCommandKpi,
+  AcademicsCommandKpiGrid,
+} from "@/components/dashboard/academics-command-kpi";
 import { QuickAction } from "@/components/dashboard/quick-action";
 import { ScopeSummary } from "@/components/dashboard/scope-summary";
 import { SectionHeader } from "@/components/dashboard/section-header";
@@ -27,7 +31,11 @@ export default async function CoordinatorDashboardPage() {
     : null;
 
   return (
-    <div className="space-y-5">
+    <AcademicsDeskPageChrome
+      title="Coordinator Dashboard"
+      showBack={false}
+      className="space-y-5"
+    >
       {!configured ? <DashboardUnconfigured /> : null}
       {loadError ? <DashboardError message={loadError} /> : null}
       {data && !data.hasScope ? (
@@ -39,28 +47,43 @@ export default async function CoordinatorDashboardPage() {
       {data?.hasScope ? (
         <>
           <section className="space-y-2.5">
-            <SectionHeader title="Overview" />
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              <MetricCard
-                compact
-                label="Students"
+            <SectionHeader
+              title="Coordinator Command Center"
+              description="Counts for your assigned academic scope only."
+            />
+            <AcademicsCommandKpiGrid>
+              <AcademicsCommandKpi
+                label="Assigned students"
                 value={data.studentsInScope}
                 href="/academics/coordinator/enrolments"
+                icon="students"
+                tone="brand"
+                hint="Open enrolments"
               />
-              <MetricCard
-                compact
+              <AcademicsCommandKpi
                 label="Faculty assignments"
                 value={data.assignmentsInScope}
                 href="/academics/coordinator/scheduling?step=allocate"
+                icon="faculty"
+                tone="default"
+                hint="Teaching assignments in scope"
               />
-              <MetricCard compact label="Sections" value={data.sectionsInScope} />
-              <MetricCard
-                compact
-                label="Faculty teaching"
-                value={data.facultyTeachingInScope}
-                href="/academics/coordinator/faculty"
+              <AcademicsCommandKpi
+                label="Sections"
+                value={data.sectionsInScope}
+                icon="structure"
+                tone="success"
+                hint="Sections in your scope"
               />
-            </div>
+              <AcademicsCommandKpi
+                label="Needs attention"
+                value={data.academicOps.marks.submitted}
+                href="/academics/coordinator/marks"
+                icon="attention"
+                tone="warning"
+                hint="Marks submitted awaiting review"
+              />
+            </AcademicsCommandKpiGrid>
           </section>
 
           <section className="grid gap-3 lg:grid-cols-2">
@@ -163,6 +186,6 @@ export default async function CoordinatorDashboardPage() {
           ) : null}
         </>
       ) : null}
-    </div>
+    </AcademicsDeskPageChrome>
   );
 }

@@ -13,6 +13,9 @@ const INBOX_PATHS = [
   "/academics/faculty/notifications",
   "/academics/coordinator/notifications",
   "/academics/admin/notifications",
+  "/student/notifications",
+  "/faculty/notifications",
+  "/coordinator/notifications",
 ];
 
 async function run(label: string, work: () => Promise<unknown>): Promise<void> {

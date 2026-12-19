@@ -76,6 +76,11 @@ describe("ISSM feedback wiring", () => {
     for (const file of files) {
       const source = read(file);
       expect(source, file).not.toContain("window.confirm");
+      if (file.endsWith("leads-workspace.tsx")) {
+        // Lead Delete uses a dedicated mandatory-reason dialog instead of the generic confirm hook.
+        expect(source, file).toContain("LeadDeleteDialog");
+        continue;
+      }
       expect(source, file).toContain("useIssmConfirm");
     }
   });

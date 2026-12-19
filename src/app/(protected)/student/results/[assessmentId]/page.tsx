@@ -1,6 +1,7 @@
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { StudentResultDetailView } from "@/components/academic-marks/student-results-views";
-import { STUDENT_RESULTS_PATH } from "@/lib/academic/marks-reports";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { studentResultsSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadStudentResultDetailPage } from "@/server/services/academic-marks/workspace";
 
@@ -16,10 +17,14 @@ export default async function StudentResultDetailPage({
   const data = await loadStudentResultDetailPage(session, assessmentId);
 
   return (
-    <>
-
+    <AcademicsDeskPageChrome
+      title="Result"
+      showBack={false}
+      backFallbackHref={academicsPath("/academics/student")}
+      subnavItems={studentResultsSubnav()}
+      subnavAriaLabel="Results"
+    >
       <div className="space-y-3">
-        <AcademicBackLink href={STUDENT_RESULTS_PATH} label="Back to Results" />
         {data.loadError || !data.item ? (
           <p role="alert" className="text-[13px] text-destructive">
             {data.loadError ?? "This published result is not available."}
@@ -28,7 +33,6 @@ export default async function StudentResultDetailPage({
           <StudentResultDetailView item={data.item} />
         )}
       </div>
-    
-    </>
+    </AcademicsDeskPageChrome>
   );
 }

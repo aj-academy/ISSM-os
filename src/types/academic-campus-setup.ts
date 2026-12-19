@@ -47,4 +47,43 @@ export type SectionClassTeacherDetail = {
   campusId: string;
   current: ClassTeacherSnapshot | null;
   history: ClassTeacherSnapshot[];
+  students: AcademicHouseStudentRow[];
+};
+
+export type AcademicHouseStudentRow = {
+  assignmentId: string;
+  studentProfileId: string;
+  registerNumber: string;
+  fullName: string;
+  status: string;
+  officialEmail: string | null;
+  effectiveFrom: string | null;
+};
+
+export type HouseAssignableStudentOption = {
+  studentProfileId: string;
+  registerNumber: string;
+  fullName: string;
+  currentHouseId: string | null;
+  currentHouseName: string | null;
+};
+
+export type FacultyClassTeacherSectionRoster = {
+  classTeacherAssignmentId: string;
+  sectionId: string;
+  sectionName: string;
+  campusName: string;
+  label: string;
+  studentCount: number;
+  students: AcademicHouseStudentRow[];
+};
+
+export type FacultyMenteeRoster = {
+  mentorAssignmentId: string;
+  houseId: string;
+  houseCode: string;
+  houseName: string;
+  campusName: string;
+  studentCount: number;
+  students: AcademicHouseStudentRow[];
 };

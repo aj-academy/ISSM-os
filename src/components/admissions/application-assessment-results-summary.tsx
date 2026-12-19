@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AdmissionsSectionCard, AdmissionsStatusBadge } from "@/components/admissions/ui";
 import type { AdmissionsStatusTone } from "@/components/admissions/ui";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import {
   ASSESSMENT_RESULT_OUTCOME_LABELS,
   type AssessmentMarkDisplay,
@@ -27,7 +28,7 @@ function formatWhen(value: string | null) {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return formatDisplayDateTime(date);
 }
 
 function MarksLine({
@@ -54,7 +55,13 @@ function MarksLine({
   }
   return (
     <p className="m-0 text-sm font-semibold text-[var(--issm-ink)]" data-marks="none">
-      {outcome === "NOT_ATTEMPTED" ? "Not attempted" : "Not yet submitted"}
+      {outcome === "NOT_REQUIRED"
+        ? "MET not required"
+        : outcome === "SKIPPED_WITH_REASON"
+          ? "Skipped with reason"
+          : outcome === "NOT_ATTEMPTED"
+            ? "Not attempted"
+            : "Not yet submitted"}
     </p>
   );
 }
@@ -133,7 +140,8 @@ export function ApplicationAssessmentResultsSummary({
           className="m-0 mb-3 rounded-md border border-dashed border-[var(--issm-navy)]/40 bg-[var(--issm-surface-muted)] px-3 py-2 text-xs text-[var(--issm-navy)]"
           data-r1-waiver="true"
         >
-          R1 waived separately. This waiver does not change the assessment result.
+          Skipped with reason — R1 waived separately. This waiver does not change the assessment
+          result.
           {summary.r1Waiver.reason ? ` ${summary.r1Waiver.reason}` : ""}
         </p>
       ) : null}

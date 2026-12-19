@@ -47,7 +47,7 @@ describe("lead profile call outcome and follow-up sync", () => {
   it("compacts source intelligence and admission journey into popups", () => {
     const source = read("src/components/admissions/source-intelligence-card.tsx");
     const journey = read("src/components/admissions/lead-admission-journey-preview.tsx");
-    expect(source).toContain("View Details");
+    expect(source).toContain("View details");
     expect(source).toContain("AdmissionsModal");
     expect(source).not.toContain("First acquisition, latest touch, closing source");
     expect(journey).toContain("View Journey");

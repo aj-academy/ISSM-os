@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useState, useTransition } from "react";
 import { exportVendorLeadsAction } from "@/server/actions/vendor-portal";
@@ -43,7 +44,7 @@ export function VendorExportButton({
           });
         }}
       >
-        {pending ? "Exporting..." : "Export CSV"}
+        <IssmPendingLabel pending={pending} label="Exporting...">Export CSV</IssmPendingLabel>
       </button>
       {message ? <span className="text-[11px] text-[var(--issm-muted)]">{message}</span> : null}
     </div>

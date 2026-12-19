@@ -7,6 +7,7 @@ import {
   offerMatchesListFilters,
   presentOfferForList,
 } from "@/lib/admissions/offer-list";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
@@ -131,16 +132,7 @@ function escapeHtml(value: string) {
 }
 
 function formatLetterDate(value: string | null | undefined) {
-  if (!value) return "—";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(value, { timeZone: "Asia/Kolkata" });
 }
 
 export type OfferLetterSnapshot = {
@@ -421,7 +413,7 @@ export async function listOffers(filters: unknown = {}): Promise<AdmissionOffer[
   {
     let countQuery = supabase
       .from("admission_offers")
-      .select(OFFER_LIST_SELECT, { count: "exact", head: true })
+      .select(OFFER_LIST_SELECT, { count: "estimated", head: true })
       .eq("institution_id", institutionId);
     if (data.awardingUniversityId === OFFER_UNIVERSITY_UNSET) {
       countQuery = countQuery.is("awarding_university_id", null);

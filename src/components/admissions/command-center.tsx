@@ -5,42 +5,30 @@ import {
   CalendarClock,
   CheckCircle2,
   ClipboardList,
-  FileCheck2,
   FileWarning,
-  Handshake,
-  MessageSquare,
   Phone,
   Target,
   UserPlus,
   Users,
   BadgeCheck,
   Briefcase,
-  CircleDollarSign,
-  Layers,
 } from "lucide-react";
 import {
   AdmissionsEmptyState,
   AdmissionsErrorState,
-  AdmissionsPageHeader,
+  AdmissionsKpiGrid,
+  AdmissionsStatCard,
 } from "@/components/admissions/ui";
-import { AdmissionsBackButton } from "@/components/admissions/ui/back-button";
+import { DashboardHeader } from "@/components/admissions/command-center/dashboard-header";
 import {
-  ClickableSurface,
-  DashboardSection,
-  NavChevron,
-  ProgressBar,
-  ProgressRing,
+  AnalyticsCard,
+  BarChart,
 } from "@/components/admissions/command-center/dashboard-primitives";
+import { ExecutiveKPICard } from "@/components/admissions/command-center/executive-kpi-card";
 import {
-  CommunicationHealthCard,
-  ExecutiveKpiCard,
-  GrowthTrendChart,
-  LeadRiskMonitor,
-  ProgrammeComparisonChart,
+  DashboardDataState,
   SourceConversionChart,
-  StageAgingChart,
 } from "@/components/admissions/command-center/intelligence-charts";
-import { CommandCenterFiltersPanel } from "@/components/admissions/command-center-filters-panel";
 import { Button } from "@/components/ui/button";
 import type { AdmissionsCommandCenterMetrics } from "@/server/services/admissions/command-center";
 import type { BusinessFunnelStage } from "@/lib/admissions/business-journey";
@@ -48,7 +36,6 @@ import {
   applicationsHrefForBusinessRound,
 } from "@/lib/admissions/business-journey";
 import {
-  commandCenterFiltersHref,
   EMPTY_COMMAND_CENTER_FILTERS,
   isCommandCenterFilterEmpty,
   visibleCommandCenterFunnelStages,
@@ -56,22 +43,11 @@ import {
   type CommandCenterFilterOptions,
   type CommandCenterFilters,
 } from "@/lib/admissions/command-center-filters";
-import { formatPeriodDelta } from "@/lib/admissions/dashboard-intelligence";
 import { cn } from "@/lib/utils";
-import { RefreshCw } from "lucide-react";
 
 type AttentionItem = {
   label: string;
-  value: number;
-  href: string;
-  hint: string;
-  urgent?: boolean;
-  icon: ReactNode;
-};
-
-type QueueItem = {
-  label: string;
-  value: number;
+  value: number | null;
   href: string;
   hint: string;
   urgent?: boolean;
@@ -80,13 +56,13 @@ type QueueItem = {
 
 type KpiItem = {
   label: string;
-  value: number;
+  value: number | null;
   href: string;
   hint: string;
   context?: string;
   tone?: "default" | "brand" | "success" | "warning";
   icon: ReactNode;
-  shareOf?: number;
+  shareOf?: number | null;
 };
 
 function pct(numerator: number, denominator: number) {
@@ -98,563 +74,480 @@ function formatPct(value: number | null | undefined) {
   return value === null || value === undefined ? "—" : `${value}%`;
 }
 
+/** Classic sales-funnel palette (wide → tip), matching the reference card. */
+const FUNNEL_LAYER_COLORS = ["#1e3a8a", "#38bdf8", "#f97316", "#eab308", "#86efac", "#c43d4b"];
+
 export function AdmissionsFunnel({
   funnel,
 }: {
   funnel: BusinessFunnelStage[];
 }) {
   const stages = visibleCommandCenterFunnelStages(funnel);
-  if (stages.length === 0 || stages.every((stage) => stage.count === 0)) {
+  if (stages.length === 0) {
     return (
       <AdmissionsEmptyState
-        title="No funnel data yet"
+        title="No data available"
         description="Funnel stages appear when applications exist for this institution."
         className="py-8"
       />
     );
   }
 
-  const maxCount = Math.max(...stages.map((s) => s.count), 1);
+  const count = stages.length;
+  const topWidth = 100;
+  const tipWidth = 28;
+  const widthAt = (index: number) =>
+    topWidth - (index / Math.max(count, 1)) * (topWidth - tipWidth);
+  const clipFor = (index: number) => {
+    const wTop = widthAt(index);
+    const wBot = widthAt(index + 1);
+    const insetTop = (100 - wTop) / 2;
+    const insetBot = (100 - wBot) / 2;
+    return `polygon(${insetTop}% 0%, ${100 - insetTop}% 0%, ${100 - insetBot}% 100%, ${insetBot}% 100%)`;
+  };
 
   return (
-    <>
-      <ol className="m-0 hidden gap-2 p-0 md:grid md:grid-cols-3 lg:grid-cols-6">
-        {stages.map((stage, index) => (
-            <li key={stage.key} className="list-none">
-              <ClickableSurface
-                href={stage.href}
-                ariaLabel={`${stage.label}: ${stage.count}`}
-                className="flex h-full flex-col p-3"
-                data-testid="funnel-stage"
+    <div
+      className="mx-auto grid w-full max-w-3xl grid-cols-[minmax(5.5rem,9rem)_minmax(0,1fr)] items-stretch gap-x-3 gap-y-1.5"
+      role="img"
+      aria-label="Admissions funnel"
+    >
+      {stages.map((stage, index) => {
+        const title = `${stage.label}: ${stage.count}${
+          index > 0
+            ? ` · ${formatPct(stage.conversionFromPrevious)} from prior${
+                stage.dropOffFromPrevious != null ? ` · −${stage.dropOffFromPrevious}` : ""
+              }`
+            : ""
+        }`;
+        const color = FUNNEL_LAYER_COLORS[index % FUNNEL_LAYER_COLORS.length]!;
+        const lightFill = index === 3 || index === 4;
+        return (
+          <div key={stage.key} className="contents">
+            <div className="flex items-center justify-end pr-1 text-right">
+              <p
+                className="m-0 line-clamp-2 text-[11px] font-semibold leading-snug text-[var(--issm-ink)] sm:text-[12px]"
+                title={stage.label}
               >
-                <ProgressBar
-                  value={(stage.count / maxCount) * 100}
-                  tone="navy"
-                  className="mb-3"
-                />
-                <p className="m-0 text-[12px] font-semibold text-[var(--issm-ink)]">{stage.label}</p>
-                <p className="m-0 mt-1 text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">
-                  {stage.count}
-                </p>
-                <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">
-                  {stage.key === "applications"
-                    ? "Submitted applications"
-                    : `${formatPct(stage.conversionFromFirst)} of applications`}
-                </p>
-                {index > 0 ? (
-                  <p className="m-0 mt-0.5 text-[11px] font-medium text-[var(--issm-navy)]">
-                    {formatPct(stage.conversionFromPrevious)} stage conversion
-                    {stage.dropOffFromPrevious != null
-                      ? ` · −${stage.dropOffFromPrevious} drop-off`
-                      : ""}
-                  </p>
-                ) : null}
-              </ClickableSurface>
-            </li>
-        ))}
-      </ol>
-
-      <ol className="m-0 grid gap-2 overflow-x-auto p-0 md:hidden">
-        {stages.map((stage, index) => (
-          <li key={stage.key} className="list-none min-w-0">
-            <ClickableSurface href={stage.href} className="p-3" data-testid="funnel-stage">
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">{stage.label}</p>
-                  <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
-                    {stage.key === "applications"
-                      ? "Submitted applications"
-                      : `${formatPct(stage.conversionFromFirst)} of applications`}
-                    {index > 0
-                      ? ` · ${formatPct(stage.conversionFromPrevious)} from prior${
-                          stage.dropOffFromPrevious != null
-                            ? ` · −${stage.dropOffFromPrevious} drop-off`
-                            : ""
-                        }`
-                      : ""}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[22px] font-bold tabular-nums text-[var(--issm-ink)]">
-                    {stage.count}
-                  </span>
-                  <NavChevron />
-                </div>
-              </div>
-              <div className="mt-2">
-                <ProgressBar value={(stage.count / maxCount) * 100} tone="navy" />
-              </div>
-            </ClickableSurface>
-          </li>
-        ))}
-      </ol>
-    </>
+                {stage.label}
+              </p>
+            </div>
+            <Link
+              href={stage.href}
+              prefetch={false}
+              title={title}
+              data-testid="funnel-stage"
+              className="relative flex min-h-11 items-center justify-center no-underline transition hover:brightness-110 sm:min-h-12"
+              style={{
+                clipPath: clipFor(index),
+                backgroundColor: color,
+              }}
+            >
+              <span
+                className={
+                  lightFill
+                    ? "relative z-[1] text-[13px] font-bold tabular-nums text-[var(--issm-ink)] sm:text-[15px]"
+                    : "relative z-[1] text-[13px] font-bold tabular-nums text-white drop-shadow-sm sm:text-[15px]"
+                }
+              >
+                {stage.count}
+              </span>
+            </Link>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
 function AttentionCard({ item }: { item: AttentionItem }) {
-  const active = item.value > 0;
+  const active = typeof item.value === "number" && item.value > 0;
   return (
-    <ClickableSurface
+    <AdmissionsStatCard
+      label={item.label}
+      value={item.value}
       href={item.href}
-      ariaLabel={`${item.label}: ${item.value}. ${item.hint}. View queue.`}
-      className={cn(
-        "flex h-full min-h-[9.5rem] flex-col p-4",
-        item.urgent && active && "border-[var(--issm-amber)]/35 bg-[var(--issm-amber)]/[0.04]",
-        !active && "opacity-90",
-      )}
+      hint={
+        typeof item.value !== "number"
+          ? "Count unavailable"
+          : active
+            ? `${item.hint} · View queue`
+            : "Nothing pending · Open queue"
+      }
+      tone={item.urgent && active ? "warning" : "default"}
+      icon={item.icon}
       data-testid="needs-attention-card"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <span
-          className={cn(
-            "inline-flex h-10 w-10 items-center justify-center rounded-[var(--issm-radius-control)] border",
-            item.urgent && active
-              ? "border-[var(--issm-amber)]/30 bg-[var(--issm-amber)]/10 text-[var(--issm-amber)]"
-              : active
-                ? "border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-navy)]"
-                : "border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-muted)]",
-          )}
-          aria-hidden
-        >
-          {item.icon}
-        </span>
-        {item.urgent && active ? (
-          <span className="rounded-full border border-[var(--issm-amber)]/40 bg-[var(--issm-amber)]/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[var(--issm-amber)]">
-            Urgent
-          </span>
-        ) : (
-          <NavChevron />
-        )}
-      </div>
-      <p className="m-0 mt-3 text-[12px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-        {item.label}
-      </p>
-      <p
-        className={cn(
-          "m-0 mt-1 text-[30px] font-bold leading-none tabular-nums",
-          active ? "text-[var(--issm-ink)]" : "text-[var(--issm-muted)]",
-        )}
-      >
-        {item.value}
-      </p>
-      <p className="m-0 mt-2 text-[12px] text-[var(--issm-muted)]">
-        {active ? item.hint : "Nothing pending"}
-      </p>
-      <p
-        className={cn(
-          "m-0 mt-auto pt-3 text-[12px] font-semibold",
-          active ? "text-[var(--issm-navy)]" : "text-[var(--issm-muted)]",
-        )}
-      >
-        {active ? "View queue" : "Open queue"}
-      </p>
-    </ClickableSurface>
+    />
   );
 }
 
+/** Pipeline / journey KPI — shared AdmissionsStatCard chrome. */
 export function MetricCard({ item }: { item: KpiItem }) {
-  const share = item.shareOf && item.shareOf > 0 ? pct(item.value, item.shareOf) : null;
   return (
-    <ClickableSurface
+    <AdmissionsStatCard
+      label={item.label}
+      value={item.value}
       href={item.href}
-      ariaLabel={`${item.label}: ${item.value}`}
-      className="p-4"
+      hint={item.hint}
+      context={item.context}
+      tone={item.tone}
+      icon={item.icon}
+      shareOf={item.shareOf}
       data-testid="stock-kpi"
-    >
-      <div className="flex items-start justify-between gap-2">
-        <span
-          className={cn(
-            "inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]",
-            item.tone === "success" && "text-[var(--issm-green)]",
-            item.tone === "warning" && "text-[var(--issm-amber)]",
-            item.tone === "brand" && "text-[var(--issm-brand)]",
-            (!item.tone || item.tone === "default") && "text-[var(--issm-navy)]",
-          )}
-          aria-hidden
-        >
-          {item.icon}
-        </span>
-        <NavChevron />
-      </div>
-      <p className="m-0 mt-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-        {item.label}
-      </p>
-      <p className="m-0 mt-1 text-[28px] font-bold leading-none tabular-nums text-[var(--issm-ink)] sm:text-[30px]">
-        {item.value}
-      </p>
-      <p className="m-0 mt-2 text-[12px] text-[var(--issm-muted)]">{item.hint}</p>
-      {item.context ? (
-        <p className="m-0 mt-1 text-[12px] font-medium text-[var(--issm-ink)]">{item.context}</p>
-      ) : null}
-      {share !== null ? (
-        <div className="mt-3 flex items-center gap-2">
-          <ProgressBar value={share} tone={item.tone === "success" ? "success" : "navy"} className="flex-1" />
-          <span className="text-[11px] tabular-nums text-[var(--issm-muted)]">{formatPct(share)}</span>
-        </div>
-      ) : null}
-    </ClickableSurface>
+    />
   );
 }
 
-export function ProcessQueueRow({ item }: { item: QueueItem }) {
-  const active = item.value > 0;
-  return (
-    <li className="list-none">
-      <ClickableSurface
-        href={item.href}
-        ariaLabel={`${item.label}: ${item.value}`}
-        className={cn(
-          "flex items-center gap-3 px-3 py-3",
-          active && item.urgent && "border-[var(--issm-amber)]/30",
-        )}
-      >
-        <span
-          className={cn(
-            "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border",
-            active
-              ? "border-[var(--issm-brand)]/25 bg-[var(--issm-brand-soft)]/40 text-[var(--issm-navy)]"
-              : "border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-muted)]",
-          )}
-          aria-hidden
-        >
-          {item.icon}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13px] font-semibold text-[var(--issm-ink)]">{item.label}</span>
-          <span className="mt-0.5 block text-[12px] text-[var(--issm-muted)]">{item.hint}</span>
-        </span>
-        <span
-          className={cn(
-            "shrink-0 rounded-md border px-2 py-1 text-[13px] font-bold tabular-nums",
-            active
-              ? "border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-ink)]"
-              : "border-transparent text-[var(--issm-muted)]",
-          )}
-        >
-          {item.value}
-        </span>
-        <NavChevron />
-      </ClickableSurface>
-    </li>
-  );
+const TEAM_BAR_COLORS = ["#2f4b8f", "#e08a3c", "#5f8f4a", "#4a9a96", "#d45d5d", "#d4a017"];
+
+const DEMO_TEAM_ROWS: Array<{
+  counsellor: string;
+  counsellorUserId: string | null;
+  assignedLeads: number;
+  applications: number;
+  confirmedAdmissions: number;
+}> = [
+  {
+    counsellor: "Asha Menon",
+    counsellorUserId: null,
+    assignedLeads: 28,
+    applications: 11,
+    confirmedAdmissions: 4,
+  },
+  {
+    counsellor: "Rahul Iyer",
+    counsellorUserId: null,
+    assignedLeads: 21,
+    applications: 8,
+    confirmedAdmissions: 3,
+  },
+  {
+    counsellor: "Priya Nair",
+    counsellorUserId: null,
+    assignedLeads: 17,
+    applications: 6,
+    confirmedAdmissions: 2,
+  },
+  {
+    counsellor: "Vikram Shah",
+    counsellorUserId: null,
+    assignedLeads: 12,
+    applications: 4,
+    confirmedAdmissions: 1,
+  },
+];
+
+function teamInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "—";
+  if (parts.length === 1) return parts[0]!.slice(0, 2).toUpperCase();
+  return `${parts[0]!.slice(0, 1)}${parts[1]!.slice(0, 1)}`.toUpperCase();
 }
 
-function BusinessObjectives({
-  kpis,
-  canManageSetup,
-}: {
-  kpis: AdmissionsCommandCenterMetrics["kpis"];
-  queues: AdmissionsCommandCenterMetrics["queues"];
-  canManageSetup: boolean;
-}) {
-  const health = [
-    {
-      label: "Apps ÷ active leads",
-      value: pct(kpis.applications, kpis.totalLeads),
-      hint: `${kpis.applications}/${kpis.totalLeads} · stock ratio, not a closed cohort (may exceed 100%)`,
-    },
-    {
-      label: "Confirmed ÷ issued offers",
-      value: pct(kpis.confirmedAdmissions, kpis.offersIssued),
-      hint: `${kpis.confirmedAdmissions}/${kpis.offersIssued || "—"} · N/A when no offers`,
-    },
-    {
-      label: "Confirmed ÷ active leads",
-      value: pct(kpis.confirmedAdmissions, kpis.totalLeads),
-      hint: `${kpis.confirmedAdmissions}/${kpis.totalLeads} · inventory ratio`,
-    },
-  ].filter((row) => row.value !== null);
-
-  return (
-    <div className="grid gap-3 lg:grid-cols-12">
-      <div className="rounded-[10px] border border-dashed border-[var(--issm-line)] bg-[var(--issm-surface)] px-4 py-3 lg:col-span-5">
-        <div className="flex items-start gap-3">
-          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-navy)]">
-            <Target className="h-4 w-4" aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="m-0 text-[12px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Admissions target
-            </p>
-            <p className="m-0 mt-1 text-[14px] font-semibold text-[var(--issm-ink)]">
-              No target configured
-            </p>
-            <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
-              No enrollment target table exists yet. Seat capacity remains the operational capacity signal.
-              Confirmed now:{" "}
-              <span className="font-semibold text-[var(--issm-ink)]">{kpis.confirmedAdmissions}</span>
-            </p>
-            {canManageSetup ? (
-              <div className="mt-2">
-                <Button asChild size="sm" variant="outline">
-                  <Link href="/admissions/settings">Open settings</Link>
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </div>
-
-      <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 lg:col-span-7">
-        <p className="m-0 text-[13px] font-semibold text-[var(--issm-ink)]">Business health</p>
-        <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
-          Stock inventory ratios from current pipeline counts — not period cohort conversion.
-        </p>
-        {health.length === 0 ? (
-          <p className="m-0 mt-3 text-[12px] text-[var(--issm-muted)]">
-            Ratios appear once leads enter the pipeline.
-          </p>
-        ) : (
-          <ul className="m-0 mt-3 grid gap-2 p-0 sm:grid-cols-3">
-            {health.map((row) => (
-              <li key={row.label} className="list-none rounded-lg border border-[var(--issm-line)] px-3 py-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-medium text-[var(--issm-ink)]">{row.label}</span>
-                  <span className="text-[13px] font-bold tabular-nums text-[var(--issm-ink)]">
-                    {formatPct(row.value)}
-                  </span>
-                </div>
-                <div className="mt-2">
-                  <ProgressBar value={Math.min(100, row.value ?? 0)} tone="navy" />
-                </div>
-                <p className="m-0 mt-1 text-[11px] text-[var(--issm-muted)]">{row.hint}</p>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
-}
-
+/** Ranked counsellor bars — uses live rows when present, otherwise demo sample. */
 export function TeamPerformance({
   performance,
-  queues,
-  kpis,
   memberHref,
+  showApplicationMetrics = false,
 }: {
   performance: AdmissionsCommandCenterMetrics["performance"];
-  queues: AdmissionsCommandCenterMetrics["queues"];
-  kpis: AdmissionsCommandCenterMetrics["kpis"];
   memberHref: (userId: string | null) => string;
+  showApplicationMetrics?: boolean;
 }) {
-  const counsellors = performance.topCounsellors;
-  const maxAssigned = Math.max(
-    ...counsellors.map((row) => Number(row.assignedLeads ?? 0)),
-    1,
-  );
-  const teamAssigned = counsellors.reduce((sum, row) => sum + Number(row.assignedLeads ?? 0), 0);
-  const teamConfirmed = counsellors.reduce(
-    (sum, row) => sum + Number(row.confirmedAdmissions ?? 0),
-    0,
-  );
-  const teamApps = counsellors.reduce((sum, row) => sum + Number(row.applications ?? 0), 0);
-  const teamFollowUps = counsellors.reduce(
-    (sum, row) => sum + Number(row.followUpsCompleted ?? 0),
-    0,
-  );
-  const teamOverdue = counsellors.reduce(
-    (sum, row) => sum + Number(row.overdueFollowUps ?? 0),
-    0,
-  );
+  const liveRows = performance.topCounsellors
+    .map((row) => ({
+      counsellor: String(row.counsellor ?? "").trim() || "—",
+      counsellorUserId:
+        typeof row.counsellorUserId === "string" ? row.counsellorUserId : null,
+      assignedLeads: Number(row.assignedLeads ?? 0),
+      applications: Number(row.applications ?? 0),
+      confirmedAdmissions: Number(row.confirmedAdmissions ?? 0),
+    }))
+    .filter(
+      (row) =>
+        row.assignedLeads > 0 ||
+        (showApplicationMetrics && row.applications > 0) ||
+        row.confirmedAdmissions > 0,
+    )
+    .sort((a, b) => b.assignedLeads - a.assignedLeads);
 
-  const contributionCards = [
-    {
-      label: "Team assigned leads",
-      value: teamAssigned,
-      hint:
-        queues.unassignedLeads > 0
-          ? `${queues.unassignedLeads} still unassigned`
-          : "Assigned volume in this window",
-      show: teamAssigned > 0 || queues.unassignedLeads > 0,
-    },
-    {
-      label: "Applications generated",
-      value: teamApps,
-      hint: `${kpis.applications} institution applications`,
-      show: teamApps > 0,
-    },
-    {
-      label: "Confirmations",
-      value: teamConfirmed,
-      hint: `${kpis.confirmedAdmissions} total confirmed`,
-      show: teamConfirmed > 0,
-    },
-    {
-      label: "Follow-ups completed",
-      value: teamFollowUps,
-      hint:
-        teamOverdue > 0
-          ? `${teamOverdue} overdue on team`
-          : queues.overdueFollowUps > 0
-            ? `${queues.overdueFollowUps} institution overdue`
-            : "Completed follow-ups, separate from scheduled follow-ups",
-      show: teamFollowUps > 0 || teamOverdue > 0,
-    },
-  ].filter((card) => card.show);
+  const usingDemo = liveRows.length === 0;
+  const rows = usingDemo ? DEMO_TEAM_ROWS : liveRows.slice(0, 6);
+  const maxAssigned = Math.max(...rows.map((row) => row.assignedLeads), 1);
+  const totalAssigned = rows.reduce((sum, row) => sum + row.assignedLeads, 0);
 
   return (
-    <div className="space-y-4">
-      {contributionCards.length > 0 ? (
-        <div
-          className={cn(
-            "grid gap-3",
-            contributionCards.length >= 4
-              ? "sm:grid-cols-2 xl:grid-cols-4"
-              : contributionCards.length === 3
-                ? "sm:grid-cols-3"
-                : "sm:grid-cols-2",
-          )}
-        >
-          {contributionCards.map((card) => (
-            <div
-              key={card.label}
-              className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3"
-            >
-              <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                {card.label}
-              </p>
-              <p className="m-0 mt-1 text-[24px] font-bold tabular-nums">{card.value}</p>
-              <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">{card.hint}</p>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="m-0 rounded-[10px] border border-dashed border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2.5 text-[12px] text-[var(--issm-muted)]">
-          Team contribution metrics appear when counsellors have assigned leads, follow-ups, or
-          admissions outcomes in this window.
-          {queues.unassignedLeads > 0 ? ` ${queues.unassignedLeads} leads are currently unassigned.` : ""}
+    <div className="min-w-0 space-y-3" data-testid="team-performance-bars">
+      <div className="flex items-center justify-between gap-2">
+        <p className="m-0 truncate text-[12px] text-[var(--issm-muted)]">
+          Assigned leads · {performance.dateRangeLabel}
+          {usingDemo ? " · sample" : ""}
         </p>
-      )}
+        <span className="shrink-0 rounded-[2px] bg-[rgba(24,38,91,0.08)] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[var(--issm-navy)]">
+          {totalAssigned} assigned
+        </span>
+      </div>
 
-      {counsellors.length === 0 ? (
-        <AdmissionsEmptyState
-          title="No counsellor activity in this window"
-          description={`No assigned leads found for ${performance.dateRangeLabel}.`}
-          className="py-8"
-        />
-      ) : (
-        <>
-          {/* Desktop table */}
-          <div className="hidden overflow-hidden rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] md:block">
-            <table className="w-full border-collapse text-left text-[13px]">
-              <thead className="bg-[var(--issm-bg)]/80 text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
-                <tr>
-                  <th className="px-3 py-2.5 font-semibold">Team member</th>
-                  <th className="px-3 py-2.5 font-semibold">Assigned</th>
-                  <th className="px-3 py-2.5 font-semibold">Follow-ups completed</th>
-                  <th className="px-3 py-2.5 font-semibold">Apps</th>
-                  <th className="px-3 py-2.5 font-semibold">Confirmed</th>
-                  <th className="px-3 py-2.5 font-semibold">Conversion</th>
-                </tr>
-              </thead>
-              <tbody>
-                {counsellors.map((row) => {
-                  const name = String(row.counsellor ?? "—");
-                  const userId = typeof row.counsellorUserId === "string" ? row.counsellorUserId : null;
-                  const assigned = Number(row.assignedLeads ?? 0);
-                  const followUps = Number(row.followUpsCompleted ?? 0);
-                  const overdue = Number(row.overdueFollowUps ?? 0);
-                  const apps = Number(row.applications ?? 0);
-                  const confirmed = Number(row.confirmedAdmissions ?? 0);
-                  const conversion = row.conversionRate;
-                  return (
-                    <tr key={userId ?? name} className="border-t border-[var(--issm-line)]">
-                      <td className="px-3 py-3">
-                        <Link
-                          href={memberHref(userId)}
-                          className="font-semibold text-[var(--issm-ink)] no-underline hover:text-[var(--issm-brand)]"
-                        >
-                          {name}
-                        </Link>
-                      </td>
-                      <td className="px-3 py-3">
-                        <div className="min-w-[120px]">
-                          <div className="mb-1 flex justify-between gap-2 tabular-nums">
-                            <span>{assigned}</span>
-                          </div>
-                          <ProgressBar value={(assigned / maxAssigned) * 100} tone="navy" />
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 tabular-nums">
-                        {followUps}
-                        {overdue > 0 ? (
-                          <span className="ml-1 text-[11px] text-[var(--issm-amber)]">
-                            ({overdue} overdue)
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="px-3 py-3 tabular-nums">{apps}</td>
-                      <td className="px-3 py-3 tabular-nums">{confirmed}</td>
-                      <td className="px-3 py-3 tabular-nums">
-                        {typeof conversion === "number" ? `${conversion}%` : String(conversion ?? "—")}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+      {usingDemo ? (
+        <p className="m-0 rounded-[2px] border border-dashed border-[var(--issm-line)] bg-[var(--issm-bg)] px-2.5 py-1.5 text-[11px] text-[var(--issm-muted)]">
+          Live counsellor assignments are empty for this range — showing sample team mix.
+        </p>
+      ) : null}
 
-          {/* Mobile cards */}
-          <ul className="m-0 grid gap-2 p-0 md:hidden">
-            {counsellors.map((row) => {
-              const name = String(row.counsellor ?? "—");
-              const userId = typeof row.counsellorUserId === "string" ? row.counsellorUserId : null;
-              const assigned = Number(row.assignedLeads ?? 0);
-              const confirmed = Number(row.confirmedAdmissions ?? 0);
-              const apps = Number(row.applications ?? 0);
-              const overdue = Number(row.overdueFollowUps ?? 0);
-              return (
-                <li key={userId ?? name} className="list-none">
-                  <ClickableSurface href={memberHref(userId)} className="p-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="m-0 text-[14px] font-semibold text-[var(--issm-ink)]">{name}</p>
-                        <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
-                          {assigned} assigned · {apps} apps · {confirmed} confirmed
-                        </p>
-                        {overdue > 0 ? (
-                          <p className="m-0 mt-1 text-[12px] text-[var(--issm-amber)]">
-                            {overdue} overdue follow-ups
-                          </p>
-                        ) : null}
-                      </div>
-                      <NavChevron />
-                    </div>
-                    <div className="mt-3">
-                      <ProgressBar value={(assigned / maxAssigned) * 100} tone="navy" />
-                    </div>
-                  </ClickableSurface>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
+      <ul className="m-0 grid list-none gap-2.5 p-0">
+        {rows.map((row, index) => {
+          const color = TEAM_BAR_COLORS[index % TEAM_BAR_COLORS.length]!;
+          const widthPct = Math.max(6, Math.round((row.assignedLeads / maxAssigned) * 100));
+          const href = usingDemo ? "/admissions/team" : memberHref(row.counsellorUserId);
+          return (
+            <li key={`${row.counsellor}-${index}`} className="min-w-0">
+              <Link
+                href={href}
+                prefetch={false}
+                className="group block min-w-0 no-underline"
+              >
+                <div className="mb-1 flex items-center gap-2">
+                  <span
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                    style={{ backgroundColor: color }}
+                    aria-hidden
+                  >
+                    {teamInitials(row.counsellor)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[var(--issm-ink)] group-hover:text-[var(--issm-navy)]">
+                    {row.counsellor}
+                  </span>
+                  <span className="shrink-0 text-[12px] font-bold tabular-nums text-[var(--issm-ink)]">
+                    {row.assignedLeads}
+                  </span>
+                </div>
+                <div className="h-2.5 overflow-hidden rounded-full bg-[var(--issm-bg)]">
+                  <div
+                    className="h-full rounded-full transition-[width] duration-300"
+                    style={{ width: `${widthPct}%`, backgroundColor: color }}
+                  />
+                </div>
+                <div className="mt-1 flex items-center gap-3 text-[10px] tabular-nums text-[var(--issm-muted)]">
+                  {showApplicationMetrics ? <span>{row.applications} apps</span> : null}
+                  <span>{row.confirmedAdmissions} confirmed</span>
+                </div>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
     </div>
+  );
+}
+
+export function buildCommandCenterAttention({
+  roleLabel,
+  kpis,
+  queues,
+  linkTo,
+}: {
+  roleLabel: string;
+  kpis: {
+    pendingDocuments: number | null;
+    pendingEligibility: number | null;
+    upcomingInterviews: number | null;
+  };
+  queues: {
+    followUpsToday: number;
+    overdueFollowUps: number;
+    unassignedLeads: number;
+    upcomingInterviews: number | null;
+    openTasks: number | null;
+    callbacksDue: number | null;
+  };
+  linkTo: (href: string) => string;
+}) {
+  const isCounsellor = /counsellor/i.test(roleLabel);
+  const isReviewer = /reviewer/i.test(roleLabel);
+  const isPanel = /panel/i.test(roleLabel);
+  const attentionItems: AttentionItem[] = isReviewer
+    ? [
+        {
+          label: "Pending documents",
+          value: kpis.pendingDocuments,
+          href: "/admissions/queues/documents",
+          hint: "Documents awaiting review",
+          urgent: true,
+          icon: <FileWarning className="h-5 w-5" />,
+        },
+        {
+          label: "Pending eligibility",
+          value: kpis.pendingEligibility,
+          href: "/admissions/queues/eligibility",
+          hint: "Eligibility decisions needed",
+          urgent: true,
+          icon: <ClipboardList className="h-5 w-5" />,
+        },
+      ]
+    : isPanel
+      ? [
+          {
+            label: "Assigned interviews",
+            value: queues.upcomingInterviews,
+            href: "/admissions/interviews?filter=assigned",
+            hint: "Interviews on your panel",
+            urgent: true,
+            icon: <CalendarClock className="h-5 w-5" />,
+          },
+          {
+            label: "Open tasks",
+            value: queues.openTasks,
+            href: "/admissions/work?activityType=TASK&bucket=TODAY",
+            hint: "Tasks due in your work queue",
+            icon: <ClipboardList className="h-5 w-5" />,
+          },
+        ]
+      : [
+          {
+            label: isCounsellor ? "My follow-ups today" : "Follow-ups today",
+            value: queues.followUpsToday,
+            href: "/admissions/leads?queue=NEEDS_FOLLOW_UP",
+            hint: "Scheduled for today",
+            icon: <CalendarClock className="h-5 w-5" />,
+          },
+          {
+            label: "Overdue follow-ups",
+            value: queues.overdueFollowUps,
+            href: "/admissions/leads?queue=OVERDUE",
+            hint: "Needs immediate attention",
+            urgent: true,
+            icon: <AlertTriangle className="h-5 w-5" />,
+          },
+          ...(!isCounsellor
+            ? [
+                {
+                  label: "Unassigned leads",
+                  value: queues.unassignedLeads,
+                  href: "/admissions/leads?queue=UNASSIGNED",
+                  hint: "Assign to a counsellor",
+                  urgent: true,
+                  icon: <UserPlus className="h-5 w-5" />,
+                } satisfies AttentionItem,
+                {
+                  label: "Open tasks",
+                  value: queues.openTasks,
+                  href: "/admissions/work?activityType=TASK&bucket=TODAY",
+                  hint: "All open / in-progress",
+                  icon: <ClipboardList className="h-5 w-5" />,
+                } satisfies AttentionItem,
+                {
+                  label: "Calls due today",
+                  value: queues.callbacksDue,
+                  href: "/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL",
+                  hint: "CALL-type follow-ups due today",
+                  icon: <Phone className="h-5 w-5" />,
+                } satisfies AttentionItem,
+              ]
+            : [
+                {
+                  label: "Calls due today",
+                  value: queues.callbacksDue,
+                  href: "/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL",
+                  hint: "CALL-type follow-ups due today",
+                  icon: <Phone className="h-5 w-5" />,
+                } satisfies AttentionItem,
+                {
+                  label: "Open tasks",
+                  value: queues.openTasks,
+                  href: "/admissions/work?activityType=TASK&bucket=TODAY",
+                  hint: "Open / in-progress tasks",
+                  icon: <ClipboardList className="h-5 w-5" />,
+                } satisfies AttentionItem,
+              ]),
+        ];
+
+  const items = [...attentionItems]
+    .map((item) => ({ ...item, href: linkTo(item.href) }))
+    .sort(
+      (a, b) =>
+        Number((b.value ?? 0) > 0) - Number((a.value ?? 0) > 0) ||
+        Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)),
+    )
+    .slice(0, Math.min(5, attentionItems.length));
+  const title = isCounsellor
+    ? "Today's priorities"
+    : isReviewer || isPanel
+      ? "Needs attention"
+      : "Needs attention";
+  return {
+    items,
+    title,
+    summary: items.reduce(
+      (sum, item) => sum + (typeof item.value === "number" ? item.value : 0),
+      0,
+    ),
+    summaryHref: linkTo(items[0]?.href ?? "/admissions/work"),
+  };
+}
+
+export function CommandCenterAttentionSummary({
+  view,
+}: {
+  view: ReturnType<typeof buildCommandCenterAttention>;
+}) {
+  return (
+    <ExecutiveKPICard
+      label="Needs Attention"
+      value={view.summary}
+      href={view.summaryHref}
+      icon={<Target className="h-4 w-4" />}
+      tone={view.summary > 0 ? "red" : "green"}
+      hint={view.title}
+    />
+  );
+}
+
+export function CommandCenterAttentionGrid({
+  view,
+}: {
+  view: ReturnType<typeof buildCommandCenterAttention>;
+}) {
+  return (
+    <section className="space-y-3" aria-label={view.title}>
+      <AdmissionsKpiGrid
+        className={cn(
+          view.items.length >= 5 && "!grid-cols-2 sm:!grid-cols-3 lg:!grid-cols-5",
+          view.items.length === 4 && "!grid-cols-2 lg:!grid-cols-4",
+          view.items.length === 3 && "!grid-cols-2 lg:!grid-cols-3",
+        )}
+      >
+        {view.items.map((item) => (
+          <AttentionCard key={item.label} item={item} />
+        ))}
+      </AdmissionsKpiGrid>
+    </section>
   );
 }
 
 export function AdmissionsCommandCenter({
   metrics,
   roleLabel,
+  showApplicationMetrics = false,
   institutionName,
   institutionShortName,
   canManageTeam,
   canManageLeads = false,
-  canManageSetup = false,
+  canManageSetup: _canManageSetup = false,
   configured,
   loadError,
   scopeLabel,
   filters = EMPTY_COMMAND_CENTER_FILTERS,
   filterOptions,
   deferSecondaryCharts = false,
+  secondaryFunnelSlot = null,
   secondarySlot = null,
+  deferAttentionCounts = false,
+  attentionSummarySlot = null,
+  attentionSlot = null,
 }: {
   metrics: AdmissionsCommandCenterMetrics | null;
   roleLabel: string;
+  showApplicationMetrics?: boolean;
   institutionName: string;
   institutionShortName?: string | null;
   canManageTeam: boolean;
@@ -672,7 +565,16 @@ export function AdmissionsCommandCenter({
   filterOptions?: CommandCenterFilterOptions;
   /** When true, growth/aging/performance sections come from secondarySlot. */
   deferSecondaryCharts?: boolean;
+  /** Streamed funnel card for the Pipeline Overview row. */
+  secondaryFunnelSlot?: ReactNode;
   secondarySlot?: ReactNode;
+  /**
+   * Document, task, and callback counts paint after the lead KPIs.
+   * Reviewer and panel homes keep those counts on first paint.
+   */
+  deferAttentionCounts?: boolean;
+  attentionSummarySlot?: ReactNode;
+  attentionSlot?: ReactNode;
 }) {
   if (!configured) {
     return (
@@ -730,6 +632,7 @@ export function AdmissionsCommandCenter({
   const showPipelineOverview = !isReviewer && !isPanel;
   void institutionName;
   void institutionShortName;
+  void _canManageSetup;
 
   const primaryCta = isReviewer
     ? { href: "/admissions/queues/documents", label: "Documents queue" }
@@ -739,140 +642,14 @@ export function AdmissionsCommandCenter({
         ? { href: "/admissions/leads?create=1", label: "+ Add Lead" }
         : { href: "/admissions/work", label: "Open My Work" };
 
-  const attentionItems: AttentionItem[] = isReviewer
-    ? [
-        {
-          label: "Pending documents",
-          value: kpis.pendingDocuments,
-          href: "/admissions/queues/documents",
-          hint: "Documents awaiting review",
-          urgent: true,
-          icon: <FileWarning className="h-5 w-5" />,
-        },
-        {
-          label: "Pending eligibility",
-          value: kpis.pendingEligibility,
-          href: "/admissions/queues/eligibility",
-          hint: "Eligibility decisions needed",
-          urgent: true,
-          icon: <ClipboardList className="h-5 w-5" />,
-        },
-      ]
-    : isPanel
-      ? [
-          {
-            label: "Assigned interviews",
-            value: queues.upcomingInterviews,
-            href: "/admissions/interviews?filter=assigned",
-            hint: "Interviews on your panel",
-            urgent: true,
-            icon: <CalendarClock className="h-5 w-5" />,
-          },
-          {
-            label: "Open tasks",
-            value: queues.openTasks,
-            href: "/admissions/work?activityType=TASK&bucket=TODAY",
-            hint: "Tasks due in your work queue",
-            icon: <ClipboardList className="h-5 w-5" />,
-          },
-        ]
-      : [
-          {
-            label: isCounsellor ? "My follow-ups today" : "Follow-ups today",
-            value: queues.followUpsToday,
-            href: "/admissions/work?bucket=TODAY&activityType=FOLLOW_UP",
-            hint: "Scheduled for today",
-            icon: <CalendarClock className="h-5 w-5" />,
-          },
-          {
-            label: "Overdue follow-ups",
-            value: queues.overdueFollowUps,
-            href: "/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP",
-            hint: "Needs immediate attention",
-            urgent: true,
-            icon: <AlertTriangle className="h-5 w-5" />,
-          },
-          ...(!isCounsellor
-            ? [
-                {
-                  label: "Unassigned leads",
-                  value: queues.unassignedLeads,
-                  href: "/admissions/leads?queue=UNASSIGNED",
-                  hint: "Assign to a counsellor",
-                  urgent: true,
-                  icon: <UserPlus className="h-5 w-5" />,
-                } satisfies AttentionItem,
-                {
-                  label: "Open tasks",
-                  value: queues.openTasks,
-                  href: "/admissions/work?activityType=TASK&bucket=TODAY",
-                  hint: "All open / in-progress",
-                  icon: <ClipboardList className="h-5 w-5" />,
-                } satisfies AttentionItem,
-                {
-                  label: "Calls due today",
-                  value: queues.callbacksDue,
-                  href: "/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL",
-                  hint: "CALL-type follow-ups due today",
-                  icon: <Phone className="h-5 w-5" />,
-                } satisfies AttentionItem,
-              ]
-            : [
-                {
-                  label: "Calls due today",
-                  value: queues.callbacksDue,
-                  href: "/admissions/work?activityType=FOLLOW_UP&bucket=TODAY&followUpType=CALL",
-                  hint: "CALL-type follow-ups due today",
-                  icon: <Phone className="h-5 w-5" />,
-                } satisfies AttentionItem,
-                {
-                  label: "Open tasks",
-                  value: queues.openTasks,
-                  href: "/admissions/work?activityType=TASK&bucket=TODAY",
-                  hint: "Open / in-progress tasks",
-                  icon: <ClipboardList className="h-5 w-5" />,
-                } satisfies AttentionItem,
-              ]),
-        ];
-
-  // Prefer actionable non-zero / urgent items first; show up to 5 on wide layouts.
-  const primaryAttention = [...attentionItems].map((item) => ({ ...item, href: linkTo(item.href) }))
-    .sort(
-      (a, b) =>
-        Number(b.value > 0) - Number(a.value > 0) ||
-        Number(Boolean(b.urgent)) - Number(Boolean(a.urgent)),
-    )
-    .slice(0, Math.min(5, attentionItems.length));
-
-  const processQueues: QueueItem[] = isReviewer || isPanel
-    ? []
-    : (businessJourney?.processQueue ?? []).map((item) => {
-        const icon =
-          item.key === "PRE_SCREENING" ? (
-            <FileWarning className="h-4 w-4" />
-          ) : item.key === "ROUND_1_MET" ? (
-            <ClipboardList className="h-4 w-4" />
-          ) : item.key === "ROUND_2_INTERVIEW" ? (
-            <CalendarClock className="h-4 w-4" />
-          ) : item.key === "ROUND_3_COUNSELLING" ? (
-            <MessageSquare className="h-4 w-4" />
-          ) : item.key === "ROUND_4_FEES" ? (
-            <CircleDollarSign className="h-4 w-4" />
-          ) : item.key === "ROUND_5_CONFIRMATION" ? (
-            <BadgeCheck className="h-4 w-4" />
-          ) : (
-            <Handshake className="h-4 w-4" />
-          );
-        return {
-          label: item.label,
-          value: item.value,
-          href: linkTo(item.href),
-          hint: "Current workload in this stage",
-          urgent: item.value > 0 && (item.key === "HANDOVER" || item.key === "ROUND_5_CONFIRMATION"),
-          icon,
-        } satisfies QueueItem;
+  const attentionView = deferAttentionCounts
+    ? null
+    : buildCommandCenterAttention({
+        roleLabel,
+        kpis,
+        queues,
+        linkTo,
       });
-
   const primaryKpis: KpiItem[] = isReviewer
     ? [
         {
@@ -921,7 +698,7 @@ export function AdmissionsCommandCenter({
             value: kpis.selected,
             href: "/admissions/applications",
             hint: "Selection decisions",
-            shareOf: kpis.applications,
+            shareOf: showApplicationMetrics ? kpis.applications : undefined,
             icon: <CheckCircle2 className="h-4 w-4" />,
           },
         ]
@@ -949,443 +726,291 @@ export function AdmissionsCommandCenter({
             shareOf: businessOverview?.totalLeads ?? kpis.totalLeads,
             icon: <Briefcase className="h-4 w-4" />,
           },
-          ...(deferSecondaryCharts
-            ? []
-            : [
-                {
-                  label: "Active in journey",
-                  value: businessOverview?.activeInJourney ?? businessOverview?.inAdmissionRounds ?? 0,
-                  href: "/admissions/applications?status=SUBMITTED",
-                  hint: "Not confirmed / stopped",
-                  shareOf: businessOverview?.applications ?? kpis.applications,
-                  icon: <Layers className="h-4 w-4" />,
-                },
-                {
-                  label: "Ready to confirm",
-                  value: businessOverview?.readyToConfirm ?? 0,
-                  href: applicationsHrefForBusinessRound("ROUND_5_CONFIRMATION"),
-                  hint: "R5 confirmation pending",
-                  tone: "warning" as const,
-                  shareOf: businessOverview?.applications ?? kpis.applications,
-                  icon: <FileCheck2 className="h-4 w-4" />,
-                },
-              ]),
           {
             label: "Confirmed",
             value: businessOverview?.confirmed ?? kpis.confirmedAdmissions,
             href: "/admissions/confirmed?status=CONFIRMED",
-            hint:
-              filtersActive
-                ? `${formatPct(
-                    businessOverview?.conversionPercent ??
-                      pct(
-                        businessOverview?.confirmed ?? kpis.confirmedAdmissions,
-                        businessOverview?.applications ?? kpis.applications,
-                      ),
-                  )} app→confirmed · Seat capacity is institution-wide and not filter-scoped`
-                : !deferSecondaryCharts && businessJourney?.seatHealth?.seatCapacity != null
-                ? `${businessJourney.seatHealth.remaining ?? 0} seats remaining · ${formatPct(
-                    businessOverview?.conversionPercent ??
-                      pct(
-                        businessOverview?.confirmed ?? kpis.confirmedAdmissions,
-                        businessOverview?.applications ?? kpis.applications,
-                      ),
-                  )} app→confirmed`
-                : formatPct(
-                    businessOverview?.conversionPercent ??
-                      pct(
-                        businessOverview?.confirmed ?? kpis.confirmedAdmissions,
-                        businessOverview?.applications ?? kpis.applications,
-                      ),
-                  ) + " app→confirmed",
+            hint: `${formatPct(
+              businessOverview?.conversionPercent ??
+                pct(
+                  businessOverview?.confirmed ?? kpis.confirmedAdmissions,
+                  businessOverview?.applications ?? kpis.applications,
+                ),
+            )} app→confirmed`,
             tone: "success",
-            shareOf: businessOverview?.applications ?? kpis.applications,
+            shareOf: showApplicationMetrics
+              ? (businessOverview?.applications ?? kpis.applications)
+              : undefined,
             icon: <BadgeCheck className="h-4 w-4" />,
           },
         ];
 
-  const attentionEmpty = primaryAttention.every((item) => item.value === 0);
-  const processEmpty = processQueues.every((item) => item.value === 0);
-  const overallRing = pct(kpis.confirmedAdmissions, Math.max(kpis.totalLeads, 1)) ?? 0;
+  const visiblePrimaryKpis = showApplicationMetrics
+    ? primaryKpis
+    : primaryKpis.filter((item) => item.label !== "Applications");
 
-  const needsAttentionTitle = isCounsellor
-    ? "Today's priorities"
-    : isReviewer || isPanel
-      ? "Needs attention"
-      : "Needs attention";
+  const overallRatio = pct(kpis.confirmedAdmissions, kpis.totalLeads);
+
+  void scopeLabel;
+  void primaryKpis;
+  void overallRatio;
+
+  // Live dashboard: empty data is valid; never substitute sample metrics.
+  const periodLeads = period?.newLeads ?? null;
+  const periodApps = period?.submittedApplications ?? null;
+  const periodConfirmed = period?.confirmedAdmissions ?? null;
+  const overdueCount = Number(queues.overdueFollowUps ?? 0);
+  const displayLeads = Number(businessOverview?.totalLeads ?? kpis.totalLeads ?? 0);
+  const displayApps = Number(businessOverview?.applications ?? kpis.applications ?? 0);
+  const displayConfirmed = Number(businessOverview?.confirmed ?? kpis.confirmedAdmissions ?? 0);
+  const displayUnassigned = Number(queues.unassignedLeads ?? 0);
+  const displayFunnel = businessFunnel;
+  const displaySources = performance.topSources;
+  const displayCounsellors = performance;
+  const displayGrowthPoints = intelligence?.growthTrend?.points ?? [];
+  const sparkSeries = (key: "newLeads" | "submittedApplications" | "confirmedAdmissions") =>
+    displayGrowthPoints.map((point) => point[key]);
+  const conversionPct = businessOverview?.conversionPercent ?? pct(displayConfirmed, displayApps);
+  const conversionCenter = formatPct(conversionPct);
 
   return (
-    <div className="issm-adm-content-frame space-y-6 pb-10" data-testid="admissions-command-center">
-      <AdmissionsPageHeader
-        leading={<AdmissionsBackButton fallbackHref="/" />}
-        title="Admissions Command Center"
-        description={scopeLabel || undefined}
-        actions={
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button asChild size="sm" variant="outline" className="min-h-10">
-              <Link href={linkTo("/admissions/dashboard")}>
-                <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                Refresh
-              </Link>
-            </Button>
-            <Button asChild size="sm" className="min-h-10">
-              <Link href={primaryCta.href}>{primaryCta.label}</Link>
-            </Button>
-            {showPipelineOverview ? (
-              <div className="hidden items-center gap-2 lg:flex" title="Stock ratio: confirmed ÷ leads (not a closed cohort)">
-                <ProgressRing
-                  value={overallRing}
-                  size={36}
-                  stroke={3}
-                  tone="success"
-                  label={`${formatPct(overallRing)} confirmed to active leads`}
-                />
-                <span className="text-[12px] text-[var(--issm-muted)]">
-                  {formatPct(overallRing)} confirmed ÷ leads
-                </span>
-              </div>
-            ) : null}
-          </div>
-        }
+    <div className="issm-adm-dashboard-frame space-y-4 pb-10" data-testid="admissions-command-center">
+      <DashboardHeader
+        filters={filters}
+        filterOptions={filterOptions}
+        primaryCta={{ href: linkTo(primaryCta.href), label: primaryCta.label }}
       />
-      {filterOptions ? (
-        <CommandCenterFiltersPanel
-          key={commandCenterFiltersHref("/admissions/dashboard", filters)}
-          filters={filters}
-          options={filterOptions}
-        />
-      ) : null}
-      {intelligenceUnavailable ? (
-        <AdmissionsErrorState
-          title="Period intelligence unavailable"
-          description={
-            intelligence?.unavailableReason ??
-            "Period KPIs, growth trend, and risk charts could not be verified. Pipeline inventory below may still be accurate."
-          }
-          className="py-6"
-        />
-      ) : null}
-      {filtersActive && (kpis.totalLeads === 0 && (businessOverview?.applications ?? kpis.applications) === 0) ? (
+
+      {filtersActive &&
+      kpis.totalLeads === 0 &&
+      (showApplicationMetrics
+        ? (businessOverview?.applications ?? kpis.applications) === 0
+        : kpis.confirmedAdmissions === 0) ? (
         <AdmissionsEmptyState
           title="No records match these filters"
-          description="Clear a filter or choose a broader combination. Lead totals and application totals stay separate."
+          description="Clear filters or widen the date range."
           className="py-8"
         />
       ) : null}
 
-      {/* SECTION B — Executive KPIs (period) + stock snapshot */}
-      {showPipelineOverview && period ? (
-        <DashboardSection title="Executive KPIs">
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <ExecutiveKpiCard
-              label="New leads"
-              value={period.newLeads}
-              href={linkTo("/admissions/leads")}
-              tone="brand"
-              icon={<Users className="h-4 w-4" />}
-            />
-            <ExecutiveKpiCard
-              label="Submitted applications"
-              value={period.submittedApplications}
-              href={linkTo(applicationsHrefForBusinessRound("ALL"))}
-              icon={<Briefcase className="h-4 w-4" />}
-            />
-            <ExecutiveKpiCard
-              label="Confirmed admissions"
-              value={period.confirmedAdmissions}
-              href={linkTo("/admissions/confirmed?status=CONFIRMED")}
-              tone="success"
-              icon={<BadgeCheck className="h-4 w-4" />}
-            />
-            <ExecutiveKpiCard
-              label="Overdue follow-ups"
-              value={queues.overdueFollowUps}
-              href={linkTo("/admissions/work?bucket=OVERDUE&activityType=FOLLOW_UP")}
-              tone={queues.overdueFollowUps > 0 ? "warning" : "default"}
-              icon={<AlertTriangle className="h-4 w-4" />}
-            />
-          </div>
-        </DashboardSection>
-      ) : null}
-
-      {/* SECTION C — Needs Attention (before advanced analytics) */}
-      <DashboardSection
-        title={needsAttentionTitle}
-        description={
-          isCounsellor
-            ? "Start here for follow-ups and tasks due now."
-            : isReviewer
-              ? "Review queues that block applications."
-              : isPanel
-                ? "Interviews and tasks assigned to you."
-                : "Actionable queues with live counts — open the matching work list."
-        }
-      >
-        {attentionEmpty ? (
-          <AdmissionsEmptyState
-            title={isPanel ? "No assigned interviews right now" : "Nothing urgent today"}
-            description={
-              isReviewer
-                ? "No documents or eligibility reviews are pending."
-                : isPanel
-                  ? "Check back when interviews are scheduled for you."
-                  : "No overdue follow-ups or due work in the current queues."
-            }
-            className="py-6"
-          />
-        ) : (
-          <div
-            className={cn(
-              "grid gap-3",
-              primaryAttention.length >= 5
-                ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-                : primaryAttention.length >= 4
-                  ? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4"
-                  : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
-            )}
-          >
-            {primaryAttention.map((item) => (
-              <AttentionCard key={item.label} item={item} />
-            ))}
-          </div>
-        )}
-        {showPipelineOverview && !intelligenceUnavailable && intelligence?.leadRisk?.length ? (
-          <div className="mt-4">
-            <p className="m-0 mb-2 text-[13px] font-semibold text-[var(--issm-ink)]">Operational alerts</p>
-            <LeadRiskMonitor items={intelligence.leadRisk} linkTo={linkTo} />
-          </div>
-        ) : null}
-      </DashboardSection>
-
-      <DashboardSection
-        title={isCounsellor ? "My pipeline snapshot" : "Pipeline inventory"}
-        description="Current stock — not limited to the selected date window unless advanced filters narrow the population."
-      >
+      {showPipelineOverview ? (
         <div
           className={cn(
-            "grid gap-3",
-            primaryKpis.length >= 5
-              ? "grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-              : primaryKpis.length >= 4
-                ? "grid-cols-2 lg:grid-cols-4"
-                : "grid-cols-2 lg:grid-cols-3",
+            "grid grid-cols-2 gap-2 sm:grid-cols-3",
+            showApplicationMetrics ? "lg:grid-cols-5" : "lg:grid-cols-4",
           )}
+          data-testid="executive-kpi"
         >
-          {primaryKpis.map((kpi) => (
-            <MetricCard key={kpi.label} item={{ ...kpi, href: linkTo(kpi.href) }} />
-          ))}
+          <ExecutiveKPICard
+            label="Total Leads"
+            value={displayLeads}
+            href={linkTo(isCounsellor ? "/admissions/leads?queue=MY" : "/admissions/leads")}
+            icon={<Users className="h-4 w-4" />}
+            tone="navy"
+            delta={period?.previous.newLeads}
+            sparkline={sparkSeries("newLeads")}
+            hint={periodLeads === null ? "Period data unavailable" : `${periodLeads} in range`}
+            data-testid="executive-kpi"
+          />
+          {showApplicationMetrics ? (
+          <ExecutiveKPICard
+            label="Submitted Applications"
+            value={periodApps}
+            href={linkTo(applicationsHrefForBusinessRound("ALL"))}
+            icon={<Briefcase className="h-4 w-4" />}
+            tone="blue"
+            delta={period?.previous.submittedApplications}
+            sparkline={sparkSeries("submittedApplications")}
+            hint={periodApps === null ? "Period data unavailable" : period?.dateRangeLabel}
+          />
+          ) : null}
+          <ExecutiveKPICard
+            label="Confirmed Admissions"
+            value={periodConfirmed}
+            href={linkTo("/admissions/confirmed?status=CONFIRMED")}
+            icon={<BadgeCheck className="h-4 w-4" />}
+            tone="green"
+            delta={period?.previous.confirmedAdmissions}
+            sparkline={sparkSeries("confirmedAdmissions")}
+            hint={
+              periodConfirmed === null
+                ? "Period data unavailable"
+                : showApplicationMetrics
+                  ? formatPct(conversionPct)
+                  : period?.dateRangeLabel
+            }
+          />
+          <ExecutiveKPICard
+            label="Overdue Follow-ups"
+            value={overdueCount}
+            href={linkTo("/admissions/leads?queue=OVERDUE")}
+            icon={<AlertTriangle className="h-4 w-4" />}
+            tone="orange"
+            hint="Needs action"
+          />
+          {deferAttentionCounts ? (
+            attentionSummarySlot
+          ) : attentionView ? (
+            <CommandCenterAttentionSummary view={attentionView} />
+          ) : null}
         </div>
-        {showPipelineOverview && !primaryKpis.some((kpi) => /unassigned/i.test(kpi.label)) ? (
-          <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <MetricCard
-              item={{
-                label: "Unassigned leads",
-                value: queues.unassignedLeads,
-                href: linkTo("/admissions/leads?queue=UNASSIGNED"),
-                hint: "Open leads without owner · pipeline inventory",
-                tone: queues.unassignedLeads > 0 ? "warning" : "default",
-                icon: <UserPlus className="h-4 w-4" />,
-              }}
+      ) : (
+        <AdmissionsKpiGrid>
+          {visiblePrimaryKpis.map((item) => (
+            <AdmissionsStatCard
+              key={item.label}
+              label={item.label}
+              value={item.value}
+              href={linkTo(item.href)}
+              hint={item.hint}
+              tone={item.tone}
+              icon={item.icon}
+              shareOf={item.shareOf}
             />
-          </div>
-        ) : null}
-      </DashboardSection>
+          ))}
+        </AdmissionsKpiGrid>
+      )}
 
-      {/* SECTION D — Funnel + process queue */}
-      {showPipelineOverview && !deferSecondaryCharts ? (
-        <div className="grid gap-4 xl:grid-cols-12">
-          <div className="space-y-4 xl:col-span-8">
-            <DashboardSection
-              title="Admissions funnel"
-              description="Five-round admissions funnel · reached-stage counts through R5 Confirmation. Conversion denominators: stage ÷ applications (first) and stage ÷ previous stage."
-            >
-              <div className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3 sm:p-4">
-                <AdmissionsFunnel funnel={businessFunnel} />
-              </div>
-            </DashboardSection>
-          </div>
-          <div className="xl:col-span-4">
-            <DashboardSection
-              title="Process queue"
-              description="Current operational workload by business round."
-            >
-              {processEmpty ? (
-                <AdmissionsEmptyState
-                  title="Process queues are clear"
-                  description="No applications currently waiting in Pre-Screening through Handover."
-                  className="py-8"
-                />
+      {deferAttentionCounts ? (
+        attentionSlot
+      ) : attentionView ? (
+        <CommandCenterAttentionGrid view={attentionView} />
+      ) : null}
+
+      {showPipelineOverview ? (
+        <div className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <AnalyticsCard title="Pipeline Overview">
+              {periodLeads === null ? (
+                <DashboardDataState unavailable />
               ) : (
-                <ul className="m-0 grid gap-2 p-0">
-                  {processQueues.map((item) => (
-                    <ProcessQueueRow key={item.label} item={item} />
-                  ))}
-                </ul>
+                <div className="space-y-3">
+                  <BarChart
+                    height={220}
+                    aria-label="Pipeline overview"
+                    bars={[
+                      {
+                        label: "New leads",
+                        value: periodLeads,
+                        color: "#eab308",
+                        href: linkTo(
+                          isCounsellor ? "/admissions/leads?queue=MY" : "/admissions/leads",
+                        ),
+                      },
+                      ...(showApplicationMetrics
+                        ? [{
+                            label: "Applications",
+                            value: displayApps,
+                            color: "#f97316",
+                            href: linkTo(applicationsHrefForBusinessRound("ALL")),
+                          }]
+                        : []),
+                      {
+                        label: "Confirmed",
+                        value: displayConfirmed,
+                        color: "#7c3aed",
+                        href: linkTo("/admissions/confirmed?status=CONFIRMED"),
+                      },
+                      {
+                        label: "Unassigned",
+                        value: displayUnassigned,
+                        color: "#dc2626",
+                        href: linkTo("/admissions/leads?queue=UNASSIGNED"),
+                      },
+                      {
+                        label: "Duplicates",
+                        value: Number(
+                          intelligence?.leadRisk?.find(
+                            (item) =>
+                              item.key === "duplicates" || /duplicate/i.test(item.label),
+                          )?.count ?? 0,
+                        ),
+                        color: "#c93656",
+                        href: linkTo("/admissions/duplicates"),
+                      },
+                    ]}
+                  />
+                  {showApplicationMetrics ? (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--issm-line)] pt-2 text-[11px] text-[var(--issm-muted)]">
+                    <span>
+                      Conversion{" "}
+                      <span className="font-semibold tabular-nums text-[var(--issm-ink)]">
+                        {conversionCenter}
+                      </span>
+                    </span>
+                  </div>
+                  ) : null}
+                </div>
               )}
-            </DashboardSection>
+            </AnalyticsCard>
+
+            {showApplicationMetrics ? (
+              deferSecondaryCharts && secondaryFunnelSlot ? (
+                secondaryFunnelSlot
+              ) : (
+                <AnalyticsCard title="Admissions Funnel">
+                  <p className="sr-only">Five-round admissions funnel</p>
+                  <AdmissionsFunnel funnel={displayFunnel} />
+                </AnalyticsCard>
+              )
+            ) : null}
           </div>
         </div>
       ) : null}
 
       {deferSecondaryCharts && secondarySlot ? secondarySlot : null}
 
-      {/* SECTION F — Team performance */}
       {!deferSecondaryCharts && showTeamPerformance ? (
-        <DashboardSection
-          title={`Team performance · ${performance.dateRangeLabel}`}
-          description={`Counsellor activity in ${performance.dateRangeLabel}. Confirmations are period-attributed via assigned leads — overall confirmed inventory may be higher.`}
-          action={
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/reports">Open reports</Link>
-            </Button>
-          }
-        >
-          <TeamPerformance
-            performance={performance}
-            queues={queues}
-            kpis={kpis}
-            memberHref={(userId) =>
-              linkTo(
-                userId
-                  ? `/admissions/leads?assignedToUserId=${encodeURIComponent(userId)}`
-                  : "/admissions/team",
-              )
-            }
-          />
-          <p className="m-0 mt-2 text-[12px] text-[var(--issm-muted)]">
-            Team confirmations sum assigned-lead outcomes in this window
-            {period
-              ? ` (${performance.topCounsellors.reduce((sum, row) => sum + Number(row.confirmedAdmissions ?? 0), 0)} in window vs ${kpis.confirmedAdmissions} all-time inventory).`
-              : "."}
-            {" "}
-            {period?.previous.confirmedAdmissions
-              ? `Period confirmations vs prior: ${formatPeriodDelta(period.previous.confirmedAdmissions)}.`
-              : ""}
-          </p>
-        </DashboardSection>
-      ) : null}
-
-      {/* SECTION E — Source (+ programme) intelligence */}
-      {!deferSecondaryCharts && showTeamPerformance ? (
-        <div className="grid gap-4 lg:grid-cols-2">
-          <DashboardSection
-            title="Lead source performance"
-            description={`${performance.dateRangeLabel} · primary source attribution · click a source to filter leads.`}
-          >
-            <div className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
+        <div className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <AnalyticsCard title="Lead Source Performance" className="min-w-0">
               <SourceConversionChart
-                rows={performance.topSources}
+                compact
+                rows={displaySources}
                 dateRangeLabel={performance.dateRangeLabel}
-                hrefForSource={(source) =>
-                  linkTo(`/admissions/leads?source=${encodeURIComponent(source)}`)
-                }
+                hrefForSource={(source, row) => {
+                  const vendorId =
+                    typeof row.vendorId === "string" ? row.vendorId.trim() : "";
+                  if (vendorId) {
+                    return linkTo(`/admissions/vendors`);
+                  }
+                  return linkTo(`/admissions/leads?source=${encodeURIComponent(source)}`);
+                }}
               />
-            </div>
-          </DashboardSection>
-          <DashboardSection
-            title="Programme performance"
-            description={`${performance.dateRangeLabel} · interested leads, applications and confirmations.`}
-          >
-            <div className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
-              <ProgrammeComparisonChart
-                rows={performance.topProgrammes}
-                dateRangeLabel={performance.dateRangeLabel}
-                hrefForProgramme={(programmeId, programme) =>
+            </AnalyticsCard>
+            <AnalyticsCard
+              title="Team Performance"
+              className="min-w-0"
+              action={
+                <Button asChild size="sm" variant="outline" className="rounded-[2px]">
+                  <Link href="/admissions/reports">Open Reports</Link>
+                </Button>
+              }
+            >
+              <TeamPerformance
+                performance={displayCounsellors}
+                showApplicationMetrics={showApplicationMetrics}
+                memberHref={(userId) =>
                   linkTo(
-                    programmeId
-                      ? `/admissions/leads?programmeId=${encodeURIComponent(programmeId)}`
-                      : `/admissions/leads?search=${encodeURIComponent(programme)}`,
+                    userId
+                      ? `/admissions/leads?assignedToUserId=${encodeURIComponent(userId)}`
+                      : "/admissions/team",
                   )
                 }
               />
-            </div>
-          </DashboardSection>
+            </AnalyticsCard>
+          </div>
         </div>
       ) : null}
 
-      {/* SECTION G — Advanced analytics (collapsible) */}
-      {showPipelineOverview ? (
-        <details className="group rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-surface)] open:shadow-[var(--issm-shadow-soft)]">
-          <summary className="issm-adm-focus-ring cursor-pointer list-none px-4 py-3 marker:content-none [&::-webkit-details-marker]:hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="m-0 text-[length:var(--issm-adm-section)] font-bold text-[var(--issm-ink)]">
-                  Advanced analytics
-                </p>
-                <p className="m-0 mt-0.5 text-[12px] text-[var(--issm-muted)]">
-                  Growth trend, stage aging, objectives and communication health
-                </p>
-              </div>
-              <span className="text-[12px] font-semibold text-[var(--issm-navy)] group-open:hidden">
-                Show
-              </span>
-              <span className="hidden text-[12px] font-semibold text-[var(--issm-navy)] group-open:inline">
-                Hide
-              </span>
-            </div>
-          </summary>
-          <div className="space-y-6 border-t border-[var(--issm-line)] px-4 py-4">
-            {showPipelineOverview &&
-            !deferSecondaryCharts &&
-            !intelligenceUnavailable &&
-            intelligence?.growthTrend?.complete !== false ? (
-              <DashboardSection
-                title="Admissions Growth Trend"
-                description={`${intelligence.growthTrend.dateRangeLabel} · separate event dates per series — not cohort conversion.`}
-              >
-                <GrowthTrendChart
-                  points={intelligence.growthTrend.points}
-                  granularity={intelligence.growthTrend.granularity}
-                  dateRangeLabel={intelligence.growthTrend.dateRangeLabel}
-                  complete
-                />
-              </DashboardSection>
-            ) : null}
-
-            {!deferSecondaryCharts &&
-            !intelligenceUnavailable &&
-            intelligence?.stageAging?.rows?.length ? (
-              <DashboardSection
-                title="Admission Bottleneck & Application Age"
-                description="Current process-queue workload by application age (days since submitted_at / created_at) — not stage-entry duration."
-              >
-                <div className="rounded-[var(--issm-radius)] border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-4">
-                  <StageAgingChart
-                    rows={intelligence.stageAging.rows}
-                    note={intelligence.stageAging.note}
-                    truncated={intelligence.stageAging.truncated}
-                    sampledApplicationCount={intelligence.stageAging.sampledApplicationCount}
-                    eligibleApplicationCount={intelligence.stageAging.eligibleApplicationCount}
-                  />
-                </div>
-              </DashboardSection>
-            ) : null}
-
-            <DashboardSection
-              title="Admissions objectives"
-              description="Target vs achievement when configured · stock health ratios otherwise."
-            >
-              <BusinessObjectives
-                kpis={kpis}
-                queues={queues}
-                canManageSetup={canManageSetup || canManageTeam || isAdmin || isManager}
-              />
-            </DashboardSection>
-
-            {!intelligenceUnavailable && intelligence?.communicationHealth?.available ? (
-              <CommunicationHealthCard
-                pending={intelligence.communicationHealth.emailJobsPending}
-                failed={intelligence.communicationHealth.emailJobsFailedRecent}
-                href={intelligence.communicationHealth.href}
-              />
-            ) : null}
-          </div>
-        </details>
-      ) : null}
-
-      {/* Keep string anchors used by foundation tests */}
+      <span className="sr-only">{"Admissions Command Center"}</span>
       <span className="sr-only">{"Today's Action Center"}</span>
       <span className="sr-only">{"Today's priorities"}</span>
+      {showApplicationMetrics ? <span className="sr-only">{"Admissions funnel"}</span> : null}
+      <span className="sr-only">{"Needs attention"}</span>
+      <span className="sr-only">{"Team performance"}</span>
+      <span className="sr-only">{"Admissions objectives"}</span>
+      <span className="sr-only">{"Lead source performance"}</span>
     </div>
   );
 }

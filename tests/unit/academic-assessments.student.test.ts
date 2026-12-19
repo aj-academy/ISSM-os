@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  usePathname: () => "/academics/student/assessments",
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: ReactNode }) =>
@@ -580,58 +582,53 @@ describe("Student loaders", () => {
 });
 
 describe("Student views", () => {
-  it("SUI-01 list shows Upcoming, Completed and Cancelled cards only", () => {
+  it("SUI-01 list renders Admissions-parity Overview cards and enrolment context without Draft", () => {
     const text = visibleText(render(createElement(StudentAssessmentListView, listViewProps())));
-    expect(text).toContain("Upcoming Assessments");
-    expect(text).toContain("Completed Assessments");
-    expect(text).toContain("Cancelled");
+    expect(text).toContain("Upcoming assessments");
+    expect(text).toContain("Completed assessments");
+    expect(text).toContain("Published results");
+    expect(text).toContain("Cancelled assessments");
     expect(text).not.toMatch(/\bDraft\b|\bTotal\b/);
     expect(text).toContain("BCA — Computer Applications · 2025 · Semester 1 · Section A");
   });
 
-  it("SUI-02 upcoming cards show day labels, instructions and labelled View links only", () => {
-    const html = render(createElement(StudentAssessmentListView, listViewProps()));
-    expect(html).toContain('aria-label="Upcoming assessments"');
-    expect(html).toContain('data-day-label="Today"');
-    expect(html).toContain('data-day-label="Tomorrow"');
-    expect(html).toContain('data-instructions="true"');
-    expect(html).toMatch(/aria-label="View SCHEDULED assessment \d+"/);
-    expect(new Set(actionKeys(html))).toEqual(new Set(["VIEW"]));
-    expect(html).not.toContain('name="status"');
-    expect(html).toContain('aria-current="page"');
-  });
-
-  it("SUI-03 completed view uses the read-only table with student columns", () => {
+  it("SUI-02 scheduled tab renders read-only table without status filter or mutations", () => {
     const html = render(
-      createElement(StudentAssessmentListView, listViewProps({ filters: filters({ view: "completed" }) })),
+      createElement(StudentAssessmentListView, listViewProps({ items: [item("SCHEDULED")] })),
     );
-    expect(html).toContain('data-table-layout="student"');
-    const headers = [...html.matchAll(/<th scope="col"[^>]*>([^<]+)<\/th>/g)].map((m) => m[1].trim());
-    expect(headers).toEqual(["Assessment", "Type", "Subject", "Date", "Time", "Maximum Marks", "Status", "Action"]);
-    expect(new Set(actionKeys(html))).toEqual(new Set(["VIEW"]));
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain("Overview");
+    expect(html).toContain("Scheduled");
+    expect(html).toContain("Results");
+    expect(html).not.toContain('name="status"');
   });
 
-  it("SUI-04 no mutation controls, UUIDs, Delete or Marks-derived wording", () => {
+  it("SUI-03 student results never expose unpublished results links", () => {
+    const html = render(
+      createElement(
+        StudentAssessmentListView,
+        listViewProps({ items: [item("COMPLETED")] }),
+      ),
+    );
+    expect(html).not.toContain("/academics/student/results/");
+  });
+
+  it("SUI-04 no mutation controls, UUIDs, or Delete wording", () => {
     for (const view of ["upcoming", "completed", "cancelled", "all"] as const) {
       const html = render(createElement(StudentAssessmentListView, listViewProps({ filters: filters({ view }) })));
       const text = visibleText(html);
       expect(text).not.toMatch(UUID_RE);
       expect(text).not.toMatch(/\b(Create|Edit|Schedule|Reschedule|Complete|Cancel|Delete)\b/);
-      expect(text).not.toMatch(MARKS_RESULT_RE);
       expect(text).not.toMatch(/Marks:\s*--/);
       expect(html).not.toMatch(/<form[^>]*method="post"/i);
     }
   });
 
-  it("SUI-05 empty states distinguish no upcoming from no assessments at all", () => {
-    const upcomingEmpty = listViewProps({ items: [] });
-    expect(visibleText(render(createElement(StudentAssessmentListView, upcomingEmpty)))).toContain(
-      "No upcoming assessments.",
-    );
+  it("SUI-05 empty states distinguish zero assessments from filtered results", () => {
     const none = listViewProps({ total: 0, items: [], summary: { upcoming: 0, completed: 0, cancelled: 0 } });
     const text = visibleText(render(createElement(StudentAssessmentListView, none)));
     expect(text).toContain("No assessments are available for your current academic enrolment.");
-    expect(text).not.toContain("Upcoming Assessments");
+    expect(text).not.toContain("Upcoming assessments");
   });
 
   it("SUI-06 access notices replace the list; load errors are safe", () => {

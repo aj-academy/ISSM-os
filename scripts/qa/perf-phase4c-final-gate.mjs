@@ -402,7 +402,7 @@ async function prefetchProbe(page) {
 
 async function main() {
   log(`start label=${LABEL} base=${BASE} scenario=${SCENARIO} viewport=${VIEWPORT_NAME} trials=${TRIALS}`);
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, channel: "chrome" });
   const page = await browser.newPage({ viewport: VIEWPORT });
   await login(page);
 

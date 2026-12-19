@@ -8,7 +8,10 @@ import { AppError } from "@/lib/errors/app-error";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
-import { createServiceRoleClient } from "@/server/db/service-role-client";
+import {
+  createServiceRoleClient,
+  isServiceRoleConfigured,
+} from "@/server/db/service-role-client";
 import {
   requireAdmissionsUser,
   type AdmissionsAccessContext,
@@ -20,10 +23,44 @@ function requireConfigured() {
   if (!isPublicSupabaseConfigured()) throw new AppError("INTERNAL_ERROR");
 }
 
+/** Any admissions lead worker can open Duplicate Inbox (scoped list below). */
 function assertCanViewDuplicateInbox(ctx: AdmissionsAccessContext) {
-  if (!ctx.canManageLeadOps && !ctx.canManageLeadSources) {
-    throw new AppError("FORBIDDEN", "Duplicate Inbox is available to Admissions ops managers.");
+  if (!ctx.canManageLeads) {
+    throw new AppError("FORBIDDEN", "Duplicate Inbox is available to Admissions staff.");
   }
+}
+
+/** Resolve / mark reviewed — ops managers and Admissions Admin / GSA only. */
+function assertCanResolveDuplicateInbox(ctx: AdmissionsAccessContext) {
+  if (!ctx.canManageLeadOps && !ctx.canManageLeadSources) {
+    throw new AppError(
+      "FORBIDDEN",
+      "Only Admissions managers and admins can resolve duplicate submissions.",
+    );
+  }
+}
+
+/** GSA / MODULE_ADMIN / ADMISSIONS_ADMIN see every institution row. */
+function canViewAllDuplicateInbox(ctx: AdmissionsAccessContext) {
+  return ctx.canManageLeadSources;
+}
+
+const DUPLICATE_INBOX_LIST_COLUMNS =
+  "id, status, duplicate_type, match_reason, incoming_first_name, incoming_last_name, incoming_mobile, incoming_email, source_code, vendor_label, import_batch_id, intake_event_id, existing_lead_id, received_at";
+
+type DuplicateInboxActorFilterQuery<T> = {
+  eq: (column: "vendor_label", value: string) => T;
+};
+
+/**
+ * Scope non-admin Duplicate Inbox queries to the actor's STAFF:<uuid> vendor_label marker
+ * (canonical Production/QA schema locked by PR #423; no recorded_by column exists).
+ */
+function applyDuplicateInboxActorScope<T extends DuplicateInboxActorFilterQuery<T>>(
+  query: T,
+  actorUserId: string,
+): T {
+  return query.eq("vendor_label", `STAFF:${actorUserId}`);
 }
 
 export type DuplicateInboxStatus = "AUTO_MATCHED" | "NEEDS_REVIEW" | "RESOLVED" | "NOT_DUPLICATE";
@@ -47,7 +84,27 @@ export type RecordDuplicateSubmissionInput = {
   existingLeadId?: string | null;
   attributionId?: string | null;
   receivedAt?: string | null;
+  /** Authenticated staff actor when known (never trust client-supplied alone). */
+  actorUserId?: string | null;
+  /** INTERNAL | EXTERNAL | IMPORT — drives recipient-facing copy. */
+  origin?: "INTERNAL" | "EXTERNAL" | "IMPORT" | null;
+  /** Bulk import rows are summarised at batch finalize. */
+  suppressNotification?: boolean;
 };
+
+/**
+ * Prevent untrusted vendorLabel inputs from spoofing internal STAFF:<uuid> actor markers.
+ */
+function sanitizeDuplicateVendorLabel(
+  vendorLabel: string | null | undefined,
+  actorUserId: string | null | undefined,
+): string | null {
+  const trimmed = vendorLabel?.trim() ?? "";
+  if (trimmed && !/^staff:/i.test(trimmed)) {
+    return trimmed;
+  }
+  return actorUserId ? `STAFF:${actorUserId}` : null;
+}
 
 /** Idempotent insert for inbox rows (unique on import_row_id / intake_event_id). */
 export async function recordDuplicateSubmission(input: RecordDuplicateSubmissionInput) {
@@ -65,7 +122,7 @@ export async function recordDuplicateSubmission(input: RecordDuplicateSubmission
     incoming_email: input.incomingEmail ?? null,
     source_code: input.sourceCode ?? null,
     source_id: input.sourceId ?? null,
-    vendor_label: input.vendorLabel ?? null,
+    vendor_label: sanitizeDuplicateVendorLabel(input.vendorLabel, input.actorUserId),
     import_batch_id: input.importBatchId ?? null,
     import_row_id: input.importRowId ?? null,
     intake_event_id: input.intakeEventId ?? null,
@@ -84,7 +141,45 @@ export async function recordDuplicateSubmission(input: RecordDuplicateSubmission
     if (error.code === "23505") return { id: null as string | null, created: false };
     throw new AppError("INTERNAL_ERROR");
   }
-  return { id: (data?.id as string | undefined) ?? null, created: Boolean(data?.id) };
+  const createdId = (data?.id as string | undefined) ?? null;
+  const created = Boolean(createdId);
+
+  // Notify after durable inbox insert so a rejected duplicate insert cannot
+  // roll back the operational alert. Never blocks the caller on notify failure.
+  if (created && input.existingLeadId) {
+    try {
+      const { notifyDuplicateLeadDetected } = await import(
+        "@/server/services/notifications/lead-operational-notifications"
+      );
+      await notifyDuplicateLeadDetected({
+        institutionId: input.institutionId,
+        existingLeadId: input.existingLeadId,
+        duplicateSubmissionId: createdId,
+        matchReason: input.matchReason,
+        sourceCode: input.sourceCode,
+        vendorLabel: input.vendorLabel,
+        duplicateType: input.duplicateType,
+        origin:
+          input.origin ??
+          (input.duplicateType === "IMPORT"
+            ? "IMPORT"
+            : input.actorUserId
+              ? "INTERNAL"
+              : "EXTERNAL"),
+        actorUserId: input.actorUserId ?? null,
+        intakeEventId: input.intakeEventId,
+        importBatchId: input.importBatchId,
+        suppressNotification:
+          input.suppressNotification === true ||
+          input.duplicateType === "IMPORT" ||
+          Boolean(input.importBatchId),
+      });
+    } catch {
+      // Operational notify must not fail intake / staff create.
+    }
+  }
+
+  return { id: createdId, created };
 }
 
 export type DuplicateInboxListQuery = {
@@ -99,6 +194,81 @@ export type DuplicateInboxListQuery = {
   importBatchId?: string;
 };
 
+export function maskDuplicateMobile(mobile: string | null | undefined): string | null {
+  const digits = String(mobile ?? "").replace(/\D+/g, "");
+  if (!digits) return null;
+  if (digits.length <= 5) return digits;
+  return `${digits.slice(0, 3)}****${digits.slice(-2)}`;
+}
+
+export function maskDuplicateEmail(email: string | null | undefined): string | null {
+  const trimmed = String(email ?? "").trim();
+  const at = trimmed.indexOf("@");
+  if (at <= 0) return trimmed || null;
+  const local = trimmed.slice(0, at);
+  const domain = trimmed.slice(at);
+  const visible = local.slice(0, 1);
+  return `${visible}***${domain}`;
+}
+
+export function isDuplicateIdentityMismatch(input: {
+  incomingFirstName?: string | null;
+  incomingLastName?: string | null;
+  existingFirstName?: string | null;
+  existingLastName?: string | null;
+  existingDisplayName?: string | null;
+  incomingMobile?: string | null;
+  existingMobile?: string | null;
+  incomingEmail?: string | null;
+  existingEmail?: string | null;
+  matchReason?: string | null;
+}): boolean {
+  if (input.matchReason === "AMBIGUOUS_MOBILE_EMAIL_CONFLICT") {
+    return true;
+  }
+  // Check email-only match with different mobile number (e.g. enquiry 661 scenario)
+  if (input.incomingEmail && input.existingEmail) {
+    const incMail = String(input.incomingEmail).trim().toLowerCase();
+    const exMail = String(input.existingEmail).trim().toLowerCase();
+    if (incMail && exMail && incMail === exMail) {
+      if (input.incomingMobile && input.existingMobile) {
+        const canon = (m: string) => m.replace(/\D+/g, "").slice(-10);
+        const incMob = canon(String(input.incomingMobile));
+        const exMob = canon(String(input.existingMobile));
+        if (incMob && exMob && incMob !== exMob) {
+          return true;
+        }
+      }
+    }
+  }
+
+  const norm = (value: string | null | undefined) =>
+    String(value ?? "")
+      .trim()
+      .toLowerCase()
+      .replace(/^-\s*|\s*-$/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+  const incFirst = norm(input.incomingFirstName);
+  const incLast = norm(input.incomingLastName === "-" ? "" : input.incomingLastName);
+  const incFull = norm([incFirst, incLast].filter(Boolean).join(" "));
+  if (!incFull) return false;
+
+  const exFirst = norm(input.existingFirstName);
+  const exLast = norm(input.existingLastName === "-" ? "" : input.existingLastName);
+  const exFull =
+    norm([exFirst, exLast].filter(Boolean).join(" ")) ||
+    norm(input.existingDisplayName);
+  if (!exFull) return false;
+
+  if (incFull === exFull) return false;
+  if (incFirst && exFirst && incFirst === exFirst && (!incLast || !exLast)) {
+    return false;
+  }
+  return true;
+}
+
 export type DuplicateInboxListItem = {
   id: string;
   status: DuplicateInboxStatus;
@@ -108,17 +278,24 @@ export type DuplicateInboxListItem = {
   incoming_last_name: string | null;
   incoming_mobile: string | null;
   incoming_email: string | null;
+  incoming_mobile_masked?: string | null;
+  incoming_email_masked?: string | null;
   source_code: string | null;
   vendor_label: string | null;
   import_batch_id: string | null;
   intake_event_id: string | null;
+  external_submission_id?: string | null;
+  receipt_code?: string | null;
   existing_lead_id: string | null;
   received_at: string;
   existing_lead_number: string | null;
   existing_lead_name: string | null;
+  existing_mobile_masked?: string | null;
+  existing_email_masked?: string | null;
   existing_primary_source: string | null;
   existing_owner_name: string | null;
   existing_status: string | null;
+  identity_mismatch?: boolean;
 };
 
 export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
@@ -130,16 +307,24 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
   const pageSize = Math.min(100, Math.max(1, input.pageSize ?? 25));
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
+  const seeAll = canViewAllDuplicateInbox(ctx);
+  const actorUserId = ctx.session.user.id;
 
   let query = supabase
     .from("admission_lead_duplicate_submissions")
     .select(
-      "id, status, duplicate_type, match_reason, incoming_first_name, incoming_last_name, incoming_mobile, incoming_email, source_code, vendor_label, import_batch_id, intake_event_id, existing_lead_id, received_at",
-      { count: "exact" },
+      DUPLICATE_INBOX_LIST_COLUMNS,
+      // Estimated: exact total is not worth multi-second desk latency on this inbox.
+      { count: "estimated" },
     )
     .eq("institution_id", ctx.session.user.institution_id)
     .order("received_at", { ascending: false })
     .range(from, to);
+
+  // Defense in depth with RLS: non-admins only see duplicates stamped with their STAFF:<uuid> marker.
+  if (!seeAll) {
+    query = applyDuplicateInboxActorScope(query, actorUserId);
+  }
 
   if (input.status && input.status !== "ALL") query = query.eq("status", input.status);
   if (input.duplicateType && input.duplicateType !== "ALL") {
@@ -162,6 +347,10 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
   if (error) throw new AppError("INTERNAL_ERROR");
 
   const leadIds = [...new Set((data ?? []).map((row) => row.existing_lead_id).filter(Boolean))] as string[];
+  const intakeEventIds = [
+    ...new Set((data ?? []).map((row) => row.intake_event_id).filter(Boolean)),
+  ] as string[];
+
   const leadMap = new Map<
     string,
     {
@@ -169,28 +358,75 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
       first_name: string;
       middle_name: string | null;
       last_name: string;
+      mobile: string | null;
+      email: string | null;
       source: string;
       status: string;
       assigned_to_name: string | null;
     }
   >();
+  const eventMap = new Map<
+    string,
+    { external_lead_id: string | null; receipt_code: string | null }
+  >();
 
-  if (leadIds.length > 0) {
-    const { data: leads, error: leadError } = await supabase
+  // Fan out lead + intake event enrichment together (was sequential).
+  const [leadsResult, eventsResult] = await Promise.all([
+    leadIds.length > 0
+      ? supabase
+          .from("admission_leads")
+          .select(
+            "id, lead_number, first_name, middle_name, last_name, mobile, email, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
+          )
+          .eq("institution_id", ctx.session.user.institution_id)
+          .is("deleted_at", null)
+          .in("id", leadIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+    intakeEventIds.length > 0
+      ? createServiceRoleClient()
+          .from("admission_integration_intake_events")
+          .select("id, external_lead_id, receipt_code")
+          .eq("institution_id", ctx.session.user.institution_id)
+          .in("id", intakeEventIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>>, error: null }),
+  ]);
+
+  if (leadsResult.error) throw new AppError("INTERNAL_ERROR");
+  for (const lead of leadsResult.data ?? []) {
+    const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
+    leadMap.set(lead.id as string, {
+      lead_number: lead.lead_number as string,
+      first_name: lead.first_name as string,
+      middle_name: (lead.middle_name as string | null) ?? null,
+      last_name: lead.last_name as string,
+      mobile: (lead.mobile as string | null) ?? null,
+      email: (lead.email as string | null) ?? null,
+      source: lead.source as string,
+      status: lead.status as string,
+      assigned_to_name: (user as { full_name?: string } | null)?.full_name ?? null,
+    });
+  }
+
+  const missingLeadIds = leadIds.filter((id) => !leadMap.has(id));
+  if (missingLeadIds.length > 0) {
+    const service = createServiceRoleClient();
+    const { data: fallbackLeads } = await service
       .from("admission_leads")
       .select(
-        "id, lead_number, first_name, middle_name, last_name, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
+        "id, lead_number, first_name, middle_name, last_name, mobile, email, source, status, users!admission_leads_assigned_to_user_id_fkey ( full_name )",
       )
       .eq("institution_id", ctx.session.user.institution_id)
       .is("deleted_at", null)
-      .in("id", leadIds);    if (leadError) throw new AppError("INTERNAL_ERROR");
-    for (const lead of leads ?? []) {
+      .in("id", missingLeadIds);
+    for (const lead of fallbackLeads ?? []) {
       const user = Array.isArray(lead.users) ? lead.users[0] : lead.users;
       leadMap.set(lead.id as string, {
         lead_number: lead.lead_number as string,
         first_name: lead.first_name as string,
         middle_name: (lead.middle_name as string | null) ?? null,
         last_name: lead.last_name as string,
+        mobile: (lead.mobile as string | null) ?? null,
+        email: (lead.email as string | null) ?? null,
         source: lead.source as string,
         status: lead.status as string,
         assigned_to_name: (user as { full_name?: string } | null)?.full_name ?? null,
@@ -198,8 +434,38 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
     }
   }
 
+  for (const ev of eventsResult.data ?? []) {
+    eventMap.set(ev.id as string, {
+      external_lead_id: (ev.external_lead_id as string | null) ?? null,
+      receipt_code: (ev.receipt_code as string | null) ?? null,
+    });
+  }
+
   const rows: DuplicateInboxListItem[] = (data ?? []).map((row) => {
     const lead = row.existing_lead_id ? leadMap.get(row.existing_lead_id as string) : null;
+    const ev = row.intake_event_id ? eventMap.get(row.intake_event_id as string) : null;
+    const existingDisplayName = lead
+      ? admissionLeadDisplayName({
+          first_name: lead.first_name,
+          middle_name: lead.middle_name,
+          last_name: lead.last_name,
+        })
+      : null;
+    const incomingMobile = (row.incoming_mobile as string | null) ?? null;
+    const incomingEmail = (row.incoming_email as string | null) ?? null;
+    const identityMismatch = isDuplicateIdentityMismatch({
+      incomingFirstName: (row.incoming_first_name as string | null) ?? null,
+      incomingLastName: (row.incoming_last_name as string | null) ?? null,
+      existingFirstName: lead?.first_name ?? null,
+      existingLastName: lead?.last_name ?? null,
+      existingDisplayName,
+      incomingMobile,
+      existingMobile: lead?.mobile ?? null,
+      incomingEmail,
+      existingEmail: lead?.email ?? null,
+      matchReason: (row.match_reason as string | null) ?? null,
+    });
+
     return {
       id: row.id as string,
       status: row.status as DuplicateInboxStatus,
@@ -207,25 +473,26 @@ export async function listDuplicateInbox(input: DuplicateInboxListQuery = {}) {
       match_reason: (row.match_reason as string | null) ?? null,
       incoming_first_name: (row.incoming_first_name as string | null) ?? null,
       incoming_last_name: (row.incoming_last_name as string | null) ?? null,
-      incoming_mobile: (row.incoming_mobile as string | null) ?? null,
-      incoming_email: (row.incoming_email as string | null) ?? null,
+      incoming_mobile: incomingMobile,
+      incoming_email: incomingEmail,
+      incoming_mobile_masked: maskDuplicateMobile(incomingMobile),
+      incoming_email_masked: maskDuplicateEmail(incomingEmail),
       source_code: (row.source_code as string | null) ?? null,
       vendor_label: (row.vendor_label as string | null) ?? null,
       import_batch_id: (row.import_batch_id as string | null) ?? null,
       intake_event_id: (row.intake_event_id as string | null) ?? null,
+      external_submission_id: ev?.external_lead_id ?? null,
+      receipt_code: ev?.receipt_code ?? null,
       existing_lead_id: (row.existing_lead_id as string | null) ?? null,
       received_at: row.received_at as string,
       existing_lead_number: lead?.lead_number ?? null,
-      existing_lead_name: lead
-        ? admissionLeadDisplayName({
-            first_name: lead.first_name,
-            middle_name: lead.middle_name,
-            last_name: lead.last_name,
-          })
-        : null,
+      existing_lead_name: existingDisplayName,
+      existing_mobile_masked: maskDuplicateMobile(lead?.mobile),
+      existing_email_masked: maskDuplicateEmail(lead?.email),
       existing_primary_source: lead ? admissionLeadSourceLabel(lead.source) : null,
       existing_owner_name: lead?.assigned_to_name ?? null,
       existing_status: lead?.status ?? null,
+      identity_mismatch: identityMismatch,
     };
   });
 
@@ -236,25 +503,38 @@ export async function countDuplicateInboxQueues() {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertCanViewDuplicateInbox(ctx);
-  const supabase = await createAuthenticatedServerClient();
+  // Authz first, then scoped service-role heads when available — avoids nested RLS
+  // helper cost on admission_lead_duplicate_submissions SELECT under load.
+  const supabase = isServiceRoleConfigured()
+    ? createServiceRoleClient()
+    : await createAuthenticatedServerClient();
   const institutionId = ctx.session.user.institution_id;
   const startToday = new Date();
   startToday.setUTCHours(0, 0, 0, 0);
 
-  const base = () =>
-    supabase
-      .from("admission_lead_duplicate_submissions")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId);
+  const seeAll = canViewAllDuplicateInbox(ctx);
+  const actorUserId = ctx.session.user.id;
 
-  const [all, today, vendor, importDup, integration, needsReview] = await Promise.all([
-    base(),
-    base().gte("received_at", startToday.toISOString()),
-    base().eq("duplicate_type", "VENDOR"),
-    base().eq("duplicate_type", "IMPORT"),
-    base().eq("duplicate_type", "INTEGRATION"),
-    base().eq("status", "NEEDS_REVIEW"),
-  ]);
+  const base = () => {
+    let q = supabase
+      .from("admission_lead_duplicate_submissions")
+      .select("id", { count: "estimated", head: true })
+      .eq("institution_id", institutionId);
+    if (!seeAll) q = applyDuplicateInboxActorScope(q, actorUserId);
+    return q;
+  };
+
+  // KPI cards are directional; estimated counts avoid 6× exact COUNT under load.
+  // Serialize to keep pool pressure low when Lead Desk COUNT storms are concurrent.
+  const all = await base();
+  if (all.error) throw new AppError("INTERNAL_ERROR");
+  const today = await base().gte("received_at", startToday.toISOString());
+  const vendor = await base().eq("duplicate_type", "VENDOR");
+  const importDup = await base().eq("duplicate_type", "IMPORT");
+  const integration = await base().eq("duplicate_type", "INTEGRATION");
+  const needsReview = await base().eq("status", "NEEDS_REVIEW");
+  const failed = [today, vendor, importDup, integration, needsReview].find((row) => row.error);
+  if (failed?.error) throw new AppError("INTERNAL_ERROR");
 
   return {
     TOTAL: all.count ?? 0,
@@ -274,6 +554,7 @@ export async function resolveDuplicateSubmission(input: {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertCanViewDuplicateInbox(ctx);
+  assertCanResolveDuplicateInbox(ctx);
   const supabase = await createAuthenticatedServerClient();
   const { data: before, error: beforeError } = await supabase
     .from("admission_lead_duplicate_submissions")

@@ -1,7 +1,14 @@
 "use client";
 
-import { useActionState, useState, useTransition, type ReactNode } from "react";
-import Link from "next/link";
+import {
+  useActionState,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type ReactNode,
+} from "react";
 import { useRouter } from "next/navigation";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { AcademicConfirmDialog } from "@/components/academic/academic-confirm-dialog";
@@ -9,25 +16,55 @@ import {
   AcademicIconAction,
   AcademicIconActions,
 } from "@/components/academic/academic-icon-action";
-import { AcademicPagination } from "@/components/academic/academic-pagination";
-import {
-  DataTablePagination,
-  DataTableSearch,
-  TableHeaderFilter,
-} from "@/components/data-table";
 import {
   academicFeedbackMessage,
   useAcademicToast,
 } from "@/components/academic/academic-toast";
 import { MasterForm } from "@/components/academic/master-forms";
+import { SectionFacultyAllocationFields } from "@/components/academic/section-faculty-allocation-fields";
 import { SubjectCreateWizard } from "@/components/academic/subject-create-wizard";
 import { SubjectSyllabusModal } from "@/components/academic/subject-syllabus-modal";
+import { DeletedRecordsPanel } from "@/components/academic/deleted-records-panel";
 import { HousesPanel } from "@/components/academic/houses-panel";
 import { MentorsPanel } from "@/components/academic/mentors-panel";
 import { SectionClassTeacherPanel } from "@/components/academic/section-class-teacher-panel";
+import {
+  FacultyAssignmentsPanel,
+  type FacultyAssignmentFilterState,
+  type FacultyAssignmentSelectOptions,
+} from "@/components/academic-mapping/faculty-assignments-panel";
+import type { TeachingAssignmentRow } from "@/lib/teaching-assignments";
+import {
+  AcademicsDeskFilterBar,
+  AcademicsDeskInlineField,
+  academicsDeskSelectClass,
+} from "@/components/academics/desk/academics-desk-filter-bar";
+import { AcademicsDeskKpiChips } from "@/components/academics/desk/academics-desk-kpi-chips";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { AcademicsOperationProgress } from "@/components/academics/desk/academics-operation-progress";
+import type { AcademicsDeskSubnavItem } from "@/components/academics/desk/academics-desk-subnav";
+import { SetupDeskDataTable } from "@/components/academics/desk/setup-desk-data-table";
+import {
+  SoftDeskPageCache,
+  buildSoftDeskPageKey,
+  parseCampusIdFromSoftDeskAuthKey,
+  softReplaceUrl,
+  subscribeSoftDeskCacheClear,
+  withSoftDeskAuthCampus,
+} from "@/lib/academics/soft-desk-page-cache";
+import {
+  isSoftDeskCacheWithinAuthContract,
+  markSoftDeskAuthRevoked,
+  markSoftDeskAuthVerified,
+  validateSoftDeskAuthScope,
+} from "@/lib/academics/soft-desk-auth-revalidator";
+import {
+  AdmissionsSectionCard,
+  AdmissionsStatusBadge,
+} from "@/components/admissions/ui";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SelectField } from "@/components/academic/fields";
 import {
   createAcademicYearAction,
   createBatchAction,
@@ -36,6 +73,8 @@ import {
   createSemesterAction,
   createSpecializationAction,
   createSubjectAction,
+  linkProgrammeAcademicYearAction,
+  deleteAcademicSetupMasterAction,
   setAcademicYearStatusAction,
   setBatchStatusAction,
   setProgrammeStatusAction,
@@ -55,12 +94,19 @@ import {
 import type { AcademicTab, MasterOption } from "@/types/academic-masters";
 import { SETUP_NAV_TABS } from "@/types/academic-masters";
 import type { AcademicHouseRecord, CampusFacultyOption } from "@/types/academic-campus-setup";
+import type { DeletedAcademicSetupRecord } from "@/types/academic-masters";
 
-export type AcademicSetupView = AcademicTab | "houses" | "mentors";
+export type AcademicSetupView =
+  | AcademicTab
+  | "faculty-assignments"
+  | "houses"
+  | "mentors"
+  | "deleted-records";
 
 const SETUP_EXTRA_TABS = [
   { id: "houses" as const, label: "Houses" },
   { id: "mentors" as const, label: "Mentors" },
+  { id: "deleted-records" as const, label: "Deleted Records" },
 ];
 
 const TAB_LABELS: Record<AcademicTab, string> = {
@@ -87,21 +133,11 @@ const EMPTY_MESSAGES: Record<AcademicTab, string> = {
 
 const SETUP_BLURB = "Configure your programme structure from Academic Year through Subjects.";
 
-/** Operational masters that grow with cohorts and catalogue size (programmes/semesters stay P3). */
-const GROWING_MASTER_TABS: readonly AcademicTab[] = [
-  "academic-years",
-  "sections",
-  "subjects",
-  "specializations",
-];
-
-function isGrowingMasterTab(tab: AcademicTab) {
-  return (GROWING_MASTER_TABS as readonly string[]).includes(tab);
-}
-
 const TAB_HELPERS: Partial<Record<AcademicTab, string>> = {
-  programmes: "ISSM currently offers MBA and PGPM.",
-  "academic-years": "Link each year to a programme. The programme cohort is maintained automatically.",
+  programmes:
+    "Programmes are shared institution-wide masters (e.g., MBA, PGPM). Batches, sections, students, faculty, and assignments are scoped to your active campus.",
+  "academic-years":
+    "Create each year with a programme (required). Missing links use Link programme — never auto-created on startup.",
   specializations: "Applicable from Semester 3 onward. Not required for Semesters 1–2.",
 };
 
@@ -135,14 +171,14 @@ const SUCCESS_UPDATE: Record<AcademicTab, string> = {
   specializations: "Specialization updated successfully.",
 };
 
-const SUCCESS_ARCHIVE: Record<AcademicTab, string> = {
-  programmes: "Academic programme archived successfully.",
-  "academic-years": "Academic year archived successfully.",
-  batches: "Cohort archived successfully.",
-  semesters: "Semester archived successfully.",
-  sections: "Section archived successfully.",
-  subjects: "Subject archived successfully.",
-  specializations: "Specialization archived successfully.",
+const SUCCESS_DELETE: Record<AcademicTab, string> = {
+  programmes: "Programme deleted successfully.",
+  "academic-years": "Academic year deleted successfully.",
+  batches: "Cohort deleted successfully.",
+  semesters: "Semester deleted successfully.",
+  sections: "Section deleted successfully.",
+  subjects: "Subject deleted successfully.",
+  specializations: "Specialization deleted successfully.",
 };
 
 const SUCCESS_ACTIVATE: Record<AcademicTab, string> = {
@@ -185,6 +221,16 @@ const statusActions = {
   specializations: setSpecializationStatusAction,
 };
 
+const deleteActions = {
+  programmes: deleteAcademicSetupMasterAction,
+  "academic-years": deleteAcademicSetupMasterAction,
+  batches: deleteAcademicSetupMasterAction,
+  semesters: deleteAcademicSetupMasterAction,
+  sections: deleteAcademicSetupMasterAction,
+  subjects: deleteAcademicSetupMasterAction,
+  specializations: deleteAcademicSetupMasterAction,
+};
+
 type Row = Record<string, string | number | null>;
 
 export function AcademicWorkspace({
@@ -203,6 +249,12 @@ export function AcademicWorkspace({
   houses = [],
   faculty = [],
   sectionTeachers = {},
+  deletedRecords = [],
+  deskAuthKey = "session",
+  initialAssignments = [],
+  initialAssignmentsTotal = 0,
+  assignmentFilters,
+  assignmentOptions,
 }: {
   tab: AcademicSetupView;
   rows: Row[];
@@ -218,6 +270,12 @@ export function AcademicWorkspace({
   houses?: AcademicHouseRecord[];
   faculty?: CampusFacultyOption[];
   sectionTeachers?: Record<string, { facultyName: string; effectiveFrom: string }>;
+  deletedRecords?: DeletedAcademicSetupRecord[];
+  deskAuthKey?: string;
+  initialAssignments?: TeachingAssignmentRow[];
+  initialAssignmentsTotal?: number;
+  assignmentFilters?: FacultyAssignmentFilterState;
+  assignmentOptions?: FacultyAssignmentSelectOptions;
   options: {
     programmes: Array<MasterOption & { code?: string }>;
     academicYears: Array<MasterOption & { code?: string; startsOn?: string; endsOn?: string }>;
@@ -230,14 +288,413 @@ export function AcademicWorkspace({
 }) {
   const router = useRouter();
   const [navPending, startNav] = useTransition();
-  const [mode, setMode] = useState<"list" | "create" | "edit">("list");
+  const [mode, setMode] = useState<"list" | "create" | "edit" | "view">("list");
+  const [viewing, setViewing] = useState<Row | null>(null);
   const [editing, setEditing] = useState<Row | null>(null);
   const [syllabusSubject, setSyllabusSubject] = useState<Row | null>(null);
   const [teacherSection, setTeacherSection] = useState<Row | null>(null);
-  const masterTab = tab === "houses" || tab === "mentors" ? null : tab;
+  const [linkYear, setLinkYear] = useState<Row | null>(null);
+  const [houseCreateSignal, setHouseCreateSignal] = useState(0);
+  const [mentorCreateSignal, setMentorCreateSignal] = useState(0);
+  const [assignmentCreateSignal, setAssignmentCreateSignal] = useState(0);
+  const [activeTab, setActiveTab] = useState<AcademicSetupView>(tab);
+  const [rowsState, setRowsState] = useState(rows);
+  const [totalState, setTotalState] = useState(total);
+  const [pageState, setPageState] = useState(page);
+  const [pageSizeState, setPageSizeState] = useState(pageSize);
+  const [searchState, setSearchState] = useState(search);
+  const [statusState, setStatusState] = useState(status);
+  const [sectionTeachersState, setSectionTeachersState] = useState(sectionTeachers);
+  const [optionsState, setOptionsState] = useState(options);
+  const [jsonPending, setJsonPending] = useState(false);
+  const routerRef = useRef(router);
+  const [effectiveAuthKey, setEffectiveAuthKey] = useState(deskAuthKey);
+  const [syncedDeskAuthKey, setSyncedDeskAuthKey] = useState(deskAuthKey);
+  if (deskAuthKey !== syncedDeskAuthKey) {
+    setSyncedDeskAuthKey(deskAuthKey);
+    setEffectiveAuthKey(deskAuthKey);
+    setJsonPending(false);
+  }
+  const propAuthKeyRef = useRef(deskAuthKey);
+  const activeAuthRef = useRef(effectiveAuthKey);
+  const unauthorizedHandlerRef = useRef<() => void>(() => {});
+  const campusSwitchHandlerRef = useRef<(campusId?: string) => void>(() => {});
+  const fetchGenRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const tabPrefetchAbortRef = useRef<AbortController | null>(null);
+  const pageCacheRef = useRef(
+    new SoftDeskPageCache<Row>({ ttlMs: 120_000, maxEntries: 32 }),
+  );
+  const hydratedSnapRef = useRef<unknown>(null);
+  const teachersByKeyRef = useRef(
+    new Map<string, Record<string, { facultyName: string; effectiveFrom: string }>>(),
+  );
+  const loadedOptionTabsRef = useRef(new Set<AcademicSetupView>());
+  useEffect(() => {
+    routerRef.current = router;
+    propAuthKeyRef.current = deskAuthKey;
+    activeAuthRef.current = effectiveAuthKey;
+    unauthorizedHandlerRef.current = () => {
+      fetchGenRef.current += 1;
+      abortRef.current?.abort();
+      tabPrefetchAbortRef.current?.abort();
+      teachersByKeyRef.current.clear();
+      loadedOptionTabsRef.current.clear();
+      markSoftDeskAuthRevoked(effectiveAuthKey);
+      setRowsState([]);
+      setTotalState(0);
+      setJsonPending(false);
+      routerRef.current.refresh();
+    };
+  }, [router, effectiveAuthKey, deskAuthKey]);
+  useEffect(() => {
+    const onCampusChanged = (event: Event) => {
+      const detail = (event as CustomEvent<{ campusId?: string }>).detail;
+      campusSwitchHandlerRef.current(detail?.campusId);
+    };
+    window.addEventListener("issm:campus-changed", onCampusChanged);
+    const unsub = subscribeSoftDeskCacheClear(() => {
+      fetchGenRef.current += 1;
+      abortRef.current?.abort();
+      tabPrefetchAbortRef.current?.abort();
+      teachersByKeyRef.current.clear();
+      loadedOptionTabsRef.current.clear();
+      setJsonPending(false);
+    });
+    return () => {
+      window.removeEventListener("issm:campus-changed", onCampusChanged);
+      unsub();
+    };
+  }, []);
+  useEffect(() => {
+    if (!configured || !deskAuthKey || deskAuthKey === "session") return;
+    const triggerCheck = () => {
+      if (document.visibilityState === "hidden") return;
+      void validateSoftDeskAuthScope(deskAuthKey, { minIntervalMs: 15_000 }).then((check) => {
+        if (!check.ok && activeAuthRef.current === deskAuthKey) {
+          unauthorizedHandlerRef.current();
+        }
+      });
+    };
+    window.addEventListener("focus", triggerCheck);
+    document.addEventListener("visibilitychange", triggerCheck);
+    return () => {
+      window.removeEventListener("focus", triggerCheck);
+      document.removeEventListener("visibilitychange", triggerCheck);
+    };
+  }, [configured, deskAuthKey]);
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    return () => {
+      cache.dispose();
+    };
+  }, []);
+  const [serverSnap, setServerSnap] = useState({
+    tab,
+    rows,
+    total,
+    page,
+    pageSize,
+    search,
+    status,
+    sectionTeachers,
+    options,
+  });
+  // Sync from RSC props during render when the server snapshot changes (hard navigation).
+  if (
+    tab !== serverSnap.tab ||
+    rows !== serverSnap.rows ||
+    total !== serverSnap.total ||
+    page !== serverSnap.page ||
+    pageSize !== serverSnap.pageSize ||
+    search !== serverSnap.search ||
+    status !== serverSnap.status ||
+    sectionTeachers !== serverSnap.sectionTeachers ||
+    options !== serverSnap.options
+  ) {
+    setServerSnap({
+      tab,
+      rows,
+      total,
+      page,
+      pageSize,
+      search,
+      status,
+      sectionTeachers,
+      options,
+    });
+    setActiveTab(tab);
+    setRowsState(rows);
+    setTotalState(total);
+    setPageState(page);
+    setPageSizeState(pageSize);
+    setSearchState(search);
+    setStatusState(status);
+    setSectionTeachersState(sectionTeachers);
+    setOptionsState(options);
+    setJsonPending(false);
+  }
+  useEffect(() => {
+    const cache = pageCacheRef.current;
+    cache.bindAuthKey(activeAuthRef.current);
+    if (hydratedSnapRef.current !== null && hydratedSnapRef.current !== serverSnap) {
+      fetchGenRef.current += 1;
+      abortRef.current?.abort();
+      tabPrefetchAbortRef.current?.abort();
+      loadedOptionTabsRef.current.clear();
+    }
+    hydratedSnapRef.current = serverSnap;
+    if (!configured || loadError || activeAuthRef.current !== deskAuthKey) return;
+    markSoftDeskAuthVerified(deskAuthKey);
+    if (
+      serverSnap.tab === "faculty-assignments" ||
+      serverSnap.tab === "houses" ||
+      serverSnap.tab === "mentors" ||
+      serverSnap.tab === "deleted-records"
+    ) {
+      return;
+    }
 
-  const pageCount = Math.max(1, Math.ceil(total / pageSize));
-  const activeCount = status === "ACTIVE" ? total : null;
+    loadedOptionTabsRef.current.add(serverSnap.tab);
+    const normSearch = serverSnap.search.trim();
+    const auth = { authKey: deskAuthKey, resource: `academics-setup-${serverSnap.tab}` };
+    const initialKey = buildSoftDeskPageKey(auth, {
+      page: serverSnap.page,
+      pageSize: serverSnap.pageSize,
+      search: normSearch,
+      status: serverSnap.status,
+    });
+    cache.set(initialKey, {
+      rows: serverSnap.rows,
+      total: serverSnap.total,
+      totalExact: true,
+    });
+    if (serverSnap.tab === "sections") {
+      teachersByKeyRef.current.set(initialKey, serverSnap.sectionTeachers);
+    }
+
+    if (serverSnap.total <= serverSnap.page * serverSnap.pageSize) return;
+    const nextPage = serverSnap.page + 1;
+    const nextKey = buildSoftDeskPageKey(auth, {
+      page: nextPage,
+      pageSize: serverSnap.pageSize,
+      search: normSearch,
+      status: serverSnap.status,
+    });
+    if (cache.get(nextKey) || cache.isInflight(nextKey)) return;
+
+    const expectedCampusId = parseCampusIdFromSoftDeskAuthKey(deskAuthKey);
+    const timer = window.setTimeout(() => {
+      if (cache.get(nextKey) || cache.isInflight(nextKey)) return;
+      void cache.load(nextKey, async () => {
+        const res = await fetch("/api/academics/admin/academic/page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tab: serverSnap.tab,
+            page: nextPage,
+            pageSize: serverSnap.pageSize,
+            search: normSearch,
+            status: serverSnap.status,
+            includeDisplayOptions: false,
+            expectedCampusId,
+          }),
+          cache: "no-store",
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          rows?: Row[];
+          total?: number;
+          teachers?: Record<string, { facultyName: string; effectiveFrom: string }>;
+        };
+        if (res.status === 401 || res.status === 403) {
+          if (activeAuthRef.current === deskAuthKey) unauthorizedHandlerRef.current();
+          return null;
+        }
+        if (!res.ok || json.ok === false) return null;
+        markSoftDeskAuthVerified(deskAuthKey);
+        if (json.teachers) teachersByKeyRef.current.set(nextKey, json.teachers);
+        return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+      });
+    }, 150);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [configured, deskAuthKey, loadError, serverSnap]);
+
+  // Deferred single warm-prefetch for Semesters -> Sections transition (no stampede).
+  useEffect(() => {
+    if (!configured || loadError || serverSnap.tab !== "semesters") return;
+    if (loadedOptionTabsRef.current.has("sections")) return;
+    const cache = pageCacheRef.current;
+    const auth = { authKey: deskAuthKey, resource: "academics-setup-sections" };
+    const secKey = buildSoftDeskPageKey(auth, {
+      page: 1,
+      pageSize: serverSnap.pageSize,
+      search: "",
+      status: serverSnap.status,
+    });
+    if (cache.get(secKey) || cache.isInflight(secKey)) return;
+    const expectedCampusId = parseCampusIdFromSoftDeskAuthKey(deskAuthKey);
+    const timer = window.setTimeout(() => {
+      if (cache.get(secKey) || cache.isInflight(secKey)) return;
+      tabPrefetchAbortRef.current?.abort();
+      const abort = new AbortController();
+      tabPrefetchAbortRef.current = abort;
+      void cache.load(secKey, async () => {
+        const res = await fetch("/api/academics/admin/academic/page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tab: "sections",
+            page: 1,
+            pageSize: serverSnap.pageSize,
+            search: "",
+            status: serverSnap.status,
+            includeDisplayOptions: true,
+            expectedCampusId,
+          }),
+          signal: abort.signal,
+          cache: "no-store",
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          rows?: Row[];
+          total?: number;
+          teachers?: Record<string, { facultyName: string; effectiveFrom: string }>;
+          options?: typeof options;
+        };
+        if (res.status === 401 || res.status === 403) {
+          if (activeAuthRef.current === deskAuthKey) unauthorizedHandlerRef.current();
+          return null;
+        }
+        if (!res.ok || json.ok === false) return null;
+        markSoftDeskAuthVerified(deskAuthKey);
+        if (json.teachers) teachersByKeyRef.current.set(secKey, json.teachers);
+        if (json.options) {
+          loadedOptionTabsRef.current.add("sections");
+          const incoming = json.options;
+          setOptionsState((prev) => ({
+            programmes: incoming.programmes?.length ? incoming.programmes : prev.programmes,
+            academicYears: incoming.academicYears?.length ? incoming.academicYears : prev.academicYears,
+            batches: incoming.batches?.length ? incoming.batches : prev.batches,
+            semesters: incoming.semesters?.length ? incoming.semesters : prev.semesters,
+            sections: incoming.sections?.length ? incoming.sections : prev.sections,
+            specializations: incoming.specializations?.length
+              ? incoming.specializations
+              : prev.specializations,
+            syllabusSubjectIds: incoming.syllabusSubjectIds?.length
+              ? incoming.syllabusSubjectIds
+              : prev.syllabusSubjectIds,
+          }));
+        }
+        return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+      });
+    }, 300);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [configured, deskAuthKey, loadError, serverSnap]);
+
+  function mergeOptionsPayload(incoming: Partial<typeof options> | null | undefined) {
+    if (!incoming) return;
+    setOptionsState((prev) => ({
+      programmes: incoming.programmes?.length ? incoming.programmes : prev.programmes,
+      academicYears: incoming.academicYears?.length ? incoming.academicYears : prev.academicYears,
+      batches: incoming.batches?.length ? incoming.batches : prev.batches,
+      semesters: incoming.semesters?.length ? incoming.semesters : prev.semesters,
+      sections: incoming.sections?.length ? incoming.sections : prev.sections,
+      specializations: incoming.specializations?.length
+        ? incoming.specializations
+        : prev.specializations,
+      syllabusSubjectIds: incoming.syllabusSubjectIds?.length
+        ? incoming.syllabusSubjectIds
+        : prev.syllabusSubjectIds,
+    }));
+  }
+
+  function needsDisplayOptionsForTab(nextTab: AcademicTab): boolean {
+    if (nextTab === "programmes") return false;
+    if (loadedOptionTabsRef.current.has(nextTab)) return false;
+    if (nextTab === "sections") {
+      return (
+        optionsState.programmes.length === 0 ||
+        optionsState.academicYears.length === 0 ||
+        optionsState.batches.length === 0 ||
+        optionsState.semesters.length === 0
+      );
+    }
+    if (nextTab === "academic-years" || nextTab === "semesters") {
+      return (
+        optionsState.programmes.length === 0 ||
+        optionsState.academicYears.length === 0 ||
+        optionsState.batches.length === 0
+      );
+    }
+    return true;
+  }
+
+  function prefetchMasterTab(targetTab: AcademicTab) {
+    if (!configured || targetTab === activeTab) return;
+    const auth = { authKey: deskAuthKey, resource: `academics-setup-${targetTab}` };
+    const key = buildSoftDeskPageKey(auth, {
+      page: 1,
+      pageSize: pageSizeState,
+      search: "",
+      status: statusState,
+    });
+    if (pageCacheRef.current.get(key) || pageCacheRef.current.isInflight(key)) return;
+    tabPrefetchAbortRef.current?.abort();
+    const abort = new AbortController();
+    tabPrefetchAbortRef.current = abort;
+    const wantOptions = needsDisplayOptionsForTab(targetTab);
+    const expectedCampusId = parseCampusIdFromSoftDeskAuthKey(deskAuthKey);
+    void pageCacheRef.current.load(key, async () => {
+      const res = await fetch("/api/academics/admin/academic/page", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tab: targetTab,
+          page: 1,
+          pageSize: pageSizeState,
+          search: "",
+          status: statusState,
+          includeDisplayOptions: wantOptions,
+          expectedCampusId,
+        }),
+        signal: abort.signal,
+        cache: "no-store",
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        rows?: Row[];
+        total?: number;
+        teachers?: Record<string, { facultyName: string; effectiveFrom: string }>;
+        options?: typeof options;
+      };
+      if (res.status === 401 || res.status === 403) {
+        if (activeAuthRef.current === deskAuthKey) unauthorizedHandlerRef.current();
+        return null;
+      }
+      if (!res.ok || json.ok === false) return null;
+      markSoftDeskAuthVerified(deskAuthKey);
+      if (json.teachers) teachersByKeyRef.current.set(key, json.teachers);
+      if (json.options) {
+        loadedOptionTabsRef.current.add(targetTab);
+        mergeOptionsPayload(json.options);
+      }
+      return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+    });
+  }
+  const masterTab =
+    activeTab === "faculty-assignments" ||
+    activeTab === "houses" ||
+    activeTab === "mentors" ||
+    activeTab === "deleted-records"
+      ? null
+      : activeTab;
+  const busy = navPending || jsonPending;
 
   function hrefFor(next: {
     page?: number;
@@ -247,63 +704,411 @@ export function AcademicWorkspace({
     status?: string;
   }) {
     const params = new URLSearchParams();
-    params.set("tab", next.tab ?? tab);
-    params.set("page", String(next.page ?? page));
-    params.set("pageSize", String(next.pageSize ?? pageSize));
-    const nextSearch = (next.search ?? search).trim();
+    params.set("tab", next.tab ?? activeTab);
+    params.set("page", String(next.page ?? pageState));
+    params.set("pageSize", String(next.pageSize ?? pageSizeState));
+    const nextSearch = (next.search ?? searchState).trim();
     if (nextSearch) params.set("search", nextSearch);
-    const nextStatus = next.status ?? status;
+    const nextStatus = next.status ?? statusState;
     if (nextStatus !== "ACTIVE") params.set("status", nextStatus);
     if (campusQueryId) params.set("campus", campusQueryId);
     return `/academics/admin/academic?${params.toString()}`;
   }
 
-  const growingMaster = masterTab ? isGrowingMasterTab(masterTab) : false;
+  async function loadMasterJson(next: {
+    tab?: AcademicTab;
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    status?: string;
+    authOverride?: string;
+    campusSwitch?: boolean;
+  }) {
+    const useAuthKey = next.authOverride ?? effectiveAuthKey;
+    const nextTab = next.tab ?? (masterTab as AcademicTab);
+    if (!nextTab) return;
+    const nextPage = next.page ?? pageState;
+    const nextSize = next.pageSize ?? pageSizeState;
+    const nextSearch = (next.search ?? searchState).trim();
+    const nextStatus = next.status ?? statusState;
+    softReplaceUrl(
+      hrefFor({
+        tab: nextTab,
+        page: nextPage,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+      }),
+    );
+
+    const auth = {
+      authKey: useAuthKey,
+      resource: `academics-setup-${nextTab}`,
+    };
+    const cacheKey = buildSoftDeskPageKey(auth, {
+      page: nextPage,
+      pageSize: nextSize,
+      search: nextSearch,
+      status: nextStatus,
+    });
+    const cached =
+      next.campusSwitch || isSoftDeskCacheWithinAuthContract(useAuthKey)
+        ? pageCacheRef.current.get(cacheKey)
+        : null;
+    const expectedCampusId = parseCampusIdFromSoftDeskAuthKey(useAuthKey);
+    if (cached) {
+      setJsonPending(false);
+      setActiveTab(nextTab);
+      setRowsState(cached.rows);
+      setTotalState(cached.total);
+      setPageState(nextPage);
+      setPageSizeState(nextSize);
+      setSearchState(nextSearch);
+      setStatusState(nextStatus);
+      setMode("list");
+      setEditing(null);
+      if (nextTab === "sections") {
+        const cachedTeachers = teachersByKeyRef.current.get(cacheKey);
+        if (cachedTeachers) setSectionTeachersState(cachedTeachers);
+      }
+      const nextKey = buildSoftDeskPageKey(auth, {
+        page: nextPage + 1,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+      });
+      if (
+        nextPage * nextSize < cached.total &&
+        !pageCacheRef.current.get(nextKey) &&
+        !pageCacheRef.current.isInflight(nextKey)
+      ) {
+        void pageCacheRef.current.load(nextKey, async () => {
+          const res = await fetch("/api/academics/admin/academic/page", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              tab: nextTab,
+              page: nextPage + 1,
+              pageSize: nextSize,
+              search: nextSearch,
+              status: nextStatus,
+              includeDisplayOptions: false,
+              expectedCampusId,
+            }),
+            cache: "no-store",
+          });
+          const json = (await res.json()) as {
+            ok?: boolean;
+            rows?: Row[];
+            total?: number;
+            teachers?: Record<string, { facultyName: string; effectiveFrom: string }>;
+          };
+          if (res.status === 401 || res.status === 403) {
+            if (activeAuthRef.current === useAuthKey) unauthorizedHandlerRef.current();
+            return null;
+          }
+          if (!res.ok || json.ok === false) return null;
+          if (json.teachers) {
+            teachersByKeyRef.current.set(nextKey, json.teachers);
+            setSectionTeachersState((prev) => ({ ...prev, ...json.teachers }));
+          }
+          return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+        });
+      }
+      void validateSoftDeskAuthScope(useAuthKey, {
+        force: Boolean(next.campusSwitch),
+        minIntervalMs: 30_000,
+      }).then((check) => {
+        if (!check.ok && activeAuthRef.current === useAuthKey) {
+          unauthorizedHandlerRef.current();
+        }
+      });
+      return;
+    }
+
+    abortRef.current?.abort();
+    const abort = new AbortController();
+    abortRef.current = abort;
+    const gen = ++fetchGenRef.current;
+    setJsonPending(true);
+    const wantDisplayOptions = Boolean(next.campusSwitch) || needsDisplayOptionsForTab(nextTab);
+    try {
+      const entry = await pageCacheRef.current.load(cacheKey, async () => {
+        const res = await fetch("/api/academics/admin/academic/page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tab: nextTab,
+            page: nextPage,
+            pageSize: nextSize,
+            search: nextSearch,
+            status: nextStatus,
+            // Reuse in-memory label options on same-tab Next/Previous and when already loaded.
+            includeDisplayOptions: wantDisplayOptions,
+            expectedCampusId,
+          }),
+          signal: abort.signal,
+          cache: "no-store",
+        });
+        const json = (await res.json()) as {
+          ok: boolean;
+          message?: string;
+          rows?: Row[];
+          total?: number;
+          teachers?: Record<string, { facultyName: string; effectiveFrom: string }>;
+          options?: typeof options;
+        };
+        if (res.status === 401 || res.status === 403) {
+          if (activeAuthRef.current === useAuthKey) unauthorizedHandlerRef.current();
+          return null;
+        }
+        if (!res.ok || !json.ok) {
+          throw new Error(json.message || "Setup list failed");
+        }
+        markSoftDeskAuthVerified(useAuthKey);
+        if (json.teachers) {
+          teachersByKeyRef.current.set(cacheKey, json.teachers);
+          setSectionTeachersState(json.teachers);
+        }
+        if (json.options) {
+          loadedOptionTabsRef.current.add(nextTab);
+          mergeOptionsPayload(json.options);
+        }
+        return {
+          rows: json.rows ?? [],
+          total: Number(json.total ?? 0),
+          totalExact: true,
+        };
+      });
+      if (gen !== fetchGenRef.current || abort.signal.aborted || !entry) return;
+      setActiveTab(nextTab);
+      setRowsState(entry.rows);
+      setTotalState(entry.total);
+      setPageState(nextPage);
+      setPageSizeState(nextSize);
+      setSearchState(nextSearch);
+      setStatusState(nextStatus);
+      setMode("list");
+      setEditing(null);
+      const nextKey = buildSoftDeskPageKey(auth, {
+        page: nextPage + 1,
+        pageSize: nextSize,
+        search: nextSearch,
+        status: nextStatus,
+      });
+      if (
+        nextPage * nextSize < entry.total &&
+        !pageCacheRef.current.get(nextKey) &&
+        !pageCacheRef.current.isInflight(nextKey)
+      ) {
+        void pageCacheRef.current.load(nextKey, async () => {
+          const res = await fetch("/api/academics/admin/academic/page", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              tab: nextTab,
+              page: nextPage + 1,
+              pageSize: nextSize,
+              search: nextSearch,
+              status: nextStatus,
+              includeDisplayOptions: false,
+              expectedCampusId,
+            }),
+            cache: "no-store",
+          });
+          const json = (await res.json()) as {
+            ok?: boolean;
+            rows?: Row[];
+            total?: number;
+            teachers?: Record<string, { facultyName: string; effectiveFrom: string }>;
+          };
+          if (res.status === 401 || res.status === 403) {
+            if (activeAuthRef.current === deskAuthKey) unauthorizedHandlerRef.current();
+            return null;
+          }
+          if (!res.ok || json.ok === false) return null;
+          if (json.teachers) {
+            teachersByKeyRef.current.set(nextKey, json.teachers);
+            setSectionTeachersState((prev) => ({ ...prev, ...json.teachers }));
+          }
+          return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
+        });
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
+      if (gen !== fetchGenRef.current) return;
+      startNav(() =>
+        router.push(
+          hrefFor({
+            tab: nextTab,
+            page: nextPage,
+            pageSize: nextSize,
+            search: nextSearch,
+            status: nextStatus,
+          }),
+        ),
+      );
+    } finally {
+      if (gen === fetchGenRef.current) setJsonPending(false);
+    }
+  }
+
+  useEffect(() => {
+    campusSwitchHandlerRef.current = (campusId?: string) => {
+      fetchGenRef.current += 1;
+      abortRef.current?.abort();
+      tabPrefetchAbortRef.current?.abort();
+      loadedOptionTabsRef.current.clear();
+      const baseAuth = propAuthKeyRef.current;
+      const nextAuthKey = withSoftDeskAuthCampus(baseAuth, campusId ?? "ALL");
+      pageCacheRef.current.bindAuthKey(nextAuthKey);
+      activeAuthRef.current = nextAuthKey;
+      setEffectiveAuthKey(nextAuthKey);
+      if (masterTab) {
+        void loadMasterJson({ tab: masterTab, page: 1, authOverride: nextAuthKey, campusSwitch: true });
+      } else {
+        setJsonPending(true);
+        router.refresh();
+      }
+    };
+  });
+
+  function navigateSetup(next: {
+    tab?: AcademicSetupView;
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    status?: string;
+  }) {
+    const nextTab = next.tab ?? activeTab;
+    if (nextTab === "faculty-assignments") {
+      startNav(() => router.push(hrefFor({ ...next, tab: nextTab, page: next.page ?? 1 })));
+      return;
+    }
+    if (nextTab === "houses" || nextTab === "mentors") {
+      // Soft when houses already in shell (visited houses/mentors this session).
+      // First visit still uses RSC so house/faculty payloads load.
+      if (houses.length > 0) {
+        softReplaceUrl(hrefFor({ ...next, tab: nextTab, page: next.page ?? 1 }));
+        setActiveTab(nextTab);
+        setMode("list");
+        setEditing(null);
+        return;
+      }
+      startNav(() => router.push(hrefFor({ ...next, tab: nextTab, page: next.page ?? 1 })));
+      return;
+    }
+    if (nextTab === "deleted-records") {
+      startNav(() => router.push(hrefFor({ ...next, tab: nextTab, page: next.page ?? 1 })));
+      return;
+    }
+    void loadMasterJson({
+      tab: nextTab,
+      page: next.page,
+      pageSize: next.pageSize,
+      search: next.search,
+      status: next.status,
+    });
+  }
+
+  const setupSubnavItems = useMemo<AcademicsDeskSubnavItem[]>(() => {
+    const shortLabels: Record<(typeof SETUP_NAV_TABS)[number], string> = {
+      programmes: "Programmes",
+      "academic-years": "Academic Years",
+      semesters: "Semesters",
+      sections: "Sections",
+      subjects: "Subjects",
+      specializations: "Specializations",
+    };
+    const masterLinks: AcademicsDeskSubnavItem[] = SETUP_NAV_TABS.flatMap((item): AcademicsDeskSubnavItem[] => {
+      const entry: AcademicsDeskSubnavItem = {
+        kind: "action",
+        label: shortLabels[item],
+        active: item === activeTab,
+        onClick: () => navigateSetup({ tab: item, page: 1, search: "" }),
+        onIntent: () => prefetchMasterTab(item),
+      };
+      if (item === "subjects") {
+        return [
+          entry,
+          {
+            kind: "link",
+            href: hrefFor({ tab: "faculty-assignments", page: 1 }),
+            label: "Faculty Assignments",
+            exact: true,
+            active: activeTab === "faculty-assignments",
+          },
+        ];
+      }
+      return [entry];
+    });
+    const extras: AcademicsDeskSubnavItem[] = SETUP_EXTRA_TABS.map((item) => ({
+      kind: "link" as const,
+      href: hrefFor({ tab: item.id, page: 1 }),
+      label: item.label,
+      exact: true,
+      active: item.id === activeTab,
+    }));
+    const addAction: AcademicsDeskSubnavItem | null = !configured
+      ? null
+      : masterTab
+        ? {
+            kind: "action" as const,
+            label: ADD_LABELS[masterTab],
+            onClick: () => {
+              setEditing(null);
+              setMode("create");
+            },
+          }
+        : activeTab === "houses"
+          ? {
+              kind: "action" as const,
+              label: "Add House",
+              onClick: () => setHouseCreateSignal((n) => n + 1),
+            }
+          : activeTab === "mentors"
+            ? {
+                kind: "action" as const,
+                label: "Assign Mentor",
+                onClick: () => setMentorCreateSignal((n) => n + 1),
+              }
+            : activeTab === "faculty-assignments"
+              ? {
+                  kind: "action" as const,
+                  label: "Add Faculty Assignment",
+                  onClick: () => setAssignmentCreateSignal((n) => n + 1),
+                }
+              : null;
+    return [...(addAction ? [addAction] : []), ...masterLinks, ...extras];
+    // hrefFor/navigateSetup close over latest query state; remount items when URL inputs change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional desk query deps
+  }, [configured, masterTab, activeTab, pageState, pageSizeState, searchState, statusState, campusQueryId]);
 
   function closeForm() {
     setMode("list");
     setEditing(null);
+    setViewing(null);
   }
 
+  const dataHeaders = masterTab
+    ? tabHeaders(masterTab).filter((header) => header !== "Actions")
+    : [];
+
   return (
-    <div className="space-y-3">
-      <div className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
-        <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Academic Setup</h1>
-        <p className="mt-0.5 text-[13px] text-[var(--issm-muted)]">{SETUP_BLURB}</p>
-        {campusName ? (
-          <p className="mt-1 text-[12px] font-semibold text-[var(--issm-navy)]">Campus: {campusName}</p>
-        ) : null}
-      </div>
-      <nav className="flex flex-wrap gap-1.5 border-b border-[var(--issm-line)] pb-2" aria-label="Academic masters">
-        {SETUP_NAV_TABS.map((item) => (
-          <Link
-            key={item}
-            href={hrefFor({ tab: item, page: 1 })}
-            className={
-              item === tab
-                ? "rounded-md bg-primary px-2.5 py-1 text-[13px] font-medium text-primary-foreground"
-                : "rounded-md px-2.5 py-1 text-[13px] text-secondary-foreground hover:bg-secondary"
-            }
-          >
-            {TAB_LABELS[item]}
-          </Link>
-        ))}
-        {SETUP_EXTRA_TABS.map((item) => (
-          <Link
-            key={item.id}
-            href={hrefFor({ tab: item.id, page: 1 })}
-            className={
-              item.id === tab
-                ? "rounded-md bg-primary px-2.5 py-1 text-[13px] font-medium text-primary-foreground"
-                : "rounded-md px-2.5 py-1 text-[13px] text-secondary-foreground hover:bg-secondary"
-            }
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
+    <AcademicsDeskPageChrome
+      title="Academic Setup"
+      showBack
+      backFallbackHref="/academics/admin"
+      subnavItems={setupSubnavItems}
+      subnavAriaLabel="Academic masters"
+    >
+      <AcademicsOperationProgress active={busy} label="Loading setup…" />
+      <p className="m-0 text-[13px] text-[var(--issm-muted)]">{SETUP_BLURB}</p>
+      {campusName ? (
+        <p className="m-0 text-[12px] font-semibold text-[var(--issm-navy)]">Campus: {campusName}</p>
+      ) : null}
       {masterTab && TAB_HELPERS[masterTab] ? (
-        <p className="text-[13px] text-[var(--issm-muted)]">{TAB_HELPERS[masterTab]}</p>
+        <p className="m-0 text-[13px] text-[var(--issm-muted)]">{TAB_HELPERS[masterTab]}</p>
       ) : null}
 
       {!configured ? (
@@ -315,216 +1120,257 @@ export function AcademicWorkspace({
         </div>
       ) : null}
 
-      {configured && loadError ? (
+      {configured && loadError && activeTab !== "faculty-assignments" ? (
         <div className="rounded-md border border-destructive/30 p-4">
           <p className="font-medium text-destructive">Unable to load records</p>
           <p className="mt-1 text-muted-foreground">{loadError}</p>
         </div>
       ) : null}
 
-      {tab === "houses" ? <HousesPanel houses={houses} campusName={campusName ?? "this campus"} /> : null}
-      {tab === "mentors" ? (
-        <MentorsPanel houses={houses} faculty={faculty} campusName={campusName ?? "this campus"} />
+      {activeTab === "faculty-assignments" && assignmentFilters && assignmentOptions ? (
+        <FacultyAssignmentsPanel
+          configured={configured}
+          loadError={loadError}
+          campusName={campusName}
+          deskAuthKey={deskAuthKey}
+          initialRows={initialAssignments}
+          initialTotal={initialAssignmentsTotal}
+          initialFilters={assignmentFilters}
+          initialOptions={assignmentOptions}
+          openCreateSignal={assignmentCreateSignal}
+        />
+      ) : null}
+      {activeTab === "houses" ? (
+        <HousesPanel
+          houses={houses}
+          campusName={campusName ?? "this campus"}
+          openCreateSignal={houseCreateSignal}
+        />
+      ) : null}
+      {activeTab === "mentors" ? (
+        <MentorsPanel
+          houses={houses}
+          faculty={faculty}
+          campusName={campusName ?? "this campus"}
+          openCreateSignal={mentorCreateSignal}
+        />
+      ) : null}
+      {activeTab === "deleted-records" ? (
+        <DeletedRecordsPanel
+          records={deletedRecords}
+          campusName={campusName ?? "this campus"}
+        />
       ) : null}
 
       {masterTab ? (
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-muted-foreground">
-          Total: {total}
-          {activeCount != null ? ` · Active: ${activeCount}` : null}
-        </p>
-        {configured ? (
-          <Button
-            size="compact"
-            className="shrink-0"
-            onClick={() => {
-              setEditing(null);
-              setMode("create");
-            }}
+        <>
+          <AcademicsDeskFilterBar
+            busy={busy}
+            onGo={() => navigateSetup({ page: 1 })}
+            fields={
+              <AcademicsDeskInlineField label="Status" className="sm:max-w-[16rem]">
+                <select
+                  className={academicsDeskSelectClass}
+                  value={statusState}
+                  disabled={busy}
+                  onChange={(event) => navigateSetup({ page: 1, status: event.target.value })}
+                  aria-label="Status filter"
+                >
+                  <option value="ACTIVE">Active</option>
+                  <option value="ARCHIVED">Archived</option>
+                  <option value="ALL">All</option>
+                </select>
+              </AcademicsDeskInlineField>
+            }
+          />
+
+          <AdmissionsSectionCard
+            title={TAB_LABELS[masterTab]}
+            className={busy ? "opacity-60" : undefined}
           >
-            {ADD_LABELS[masterTab]}
-          </Button>
-        ) : null}
-      </div>
-      ) : null}
+            <div className="space-y-3">
+              <AcademicsDeskKpiChips
+                items={[
+                  {
+                    key: "TOTAL",
+                    label: "Total",
+                    value: totalState,
+                    active: statusState === "ALL",
+                  },
+                  {
+                    key: "ACTIVE",
+                    label: "Active",
+                    value: statusState === "ACTIVE" ? totalState : null,
+                    active: statusState === "ACTIVE",
+                  },
+                  {
+                    key: "ARCHIVED",
+                    label: "Archived",
+                    value: statusState === "ARCHIVED" ? totalState : null,
+                    active: statusState === "ARCHIVED",
+                  },
+                ]}
+                ariaLabel="Setup summary counts"
+              />
 
-      {masterTab ? (
-      <div className="space-y-3">
-        {growingMaster ? (
-          <DataTableSearch
-            key={search}
-            value={search}
-            label="Search masters"
-            placeholder="Search code or name"
-            loading={navPending}
-            onChange={(next) => {
-              startNav(() => router.push(hrefFor({ page: 1, search: next })));
-            }}
-            className="max-w-md"
-          />
-        ) : (
-          <form
-            className="academic-filter-row"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const form = new FormData(event.currentTarget);
-              router.push(
-                hrefFor({
-                  page: 1,
-                  search: String(form.get("search") ?? ""),
-                  status: String(form.get("status") ?? "ACTIVE"),
-                }),
-              );
-            }}
-          >
-            <Input
-              name="search"
-              defaultValue={search}
-              placeholder="Search code or name"
-              className="h-[34px] text-[13px]"
-            />
-            <select
-              name="status"
-              defaultValue={status}
-              className="h-[34px] rounded-md border border-input bg-background px-3 text-[13px]"
-            >
-              <option value="ACTIVE">Active</option>
-              <option value="ARCHIVED">Archived</option>
-              <option value="ALL">All</option>
-            </select>
-            <Button type="submit" variant="secondary" size="compact">
-              Apply
-            </Button>
-          </form>
-        )}
-
-        {configured && rows.length === 0 && !loadError ? (
-          <p className="py-6 text-sm text-muted-foreground">
-            {search || status !== "ACTIVE" ? "No records match this filter." : EMPTY_MESSAGES[masterTab]}
-          </p>
-        ) : null}
-
-        {rows.length > 0 ? (
-          <div className="academic-table-wrap issm-table-scroll scrollbar-hidden">
-            <table className="academic-table table-fixed">
-              <thead>
-                <tr>
-                  {tabHeaders(masterTab).map((header) => (
-                    <th
-                      key={header}
-                      className={header === "Actions" ? "academic-col-actions w-[200px]" : undefined}
-                    >
-                      {growingMaster && header === "Status" ? (
-                        <TableHeaderFilter
-                          label="Status"
-                          value={status}
-                          allValue="ACTIVE"
-                          options={[
-                            { value: "ACTIVE", label: "Active" },
-                            { value: "ARCHIVED", label: "Archived" },
-                            { value: "ALL", label: "All" },
-                          ]}
-                          onChange={(value) => {
-                            startNav(() => router.push(hrefFor({ page: 1, status: value })));
-                          }}
+              <SetupDeskDataTable
+                tableId={`academics-setup-${masterTab}`}
+                rows={rowsState}
+                total={totalState}
+                page={pageState}
+                pageSize={pageSizeState}
+                search={searchState}
+                pending={busy}
+                headers={dataHeaders}
+                emptyMessage={EMPTY_MESSAGES[masterTab]}
+                onQueryChange={(query) => {
+                  navigateSetup({
+                    page: query.page,
+                    pageSize: query.pageSize,
+                    search: query.search,
+                  });
+                }}
+                renderCells={(row) => {
+                  const cells = tabCells(masterTab, row, optionsState, sectionTeachersState);
+                  return cells.map((cell, index) => {
+                    if (dataHeaders[index] === "Status" && typeof cell === "string") {
+                      return (
+                        <AdmissionsStatusBadge
+                          key={`status-${String(row.id)}`}
+                          label={cell === "ACTIVE" ? "Active" : cell === "ARCHIVED" ? "Archived" : cell}
+                          tone={cell === "ACTIVE" ? "success" : "neutral"}
                         />
-                      ) : (
-                        header
-                      )}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={String(row.id)}>
-                    {tabCells(masterTab, row, options, sectionTeachers).map((cell, index) => (
-                      <td key={`${String(row.id)}-${index}`} className="text-[13px]">
-                        {cell}
-                      </td>
-                    ))}
-                    <td className="academic-col-actions">
-                      <AcademicIconActions>
-                        <AcademicIconAction
-                          label={`Edit ${String(row.name ?? "record")}`}
-                          icon="edit"
-                          onClick={() => {
-                            setEditing(row);
-                            setMode("edit");
-                          }}
-                        />
-                        {masterTab === "subjects" ? (
-                          <AcademicIconAction
-                            label={`Syllabus ${String(row.name ?? "subject")}`}
-                            icon="academic"
-                            onClick={() => setSyllabusSubject(row)}
-                          />
-                        ) : null}
-                        {masterTab === "sections" ? (
-                          <AcademicIconAction
-                            label={`Class teacher ${String(row.name ?? "section")}`}
-                            icon="academic"
-                            onClick={() => setTeacherSection(row)}
-                          />
-                        ) : null}
-                        <StatusButton
-                          tab={masterTab}
-                          id={String(row.id)}
-                          nextStatus={row.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED"}
-                        />
-                      </AcademicIconActions>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-
-        {growingMaster ? (
-          <DataTablePagination
-            page={page}
-            totalPages={pageCount}
-            total={total}
-            pageSize={pageSize}
-            pending={navPending}
-            getPageHref={(nextPage) => hrefFor({ page: nextPage })}
-            getPageSizeHref={(size) => hrefFor({ page: 1, pageSize: size })}
-          />
-        ) : (
-          <AcademicPagination
-            total={total}
-            page={page}
-            pageCount={pageCount}
-            previousHref={hrefFor({ page: Math.max(1, page - 1) })}
-            nextHref={hrefFor({ page: Math.min(pageCount, page + 1) })}
-          />
-        )}
-      </div>
+                      );
+                    }
+                    return cell;
+                  });
+                }}
+                renderActions={(row) => (
+                  <AcademicIconActions>
+                    <AcademicIconAction
+                      label={`View ${String(row.name ?? "record")}`}
+                      icon="view"
+                      data-action="VIEW"
+                      data-record-id={String(row.id)}
+                      onClick={() => {
+                        setViewing(row);
+                        setMode("view");
+                      }}
+                    />
+                    <AcademicIconAction
+                      label={`Edit ${String(row.name ?? "record")}`}
+                      icon="edit"
+                      data-action="EDIT"
+                      data-record-id={String(row.id)}
+                      onClick={() => {
+                        setEditing(row);
+                        setMode("edit");
+                      }}
+                    />
+                    {masterTab === "subjects" ? (
+                      <AcademicIconAction
+                        label={`Syllabus ${String(row.name ?? "subject")}`}
+                        icon="academic"
+                        data-action="SYLLABUS"
+                        data-record-id={String(row.id)}
+                        onClick={() => setSyllabusSubject(row)}
+                      />
+                    ) : null}
+                    {masterTab === "sections" ? (
+                      <AcademicIconAction
+                        label={`Class teacher ${String(row.name ?? "section")}`}
+                        icon="academic"
+                        data-action="CLASS_TEACHER"
+                        data-record-id={String(row.id)}
+                        onClick={() => setTeacherSection(row)}
+                      />
+                    ) : null}
+                    {masterTab === "academic-years" ? (
+                      <AcademicIconAction
+                        label={`Link programme ${String(row.name ?? "year")}`}
+                        icon="academic"
+                        data-action="LINK_PROGRAMME"
+                        data-record-id={String(row.id)}
+                        onClick={() => setLinkYear(row)}
+                      />
+                    ) : null}
+                    <StatusButton
+                      tab={masterTab}
+                      id={String(row.id)}
+                      recordName={String(row.name ?? row.code ?? "this record")}
+                      campusId={
+                        parseCampusIdFromSoftDeskAuthKey(effectiveAuthKey) ?? campusQueryId
+                      }
+                      currentStatus={String(row.status ?? "ACTIVE")}
+                      onDone={() => {
+                        loadedOptionTabsRef.current.clear();
+                        pageCacheRef.current.clear();
+                        void loadMasterJson({ tab: masterTab, page });
+                      }}
+                    />
+                  </AcademicIconActions>
+                )}
+              />
+            </div>
+          </AdmissionsSectionCard>
+        </>
       ) : null}
 
       {masterTab && mode === "create" && masterTab === "subjects" ? (
         <SubjectCreateWizard
-          options={options}
+          options={optionsState}
           onClose={closeForm}
           onSuccess={() => {
             closeForm();
-            router.refresh();
+            // academic-masters actions already revalidatePath("/academics/admin/academic").
           }}
         />
       ) : null}
 
-      {masterTab && mode !== "list" && !(mode === "create" && masterTab === "subjects") ? (
+      {masterTab && mode === "view" && viewing ? (
+        <AcademicDialog
+          title={`View ${TAB_LABELS[masterTab]}`}
+          onClose={closeForm}
+          footer={
+            <Button type="button" variant="outline" size="compact" onClick={closeForm}>
+              Close
+            </Button>
+          }
+        >
+          <dl className="grid gap-3 sm:grid-cols-2">
+            {dataHeaders.map((header, index) => {
+              const cells = tabCells(masterTab, viewing, optionsState, sectionTeachersState);
+              const value = cells[index];
+              return (
+                <div key={header} className="rounded-md border border-[var(--issm-line)] bg-[#f7f8fb] px-3 py-2">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
+                    {header}
+                  </dt>
+                  <dd className="mt-1 text-[13px] text-[var(--issm-ink)]">
+                    {typeof value === "string" || typeof value === "number" ? value : "—"}
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </AcademicDialog>
+      ) : null}
+
+      {masterTab &&
+      (mode === "create" || mode === "edit") &&
+      !(mode === "create" && masterTab === "subjects") ? (
         <MasterFormDialog
           key={`${mode}-${editing?.id ?? "new"}-${masterTab}`}
           tab={masterTab}
           editing={editing}
-          options={options}
+          options={optionsState}
           campusName={campusName}
           onClose={closeForm}
           onSuccess={() => {
             closeForm();
-            router.refresh();
+            loadedOptionTabsRef.current.clear();
+            pageCacheRef.current.clear();
+            void loadMasterJson({ tab: masterTab, page });
           }}
         />
       ) : null}
@@ -539,6 +1385,28 @@ export function AcademicWorkspace({
         />
       ) : null}
 
+      {linkYear ? (
+        <LinkProgrammeYearDialog
+          year={linkYear}
+          programmes={optionsState.programmes}
+          linkedProgrammeIds={optionsState.batches
+            .filter((batch) => batch.academicYearId === String(linkYear.id))
+            .map((batch) => batch.programmeId)}
+          campusName={campusName}
+          onClose={() => setLinkYear(null)}
+          onSuccess={() => {
+            setLinkYear(null);
+            loadedOptionTabsRef.current.clear();
+            pageCacheRef.current.clear();
+            if (masterTab) {
+              void loadMasterJson({ tab: masterTab, page: 1 });
+            } else {
+              router.refresh();
+            }
+          }}
+        />
+      ) : null}
+
       {syllabusSubject ? (
         <SubjectSyllabusModal
           key={String(syllabusSubject.id)}
@@ -546,21 +1414,20 @@ export function AcademicWorkspace({
           subjectName={String(syllabusSubject.name ?? "Subject")}
           subjectCode={String(syllabusSubject.code ?? "—")}
           programmeLabel={
-            options.programmes.find((row) => row.id === String(syllabusSubject.programme_id ?? ""))
+            optionsState.programmes.find((row) => row.id === String(syllabusSubject.programme_id ?? ""))
               ?.label
           }
           semesterLabel={
-            options.semesters.find((row) => row.id === String(syllabusSubject.semester_id ?? ""))
+            optionsState.semesters.find((row) => row.id === String(syllabusSubject.semester_id ?? ""))
               ?.label
           }
           onClose={() => setSyllabusSubject(null)}
           onSaved={() => {
             setSyllabusSubject(null);
-            router.refresh();
           }}
         />
       ) : null}
-    </div>
+    </AcademicsDeskPageChrome>
   );
 }
 
@@ -652,7 +1519,10 @@ function tabCells(
   if (tab === "sections") {
     const batch = options.batches.find((item) => item.id === String(row.batch_id ?? ""));
     const students =
-      options.sections?.find((item) => item.id === String(row.id))?.studentCount ?? "—";
+      row.student_count ??
+      row.studentCount ??
+      options.sections?.find((item) => item.id === String(row.id))?.studentCount ??
+      "—";
     return [
       String(row.name ?? "—"),
       programmeLabel(batch?.programmeId),
@@ -686,6 +1556,94 @@ function tabCells(
   }
 
   return [String(row.name ?? "—"), String(row.code ?? "—"), String(row.status)];
+}
+
+function LinkProgrammeYearDialog({
+  year,
+  programmes,
+  linkedProgrammeIds,
+  campusName,
+  onClose,
+  onSuccess,
+}: {
+  year: Row;
+  programmes: Array<MasterOption & { code?: string }>;
+  linkedProgrammeIds: string[];
+  campusName?: string | null;
+  onClose: () => void;
+  onSuccess: () => void;
+}) {
+  const toast = useAcademicToast();
+  const linked = new Set(linkedProgrammeIds);
+  const [result, formAction, pending] = useActionState(
+    async (_prev: MasterActionResult | null, formData: FormData) => {
+      formData.set("confirm", "link-programme-cohort");
+      const next = await linkProgrammeAcademicYearAction(formData);
+      if (next.ok) {
+        toast.success(next.message);
+        onSuccess();
+      } else {
+        toast.error(
+          academicFeedbackMessage(
+            next.message,
+            "Unable to link this programme to the academic year.",
+          ),
+        );
+      }
+      return next;
+    },
+    null,
+  );
+
+  return (
+    <AcademicDialog
+      title="Link programme cohort"
+      size="workspace"
+      onClose={onClose}
+      footer={
+        <>
+          <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button type="submit" size="compact" form="link-programme-year-form" disabled={pending}>
+            {pending ? "Linking..." : "Link programme"}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="link-programme-year-form"
+        data-issm-confirm="save"
+        action={formAction}
+        className="space-y-4"
+      >
+        <input type="hidden" name="academicYearId" value={String(year.id)} />
+        <p className="text-[13px] text-[var(--issm-muted)]">
+          Links <strong>{String(year.code ?? "")} — {String(year.name ?? "")}</strong> to one programme
+          on campus {campusName ?? "the active campus"}. This creates or reactivates the internal
+          cohort used for enrolment. Existing section <code>batch_id</code> values are not rewritten.
+        </p>
+        <SelectField
+          name="programmeId"
+          label="Programme"
+          options={programmes.map((row) => ({
+            id: row.id,
+            label: linked.has(row.id) ? `${row.label} (already linked)` : row.label,
+          }))}
+          allowEmpty={false}
+          required
+          error={result && !result.ok ? result.fieldErrors?.programmeId : undefined}
+        />
+        <p className="text-[12px] text-[var(--issm-muted)]">
+          Confirm deliberately. This write runs only when you submit Link programme — never during app
+          startup.
+        </p>
+        {result && !result.ok ? (
+          <p className="text-sm text-destructive">{result.message}</p>
+        ) : null}
+      </form>
+    </AcademicDialog>
+  );
 }
 
 function MasterFormDialog({
@@ -760,10 +1718,33 @@ function MasterFormDialog({
         <MasterForm
           tab={tab}
           options={options}
-          defaults={toDefaults(tab, editing)}
+          defaults={toDefaults(tab, editing, options)}
           result={result}
           pending={pending}
           hideSubmit
+          facultyAllocationSlot={
+            tab === "sections" && editing?.id
+              ? (() => {
+                  const defaults = toDefaults(tab, editing, options);
+                  if (!defaults?.batchId || !defaults.semesterId || !defaults.programmeId) {
+                    return (
+                      <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
+                        Programme cohort context is required before faculty can be allocated.
+                      </p>
+                    );
+                  }
+                  return (
+                    <SectionFacultyAllocationFields
+                      sectionId={String(editing.id)}
+                      programmeId={defaults.programmeId}
+                      batchId={defaults.batchId}
+                      semesterId={defaults.semesterId}
+                      disabled={pending}
+                    />
+                  );
+                })()
+              : null
+          }
         />
       </form>
     </AcademicDialog>
@@ -773,30 +1754,40 @@ function MasterFormDialog({
 function StatusButton({
   tab,
   id,
-  nextStatus,
+  recordName,
+  campusId,
+  currentStatus,
+  onDone,
 }: {
   tab: AcademicTab;
   id: string;
-  nextStatus: "ACTIVE" | "ARCHIVED";
+  recordName: string;
+  campusId?: string | null;
+  currentStatus: string;
+  onDone?: () => void;
 }) {
-  const router = useRouter();
   const toast = useAcademicToast();
   const { ask } = useGuardedMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [result, formAction, pending] = useActionState(
+  const [transitionPending, startActionTransition] = useTransition();
+  const [result, formAction, actionPending] = useActionState(
     async (_prev: MasterActionResult | null, formData: FormData) => {
-      const next = await statusActions[tab](formData);
+      const mode = String(formData.get("mode") ?? "DELETE");
+      const next =
+        mode === "RESTORE"
+          ? await statusActions[tab](formData)
+          : await deleteActions[tab](formData);
       if (next.ok) {
-        toast.success(nextStatus === "ARCHIVED" ? SUCCESS_ARCHIVE[tab] : SUCCESS_ACTIVATE[tab]);
+        toast.success(mode === "RESTORE" ? SUCCESS_ACTIVATE[tab] : SUCCESS_DELETE[tab]);
         setConfirmOpen(false);
-        router.refresh();
+        onDone?.();
       } else {
         toast.error(
           academicFeedbackMessage(
             next.message,
-            nextStatus === "ARCHIVED"
-              ? "Unable to archive this record. Please try again."
-              : "Unable to activate this record. Please try again.",
+            mode === "RESTORE"
+              ? "Unable to activate this record. Please try again."
+              : "Unable to delete this record. Please try again.",
           ),
         );
       }
@@ -804,58 +1795,106 @@ function StatusButton({
     },
     null,
   );
-  const label = nextStatus === "ARCHIVED" ? "Archive" : "Reactivate";
+  const pending = actionPending || transitionPending;
+  const isArchived = currentStatus === "ARCHIVED";
+
+  function buildDeleteFormData() {
+    const formData = new FormData();
+    formData.set("mode", "DELETE");
+    formData.set("tab", tab);
+    formData.set("id", id);
+    if (campusId) formData.set("campusId", campusId);
+    return formData;
+  }
+
+  function buildRestoreFormData() {
+    const formData = new FormData();
+    formData.set("mode", "RESTORE");
+    formData.set("id", id);
+    formData.set("nextStatus", "ACTIVE");
+    if (campusId) formData.set("campusId", campusId);
+    return formData;
+  }
 
   return (
     <>
-      <AcademicIconAction
-        label={label}
-        icon={nextStatus === "ARCHIVED" ? "archive" : "restore"}
-        variant="ghost"
-        data-action={nextStatus === "ARCHIVED" ? "ARCHIVE" : "REACTIVATE"}
-        disabled={pending}
-        onClick={() => {
-          if (nextStatus === "ARCHIVED") setConfirmOpen(true);
-          else {
+      {isArchived ? (
+        <AcademicIconAction
+          label="Restore"
+          icon="restore"
+          data-action="REACTIVATE"
+          data-record-id={id}
+          disabled={pending}
+          onClick={() => {
             void (async () => {
               if (pending) return;
               const accepted = await ask("UPDATE", {
-                title: "Reactivate this record?",
-                message: "Are you sure you want to update this information?",
-                confirmLabel: "Update",
+                title: "Restore this record?",
+                message: "Are you sure you want to reactivate this record?",
+                confirmLabel: "Restore",
               });
               if (!accepted) return;
-              const formData = new FormData();
-              formData.set("id", id);
-              formData.set("nextStatus", nextStatus);
-              void formAction(formData);
+              startActionTransition(() => {
+                formAction(buildRestoreFormData());
+              });
             })();
-          }
+          }}
+        />
+      ) : null}
+      <AcademicIconAction
+        label="Delete"
+        icon="delete"
+        data-action="DELETE"
+        data-record-id={id}
+        disabled={pending}
+        onClick={() => {
+          if (!pending) setConfirmOpen(true);
         }}
       />
       {confirmOpen ? (
         <AcademicConfirmDialog
-          title="Archive this record?"
-          message="It will stay in history and can be reactivated later."
-          confirmLabel="Archive"
+          title={`Delete ${recordName}?`}
+          message="This deletes the Academic Setup record from active use. You can restore it later from Deleted Records."
+          confirmLabel="Delete"
           destructive
           pending={pending}
-          onClose={() => setConfirmOpen(false)}
+          onClose={() => {
+            if (!pending) setConfirmOpen(false);
+          }}
           onConfirm={() => {
-            const formData = new FormData();
-            formData.set("id", id);
-            formData.set("nextStatus", "ARCHIVED");
-            void formAction(formData);
+            if (pending) return;
+            startActionTransition(() => {
+              formAction(buildDeleteFormData());
+            });
           }}
         />
       ) : null}
-      {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
+      {result && !result.ok ? (
+        <p className="mt-1 text-xs text-destructive">
+          {academicFeedbackMessage(result.message, "Unable to delete this record.")}
+        </p>
+      ) : null}
     </>
   );
 }
 
-function toDefaults(tab: AcademicTab, row: Row | null) {
+function toDefaults(
+  tab: AcademicTab,
+  row: Row | null,
+  options?: {
+    batches: Array<MasterOption & { programmeId: string; academicYearId?: string | null }>;
+  },
+) {
   if (!row) return undefined;
+  const batchId = String(row.batch_id ?? "");
+  const batch = options?.batches.find((item) => item.id === batchId);
+  // Section list rows expose batch_id only — derive programme/year from the cohort.
+  const programmeId =
+    String(row.programme_id ?? "") ||
+    (tab === "sections" ? String(batch?.programmeId ?? "") : "");
+  const academicYearId =
+    String(row.academic_year_id ?? "") ||
+    (tab === "sections" ? String(batch?.academicYearId ?? "") : "");
   return {
     id: String(row.id ?? ""),
     code: String(row.code ?? ""),
@@ -863,10 +1902,10 @@ function toDefaults(tab: AcademicTab, row: Row | null) {
     description: String(row.description ?? ""),
     startsOn: String(row.starts_on ?? ""),
     endsOn: String(row.ends_on ?? ""),
-    programmeId: String(row.programme_id ?? ""),
-    academicYearId: String(row.academic_year_id ?? ""),
+    programmeId,
+    academicYearId,
     sequenceNo: String(row.sequence_no ?? ""),
-    batchId: String(row.batch_id ?? ""),
+    batchId,
     semesterId: String(row.semester_id ?? ""),
     tab,
   };

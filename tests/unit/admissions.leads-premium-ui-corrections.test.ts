@@ -49,23 +49,28 @@ describe("leads premium UI corrections", () => {
     const profile = read("src/components/admissions/lead-crm-workspace.tsx");
     const service = read("src/server/services/admissions/leads.ts");
 
-    expect(workspace).toContain('href={hrefFor({ queue: card.key, page: 1 })}');
     expect(workspace).not.toContain("aria-hidden>→</span>");
-    expect(workspace).toContain('aria-label="Quick lead filters"');
+    expect(workspace).not.toContain('aria-label="Quick lead filters"');
+    expect(workspace).toContain("LeadDeskDateRangeBar");
+    expect(workspace).toContain("queueOptions={quickQueues}");
     // Counselors see "My Assigned Leads"; admins retain All + Unassigned.
     expect(workspace).toContain('canManageLeadOps ? "All" : "My Assigned Leads"');
     expect(workspace).toContain('label: "My Leads"');
     expect(workspace).toContain('key: "UNASSIGNED"');
-    expect(workspace).toContain('label: "Unassigned"');
+    expect(workspace).toContain('label: "Unassigned Leads"');
     expect(workspace).toContain("if (canManageLeadOps)");
-    expect(workspace).toContain('entries.push({ key: "UNASSIGNED"');
-    expect(workspace).toContain('layout="icons"');
+    expect(workspace).toContain("canViewUnassignedLeads");
+    expect(workspace).toContain('key: "UNASSIGNED"');
+    expect(workspace).toContain("LeadDeskRowActions");
     expect(workspace).toContain("LeadCommunicationComposerShell");
     expect(workspace).toContain("StudentEmailComposer");
-    expect(workspace).toContain("page {page} of {totalPages}");
+    expect(workspace).toContain("deskListTotal");
+    expect(workspace).toContain("goToDeskPage");
     expect(workspace).not.toContain("· ${roleLabel}");
 
     expect(filters).toContain("AdmissionsFilterMultiSelect");
+    expect(filters).toContain('label="Source"');
+    expect(filters).toContain("LEAD_SOURCE_UNASSIGNED_FILTER");
     expect(filters).toContain("encodeFilterCsv");
     expect(service).toContain("assignedToUserIds");
     expect(service).toContain("statusValues");

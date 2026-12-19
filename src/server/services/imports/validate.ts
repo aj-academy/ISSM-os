@@ -4,10 +4,14 @@ import type { PendingAcademicMapping } from "@/types/people";
 export type MasterLookup = {
   programmes: Map<string, { id: string; name: string }>;
   academicYears: Map<string, { id: string }>;
-  batches: Map<string, { id: string; programmeId: string }>;
+  batches: Map<string, { id: string; programmeId: string; academicYearId?: string }>;
   semesters: Map<string, { id: string; programmeId: string }>;
-  sections: Map<string, { id: string; batchId: string; semesterId: string }>;
+  sections: Map<string, { id: string; batchId: string; semesterId: string; campusId?: string }>;
   specializations: Map<string, { id: string; programmeId: string }>;
+  campuses?: Map<string, { id: string; code: string; name: string }>;
+  actorCampusId?: string | null;
+  existingRegisters?: Set<string>;
+  existingEmails?: Set<string>;
 };
 
 export type ValidatedImportRow = {
@@ -48,15 +52,31 @@ export function validateStudentImportRow(
   }
 
   const register = parsed.success ? parsed.data.registerNumber.toLowerCase() : "";
-  const email = parsed.success ? parsed.data.officialEmail : "";
+  const email = parsed.success ? parsed.data.officialEmail.toLowerCase() : "";
   if (register && seenRegisters.has(register)) {
     errors.push("Duplicate register number in this file.");
   }
   if (email && seenEmails.has(email)) {
     errors.push("Duplicate official email in this file.");
   }
+  if (register && lookup.existingRegisters?.has(register)) {
+    errors.push("Register number already exists in the institution.");
+  }
+  if (email && lookup.existingEmails?.has(email)) {
+    errors.push("Official email already exists in the institution.");
+  }
   if (register) seenRegisters.add(register);
   if (email) seenEmails.add(email);
+
+  const campusValue = pick(row, ["campus_code", "campus", "campus_name"]);
+  if (campusValue && lookup.campuses && lookup.campuses.size > 0) {
+    const matchedCampus = lookup.campuses.get(key(campusValue));
+    if (!matchedCampus) {
+      errors.push("Campus is not recognized or not authorized for your account.");
+    } else if (lookup.actorCampusId && matchedCampus.id !== lookup.actorCampusId) {
+      errors.push("Campus does not match your currently selected campus.");
+    }
+  }
 
   const academic = extractAcademicFields(row);
   let pending: PendingAcademicMapping | null = null;
@@ -134,11 +154,11 @@ export function validateFacultyImportRow(
 function extractAcademicFields(row: Record<string, string>) {
   return {
     programmeCode: pick(row, ["programme", "programme_code", "program"]),
-    batchName: pick(row, ["batch", "batch_name"]),
+    batchName: pick(row, ["batch", "batch_name", "batch_code"]),
     academicYearCode: pick(row, ["academic_year", "academic_year_code", "year"]),
     semesterName: pick(row, ["semester", "semester_name"]),
     sectionName: pick(row, ["section", "section_name"]),
-    specializationName: pick(row, ["specialization", "specialisation"]),
+    specializationName: pick(row, ["specialization", "specialisation", "specialization_code"]),
   };
 }
 
@@ -167,13 +187,25 @@ function validateAcademicMapping(
     else pending.academicYearId = year.id;
   }
 
+  let matchedBatch: { id: string; programmeId: string; academicYearId?: string } | undefined;
   if (academic.batchName) {
     if (!programme) {
       errors.push("Batch requires a valid programme.");
     } else {
-      const batch = lookup.batches.get(`${programme.id}:${key(academic.batchName)}`);
-      if (!batch) errors.push("Unknown batch for the selected programme.");
-      else pending.batchId = batch.id;
+      matchedBatch = lookup.batches.get(`${programme.id}:${key(academic.batchName)}`);
+      if (!matchedBatch) errors.push("Unknown batch for the selected programme.");
+      else {
+        pending.batchId = matchedBatch.id;
+        if (
+          pending.academicYearId &&
+          matchedBatch.academicYearId &&
+          matchedBatch.academicYearId !== pending.academicYearId
+        ) {
+          errors.push("Batch does not belong to the selected academic year.");
+        } else if (!pending.academicYearId && matchedBatch.academicYearId) {
+          pending.academicYearId = matchedBatch.academicYearId;
+        }
+      }
     }
   }
 
@@ -195,7 +227,7 @@ function validateAcademicMapping(
         `${pending.batchId}:${pending.semesterId}:${key(academic.sectionName)}`,
       );
       if (!section) {
-        errors.push("Section is not compatible with the selected batch and semester.");
+        errors.push("Section is not compatible with the selected batch, semester, and campus.");
       } else {
         pending.sectionId = section.id;
       }
@@ -211,6 +243,20 @@ function validateAcademicMapping(
       );
       if (!specialization) errors.push("Unknown specialization for the selected programme.");
       else pending.specializationId = specialization.id;
+    }
+  }
+
+  // Prevent partial academic mappings from passing preview and being silently skipped at confirm time.
+  if (errors.length === 0) {
+    const missing: string[] = [];
+    if (!pending.programmeId) missing.push("programme");
+    if (!pending.batchId) missing.push("batch");
+    if (!pending.semesterId) missing.push("semester");
+    if (!pending.sectionId) missing.push("section");
+    if (missing.length > 0) {
+      errors.push(
+        `Incomplete academic mapping: provide ${missing.join(", ")} (or leave all academic mapping columns blank).`,
+      );
     }
   }
 

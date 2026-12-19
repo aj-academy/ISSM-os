@@ -12,6 +12,15 @@ import {
   parseLeadStatusFilter,
   parseUuidFilterList,
 } from "@/lib/admissions/lead-filter-multi";
+import {
+  LEAD_DESK_DEFAULT_PAGE_SIZE,
+  LEAD_DESK_PAGE_SIZES,
+  parseLeadDeskSortParam,
+} from "@/lib/admissions/lead-desk-table";
+import {
+  ADMISSION_LEAD_DELETE_MAX_SELECTION,
+  admissionLeadDeleteSelectionLimitMessage,
+} from "@/lib/admissions/lead-deletion-limits";
 import { DEFAULT_PAGE, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 import {
   ADMISSION_APPLICANT_STATUSES,
@@ -177,6 +186,7 @@ export const admissionsStaffInviteSchema = z
         "Enter a valid mobile number.",
       ),
     roleCode: z.enum(ADMISSIONS_PROVISIONABLE_STAFF_ROLES),
+    verifiedIdentity: z.literal("yes").optional(),
     /** Orphan recovery — resume from a previously provisioned Auth user id. */
     existingUserId: z.string().uuid().optional().nullable(),
   })
@@ -289,12 +299,18 @@ export const admissionCycleInputSchema = z
     code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
     name: requiredTrimmed(MAX_NAME, "Name"),
     academicYearLabel: requiredTrimmed(MAX_YEAR_LABEL, "Academic year"),
-    startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date is required."),
-    endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "End date is required."),
+    startsOn: z
+      .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid start date format."), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val ? val : null)),
+    endsOn: z
+      .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid end date format."), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val ? val : null)),
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.startsOn > value.endsOn) {
+    if (value.startsOn && value.endsOn && value.startsOn > value.endsOn) {
       ctx.addIssue({
         code: "custom",
         path: ["endsOn"],
@@ -319,12 +335,18 @@ export const admissionIntakeInputSchema = z
     admissionCycleId: z.string().uuid("Select a valid cycle."),
     code: requiredTrimmed(MAX_CODE, "Code").transform(normalizeAdmissionsCode),
     name: requiredTrimmed(MAX_NAME, "Name"),
-    startsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Start date is required."),
-    endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "End date is required."),
+    startsOn: z
+      .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid start date format."), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val ? val : null)),
+    endsOn: z
+      .union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid end date format."), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val ? val : null)),
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.startsOn > value.endsOn) {
+    if (value.startsOn && value.endsOn && value.startsOn > value.endsOn) {
       ctx.addIssue({
         code: "custom",
         path: ["endsOn"],
@@ -348,30 +370,46 @@ export const admissionProgramOfferingInputSchema = z
   .object({
     admissionIntakeId: z.string().uuid("Select a valid intake."),
     programmeId: z.string().uuid("Select a valid programme."),
-    applicationOpensAt: z.string().min(1, "Opening time is required."),
-    applicationClosesAt: z.string().min(1, "Closing time is required."),
-    seatCapacity: z.coerce.number().int().positive("Seat capacity must be a positive integer."),
-    waitlistCapacity: z.coerce.number().int().min(0, "Waitlist capacity cannot be negative."),
+    applicationOpensAt: z
+      .union([z.string(), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val && typeof val === "string" && val.trim().length > 0 ? val.trim() : null)),
+    applicationClosesAt: z
+      .union([z.string(), z.null(), z.literal("")])
+      .optional()
+      .transform((val) => (val && typeof val === "string" && val.trim().length > 0 ? val.trim() : null)),
+    seatCapacity: z
+      .preprocess(
+        (val) => (val === "" || val === null || val === undefined ? null : Number(val)),
+        z.number().int().positive("Seat capacity must be a positive integer.").nullable().optional(),
+      )
+      .transform((val) => (typeof val === "number" ? val : null)),
+    waitlistCapacity: z
+      .preprocess(
+        (val) => (val === "" || val === null || val === undefined ? null : Number(val)),
+        z.number().int().min(0, "Waitlist capacity cannot be negative.").nullable().optional(),
+      )
+      .transform((val) => (typeof val === "number" ? val : null)),
   })
   .strict()
   .superRefine((value, ctx) => {
-    const opens = Date.parse(value.applicationOpensAt);
-    const closes = Date.parse(value.applicationClosesAt);
-    if (!Number.isFinite(opens)) {
+    const opens = value.applicationOpensAt ? Date.parse(value.applicationOpensAt) : null;
+    const closes = value.applicationClosesAt ? Date.parse(value.applicationClosesAt) : null;
+    if (value.applicationOpensAt && (opens === null || !Number.isFinite(opens))) {
       ctx.addIssue({
         code: "custom",
         path: ["applicationOpensAt"],
         message: "Opening time is invalid.",
       });
     }
-    if (!Number.isFinite(closes)) {
+    if (value.applicationClosesAt && (closes === null || !Number.isFinite(closes))) {
       ctx.addIssue({
         code: "custom",
         path: ["applicationClosesAt"],
         message: "Closing time is invalid.",
       });
     }
-    if (Number.isFinite(opens) && Number.isFinite(closes) && opens >= closes) {
+    if (opens !== null && closes !== null && Number.isFinite(opens) && Number.isFinite(closes) && opens >= closes) {
       ctx.addIssue({
         code: "custom",
         path: ["applicationClosesAt"],
@@ -521,6 +559,14 @@ export const admissionApplicationIdSchema = z
   })
   .strict();
 
+export const admissionApplicationOwnerAssignSchema = z
+  .object({
+    applicationId: z.string().uuid("Select a valid application."),
+    assigneeUserId: z.string().uuid("Select a valid assignee."),
+    reason: requiredTrimmed(1000, "Reason"),
+  })
+  .strict();
+
 const BUSINESS_ROUND_QUERY_VALUES = [
   "APPLICATION",
   "PRE_SCREENING",
@@ -547,6 +593,8 @@ export const admissionsApplicationsListQuerySchema = z
     businessRound: z.unknown().optional(),
     reachedRound: z.unknown().optional(),
     roundStatus: z.unknown().optional(),
+    submittedFrom: z.unknown().optional(),
+    submittedTo: z.unknown().optional(),
   })
   .strict()
   .transform((input) => {
@@ -617,6 +665,14 @@ export const admissionsApplicationsListQuerySchema = z
       ].includes(roundStatusRaw)
         ? roundStatusRaw
         : "ALL";
+    const submittedFrom =
+      typeof input.submittedFrom === "string" && input.submittedFrom.trim()
+        ? input.submittedFrom.trim()
+        : "";
+    const submittedTo =
+      typeof input.submittedTo === "string" && input.submittedTo.trim()
+        ? input.submittedTo.trim()
+        : "";
     return {
       page,
       pageSize,
@@ -630,6 +686,8 @@ export const admissionsApplicationsListQuerySchema = z
       businessRound: businessRound as string,
       reachedRound: reachedRound as string,
       roundStatus: roundStatus as string,
+      submittedFrom,
+      submittedTo,
     };
   });
 
@@ -670,7 +728,16 @@ export const admissionLeadInputSchema = z
   .object({
     firstName: requiredTrimmed(MAX_PERSON_NAME, "First name"),
     middleName: optionalTrimmed(MAX_PERSON_NAME),
-    lastName: requiredTrimmed(MAX_PERSON_NAME, "Last name"),
+    /** Optional on manual create; blank becomes "-" (same sentinel as bulk import). */
+    lastName: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = typeof value === "string" ? value.trim() : "";
+        return next.length === 0 ? "-" : next;
+      })
+      .refine((value) => value.length <= MAX_PERSON_NAME, "Last name is too long."),
     email: optionalEmailSchema,
     mobile: mobileSchema,
     alternateMobile: optionalTrimmed(MAX_MOBILE).refine(
@@ -693,6 +760,10 @@ export const admissionLeadInputSchema = z
       )
       .refine((value) => value.length > 0, "Source is required."),
     enquirySummary: optionalTrimmed(1000),
+    /** Prior / feeder college name (optional free text). */
+    collegeName: optionalTrimmed(160),
+    /** Prior college degree / department / qualification (optional free text). */
+    collegeDegree: optionalTrimmed(80),
     assignedToUserId: optionalUuid,
     nextFollowUpAt: optionalDateTime,
   })
@@ -728,6 +799,16 @@ export const admissionLeadFollowupInputSchema = z
     outcome: optionalTrimmed(500),
     occurredAt: optionalDateTime,
     nextFollowUpAt: optionalDateTime,
+    clientRequestId: optionalTrimmed(128),
+  })
+  .strict();
+
+export const admissionLeadNoteSchema = z
+  .object({
+    leadId: z.string().uuid("Select a valid lead."),
+    note: requiredTrimmed(2000, "Note"),
+    isInternalNote: z.boolean().optional().default(true),
+    clientRequestId: optionalTrimmed(128),
   })
   .strict();
 
@@ -827,6 +908,7 @@ export const admissionsLeadsListQuerySchema = z
     page: z.unknown().optional(),
     pageSize: z.unknown().optional(),
     search: z.unknown().optional(),
+    sort: z.unknown().optional(),
     status: z.unknown().optional(),
     source: z.unknown().optional(),
     closingSource: z.unknown().optional(),
@@ -846,10 +928,33 @@ export const admissionsLeadsListQuerySchema = z
     followUpPreset: z.unknown().optional(),
     followUpFrom: z.unknown().optional(),
     followUpTo: z.unknown().optional(),
+    createdByUserId: z.unknown().optional(),
+    vendor: z.unknown().optional(),
+    vendorSourceId: z.unknown().optional(),
+    creationMethod: z.unknown().optional(),
+    importPreset: z.unknown().optional(),
+    importFrom: z.unknown().optional(),
+    importTo: z.unknown().optional(),
+    importBatchId: z.unknown().optional(),
+    /** Keyset cursor (created_at ISO) for Next-page seeks — avoids deep OFFSET. */
+    afterCreatedAt: z.unknown().optional(),
+    /** Keyset cursor id — tie-breaker with afterCreatedAt. */
+    afterId: z.unknown().optional(),
+    /** Prefetch-only: skip MANUAL_IMPORT attribution round-trips. */
+    skipAttribution: z.unknown().optional(),
+    /** Page-size / Next flips: skip exact COUNT when client already has an authoritative total. */
+    skipCount: z.unknown().optional(),
+    /** Focus Lead Desk on these lead ids (import-summary Open, etc.). */
+    ids: z.unknown().optional(),
   })
   .transform((input) => {
     const page = toPositiveInt(input.page, DEFAULT_PAGE);
-    const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+    // Lead Desk DataTable: 10/20/50/100/200, default 50 (not the app-wide 25).
+    const pageSizeRaw = toPositiveInt(input.pageSize, LEAD_DESK_DEFAULT_PAGE_SIZE);
+    const pageSize = (LEAD_DESK_PAGE_SIZES as readonly number[]).includes(pageSizeRaw)
+      ? pageSizeRaw
+      : LEAD_DESK_DEFAULT_PAGE_SIZE;
+    const sort = parseLeadDeskSortParam(input.sort);
     const rawSearch = typeof input.search === "string" ? input.search.trim() : "";
     const statusFilter = parseLeadStatusFilter(input.status);
     const status =
@@ -929,6 +1034,7 @@ export const admissionsLeadsListQuerySchema = z
       page,
       pageSize,
       search: rawSearch.slice(0, MAX_SEARCH),
+      sort,
       status: status as AdmissionLeadStatus | "ALL" | string,
       statusValues: statusFilter.statusValues,
       source: source as AdmissionLeadSource | "ALL" | string,
@@ -952,6 +1058,75 @@ export const admissionsLeadsListQuerySchema = z
       followUpPreset: parseDatePreset(input.followUpPreset),
       followUpFrom: parseIsoDateInput(input.followUpFrom),
       followUpTo: parseIsoDateInput(input.followUpTo),
+      createdByUserId: (() => {
+        const createdByFilter = parseUuidFilterList(input.createdByUserId);
+        return createdByFilter.values.length <= 1
+          ? createdByFilter.value
+          : encodeFilterCsv(createdByFilter.values);
+      })(),
+      createdByUserIds: parseUuidFilterList(input.createdByUserId).values,
+      vendor: (() => {
+        const vendorFilter = parseLeadSourceFilter(input.vendor);
+        return vendorFilter.sourceValues.length <= 1
+          ? vendorFilter.source
+          : encodeFilterCsv(vendorFilter.sourceValues);
+      })(),
+      vendorValues: parseLeadSourceFilter(input.vendor).sourceValues,
+      vendorSourceIds: parseUuidFilterList(input.vendorSourceId).values,
+      creationMethod: (() => {
+        const raw = typeof input.creationMethod === "string" ? input.creationMethod.trim() : "";
+        if (!raw || raw === "ALL") return "ALL";
+        const values = raw
+          .split(",")
+          .map((value) => value.trim().toUpperCase())
+          .filter(Boolean);
+        return values.length <= 1 ? (values[0] ?? "ALL") : encodeFilterCsv(values);
+      })(),
+      creationMethodValues: (() => {
+        const raw = typeof input.creationMethod === "string" ? input.creationMethod.trim() : "";
+        if (!raw || raw === "ALL") return [] as string[];
+        return raw
+          .split(",")
+          .map((value) => value.trim().toUpperCase())
+          .filter(Boolean);
+      })(),
+      importPreset: parseDatePreset(input.importPreset),
+      importFrom: parseIsoDateInput(input.importFrom),
+      importTo: parseIsoDateInput(input.importTo),
+      importBatchId: (() => {
+        const raw =
+          typeof input.importBatchId === "string" ? input.importBatchId.trim() : "";
+        if (!raw || raw.toUpperCase() === "ALL") return "";
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          raw,
+        )
+          ? raw
+          : "";
+      })(),
+      afterCreatedAt: (() => {
+        const raw =
+          typeof input.afterCreatedAt === "string" ? input.afterCreatedAt.trim() : "";
+        if (!raw) return null;
+        const ms = Date.parse(raw);
+        return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+      })(),
+      afterId: (() => {
+        const raw = typeof input.afterId === "string" ? input.afterId.trim() : "";
+        return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          raw,
+        )
+          ? raw
+          : null;
+      })(),
+      skipAttribution:
+        input.skipAttribution === true ||
+        input.skipAttribution === "true" ||
+        input.skipAttribution === "1",
+      skipCount:
+        input.skipCount === true ||
+        input.skipCount === "true" ||
+        input.skipCount === "1",
+      focusLeadIds: parseUuidFilterList(input.ids).values.slice(0, 100),
     };
   });
 
@@ -1097,24 +1272,54 @@ export const ADMISSION_LEAD_ARCHIVE_REASONS = [
 export type AdmissionLeadArchiveReason = (typeof ADMISSION_LEAD_ARCHIVE_REASONS)[number];
 
 export const ADMISSION_LEAD_ARCHIVE_REASON_LABELS: Record<AdmissionLeadArchiveReason, string> = {
-  DUPLICATE: "Duplicate",
-  CREATED_BY_MISTAKE: "Created by mistake",
-  INVALID_RECORD: "Invalid record",
+  DUPLICATE: "Duplicate lead",
+  CREATED_BY_MISTAKE: "Incorrect entry",
+  INVALID_RECORD: "Invalid contact details",
   NO_LONGER_REQUIRED: "No longer required",
-  TEST_DATA: "Test data",
+  TEST_DATA: "Test entry",
   OTHER: "Other",
 };
 
+const admissionLeadBulkDeleteIdListSchema = z
+  .union([z.array(z.string().uuid()), z.string()])
+  .transform((value) => {
+    const list = Array.isArray(value)
+      ? value
+      : String(value)
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean);
+    // Deduplicate while preserving first-seen order.
+    const seen = new Set<string>();
+    const unique: string[] = [];
+    for (const id of list) {
+      if (!z.string().uuid().safeParse(id).success) continue;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      unique.push(id);
+    }
+    return unique;
+  })
+  .refine((value) => value.length > 0, "Select at least one lead.")
+  .refine(
+    (value) => value.length <= ADMISSION_LEAD_DELETE_MAX_SELECTION,
+    admissionLeadDeleteSelectionLimitMessage(),
+  );
+
 export const admissionLeadBulkDeleteSchema = z
   .object({
-    leadIds: admissionLeadIdListSchema,
-    reason: z.enum(ADMISSION_LEAD_ARCHIVE_REASONS).optional(),
+    leadIds: admissionLeadBulkDeleteIdListSchema,
+    reason: z.enum(ADMISSION_LEAD_ARCHIVE_REASONS),
     reasonNotes: z
       .string()
       .trim()
       .max(500, "Keep the archive note under 500 characters.")
       .optional()
       .or(z.literal("")),
+    /** Stable id across client-side chunked bulk deletes. */
+    bulkOperationId: z.string().uuid().optional(),
+    /** When false, skip notify fan-out (intermediate chunks). Default true. */
+    finalizeNotify: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -1165,7 +1370,7 @@ export const admissionLeadImportPreviewMetaSchema = z
     assignmentStrategy: z
       .enum(["UNASSIGNED", "FIXED_STAFF", "COUNSELLOR_COLUMN"])
       .optional()
-      .default("COUNSELLOR_COLUMN"),
+      .default("UNASSIGNED"),
     fixedAssigneeUserId: optionalUuid,
   })
   .strict()
@@ -1185,6 +1390,12 @@ export const admissionLeadImportPreviewMetaSchema = z
       });
     }
   });
+
+export const admissionLeadImportDeleteSchema = z.object({
+  batchIds: z.array(z.string().uuid()).min(1).max(50),
+  reason: z.string().trim().min(1, "Enter a deletion reason.").max(500),
+  confirmed: z.literal(true),
+}).strict();
 
 export const admissionLeadImportConfirmSchema = z
   .object({
@@ -1834,6 +2045,8 @@ export const admissionConfirmationListFilterSchema = z
     handoverStatus: confirmationListHandoverSchema,
     search: confirmationListSearchSchema,
     awardingUniversityId: confirmationListUniversitySchema,
+    confirmedFrom: z.string().optional(),
+    confirmedTo: z.string().optional(),
   })
   .strict();
 
@@ -2200,6 +2413,7 @@ export const admissionLeadScheduledFollowupInputSchema = z
       (value) => Number.isFinite(Date.parse(value)),
       "Enter a valid due date and time.",
     ),
+    clientRequestId: optionalTrimmed(128),
   })
   .strict();
 
@@ -2244,11 +2458,14 @@ export const admissionLeadCallLogSchema = z
       .transform((value) => value === true || value === "true" || value === "on"),
     followupDueAt: optionalDateTime,
     followupSummary: optionalTrimmed(1000),
+    clientRequestId: optionalTrimmed(128),
   })
   .strict()
   .superRefine((value, ctx) => {
     const needsFollowup =
-      value.createFollowupAfterCall || value.outcome === "CALLBACK_REQUESTED";
+      value.createFollowupAfterCall ||
+      value.outcome === "CALLBACK_REQUESTED" ||
+      value.outcome === "FOLLOW_UP_REQUIRED";
     if (needsFollowup && !value.followupDueAt) {
       ctx.addIssue({
         code: "custom",
@@ -2269,6 +2486,7 @@ export const admissionCrmTaskInputSchema = z
     description: optionalTrimmed(2000),
     assignedToUserId: z.string().uuid("Select a valid assignee.").optional(),
     dueAt: optionalDateTime,
+    clientRequestId: optionalTrimmed(128),
   })
   .strict();
 

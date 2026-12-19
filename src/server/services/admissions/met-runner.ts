@@ -26,6 +26,12 @@ import { createAuthenticatedServerClient } from "@/server/db/authenticated-clien
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { htmlSubmissionPreview } from "@/lib/admissions/assessment-evaluation";
 import { buildHtmlAssessmentDocument, parseHtmlExamSubmission } from "@/lib/admissions/html-assessment";
+import {
+  isTabSwitchIncidentEvent,
+  MET_TAB_SWITCH_DEDUP_WINDOW_SECONDS,
+  type MetIncidentResult,
+} from "@/lib/admissions/met-incidents";
+import { requireAdmissionsAssessmentEvaluator } from "@/server/authz/admissions";
 import { createManualJob, queueAssessmentSubmittedEmail } from "@/server/services/admissions/communications/jobs";
 import { resolveDefaultTemplateId } from "@/server/services/admissions/communications/default-templates";
 import { consumeAdmissionApiRateLimit } from "@/server/services/admissions/rate-limit";
@@ -309,23 +315,38 @@ export async function createMetAttemptAndInvite(
       ).toISOString();
 
   const rawToken = mintRawToken();
-  const { data: attempt, error: insertError } = await supabase
+  const baseInsertPayload = {
+    institution_id: institutionId,
+    met_test_id: input.metTestId,
+    application_id: input.applicationId,
+    applicant_id: application.applicant_id,
+    attempt_number: attemptNumber,
+    status: "SCHEDULED",
+    token_hash: hashToken(rawToken),
+    token_expires_at: tokenExpiresAt,
+    available_from: availableFrom,
+    available_until: availableUntil,
+    created_by: ctx.session.user.id,
+  };
+  let { data: attempt, error: insertError } = await supabase
     .from("admission_met_attempts")
     .insert({
-      institution_id: institutionId,
-      met_test_id: input.metTestId,
-      application_id: input.applicationId,
-      applicant_id: application.applicant_id,
-      attempt_number: attemptNumber,
-      status: "SCHEDULED",
-      token_hash: hashToken(rawToken),
-      token_expires_at: tokenExpiresAt,
-      available_from: availableFrom,
-      available_until: availableUntil,
-      created_by: ctx.session.user.id,
+      ...baseInsertPayload,
+      ...(retestReason
+        ? { retest_reason: retestReason, retest_authorized_by: ctx.session.user.id }
+        : {}),
     })
     .select("id")
     .single();
+  if (insertError && retestReason && /column|schema cache/i.test(insertError.message ?? "")) {
+    const fallback = await supabase
+      .from("admission_met_attempts")
+      .insert(baseInsertPayload)
+      .select("id")
+      .single();
+    attempt = fallback.data;
+    insertError = fallback.error;
+  }
   if (insertError || !attempt) {
     if (insertError?.code === "23505") {
       throw new AppError("CONFLICT", "A MET attempt was just created. Refresh and try again.");
@@ -377,6 +398,7 @@ export async function createMetAttemptAndInvite(
           channel: "EMAIL",
           recipientType: "APPLICANT",
           applicationId: input.applicationId,
+          idempotencyKey: `met-invitation:${attempt.id}`,
           variableOverrides: {
             assessment_url: metUrl,
           },
@@ -969,20 +991,35 @@ async function enforceRateLimit(kind: string, tokenHash: string, limit: number) 
   if (!ok) throw new AppError("RATE_LIMITED");
 }
 
-async function loadAttemptByHash(service: ServiceClient, tokenHash: string): Promise<AttemptRow> {
+async function loadAttemptByHash(service: ServiceClient, tokenHash: string): Promise<AttemptRow & { tab_switch_incident_count?: number; malpractice_status?: string | null }> {
   const { data, error } = await service
     .from("admission_met_attempts")
     .select(
-      "id, institution_id, application_id, applicant_id, met_test_id, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted",
+      "id, institution_id, application_id, applicant_id, met_test_id, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted, tab_switch_incident_count, malpractice_status" as "id, institution_id, application_id, applicant_id, met_test_id, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted",
     )
     .eq("token_hash", tokenHash)
     .maybeSingle();
+  if (error && /column|schema cache/i.test(error.message ?? "")) {
+    const fallback = await service
+      .from("admission_met_attempts")
+      .select(
+        "id, institution_id, application_id, applicant_id, met_test_id, status, token_expires_at, available_from, available_until, started_at, deadline_at, submitted_at, score, max_score, percentage, result, auto_submitted",
+      )
+      .eq("token_hash", tokenHash)
+      .maybeSingle();
+    if (fallback.error) {
+      logger.error("MET attempt lookup failed", { code: fallback.error.code ?? "UNKNOWN" });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    if (!fallback.data) throw new AppError("NOT_FOUND", INVALID_LINK);
+    return fallback.data as unknown as AttemptRow;
+  }
   if (error) {
     logger.error("MET attempt lookup failed", { code: error.code ?? "UNKNOWN" });
     throw new AppError("INTERNAL_ERROR");
   }
   if (!data) throw new AppError("NOT_FOUND", INVALID_LINK);
-  return data as unknown as AttemptRow;
+  return data as unknown as AttemptRow & { tab_switch_incident_count?: number; malpractice_status?: string | null };
 }
 
 async function loadTest(service: ServiceClient, attempt: AttemptRow): Promise<TestRow> {
@@ -1301,6 +1338,7 @@ export async function resolveMetAttemptByToken(rawToken: string): Promise<MetRes
     monitorFullscreen: test.monitor_fullscreen,
     questions: test.delivery_mode === "HTML" ? [] : questions,
     answers,
+    tabSwitchIncidentCount: Number(attempt.tab_switch_incident_count ?? 0),
   };
   return { state: "IN_PROGRESS", session };
 }
@@ -1461,12 +1499,43 @@ const MONITORING_EVENT_TYPES = new Set([
   "SNAPSHOT_UPLOAD_FAILED",
 ]);
 
-export async function recordMetMonitoringEvent(rawToken: string, eventType: string) {
-  if (!MONITORING_EVENT_TYPES.has(eventType)) return;
+export async function recordMetMonitoringEvent(
+  rawToken: string,
+  eventType: string,
+): Promise<MetIncidentResult> {
+  if (!MONITORING_EVENT_TYPES.has(eventType)) {
+    return { accepted: false, action: "IGNORED", incidentCount: 0 };
+  }
   requireConfigured();
   const tokenHash = tokenHashOrThrow(rawToken);
   await enforceRateLimit("monitor", tokenHash, 60);
   const service = createServiceRoleClient();
+
+  // For tab-switch / blur / fullscreen events, use the atomic server-side 3-strike RPC
+  // so correlated events deduplicate and the incident counter survives refresh/reconnect.
+  if (isTabSwitchIncidentEvent(eventType)) {
+    const { data, error } = await service.rpc("admissions_met_record_tab_incident", {
+      p_token_hash: tokenHash,
+      p_event_type: eventType,
+      p_dedup_window_seconds: MET_TAB_SWITCH_DEDUP_WINDOW_SECONDS,
+    });
+    if (!error && data && typeof data === "object") {
+      const payload = data as Record<string, unknown>;
+      return {
+        accepted: Boolean(payload.accepted),
+        action: String(payload.action ?? "LOGGED") as MetIncidentResult["action"],
+        incidentCount: Number(payload.incidentCount ?? 0),
+        attemptStatus: payload.attemptStatus ? String(payload.attemptStatus) : undefined,
+        malpracticeStatus: payload.malpracticeStatus
+          ? (String(payload.malpracticeStatus) as MetIncidentResult["malpracticeStatus"])
+          : undefined,
+      };
+    }
+    if (error && !/function|schema cache|does not exist/i.test(error.message ?? "")) {
+      logger.warn("MET tab incident RPC failed", { code: error.code ?? "UNKNOWN" });
+    }
+  }
+
   const attempt = await loadAttemptByHash(service, tokenHash);
   const cameraCheck =
     eventType === "CAMERA_GRANTED" ||
@@ -1474,7 +1543,14 @@ export async function recordMetMonitoringEvent(rawToken: string, eventType: stri
     eventType === "CAMERA_DISCONNECTED";
   const accepted =
     attempt.status === "IN_PROGRESS" || (cameraCheck && attempt.status === "SCHEDULED");
-  if (!accepted) return;
+  if (!accepted) {
+    return {
+      accepted: false,
+      action: "NOT_IN_PROGRESS",
+      incidentCount: Number(attempt.tab_switch_incident_count ?? 0),
+      attemptStatus: attempt.status,
+    };
+  }
   const { error } = await service.from("admission_met_monitoring_events").insert({
     institution_id: attempt.institution_id,
     attempt_id: attempt.id,
@@ -1483,6 +1559,41 @@ export async function recordMetMonitoringEvent(rawToken: string, eventType: stri
   if (error && !/relation|schema cache|does not exist/i.test(error.message ?? "")) {
     logger.warn("MET monitoring event was not stored", { code: error.code ?? "UNKNOWN" });
   }
+  return {
+    accepted: true,
+    action: "LOGGED",
+    incidentCount: Number(attempt.tab_switch_incident_count ?? 0),
+    attemptStatus: attempt.status,
+  };
+}
+
+export async function reviewMetMalpracticeAttempt(input: {
+  attemptId: string;
+  decision: "CLEARED" | "CONFIRMED_MALPRACTICE";
+  remarks: string;
+}) {
+  await requireAdmissionsAssessmentEvaluator();
+  const remarks = String(input.remarks ?? "").trim();
+  if (remarks.length < 10 || remarks.length > 1000) {
+    throw new AppError("VALIDATION_ERROR", "Review remarks must be between 10 and 1000 characters.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("admissions_met_review_malpractice", {
+    p_attempt_id: input.attemptId,
+    p_decision: input.decision,
+    p_remarks: remarks,
+  });
+  if (error) {
+    if (error.message?.includes("ADMISSIONS_FORBIDDEN")) {
+      throw new AppError("FORBIDDEN", "You are not authorized to review malpractice attempts.");
+    }
+    if (error.message?.includes("ADMISSIONS_VALIDATION")) {
+      throw new AppError("VALIDATION_ERROR", error.message.replace(/^ADMISSIONS_VALIDATION:\s*/i, ""));
+    }
+    logger.error("MET malpractice review failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR", "Unable to record malpractice review.");
+  }
+  return data;
 }
 
 export async function submitHtmlMetAttempt(rawToken: string, payload: unknown): Promise<SubmitMetAttemptResult> {

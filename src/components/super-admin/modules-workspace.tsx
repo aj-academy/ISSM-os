@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
@@ -64,7 +65,7 @@ export function SuperAdminModulesWorkspace({
       <p className="text-sm text-muted-foreground">
         Modules are the major functional areas of ISSM OS that users can be granted access to.
         Managing access stays in Users — this catalogue explains each module.
-        {pending ? " Updating…" : ""}
+        <IssmPendingLabel pending={pending} label=" Updating…"></IssmPendingLabel>
       </p>
 
       <DataTableSearch

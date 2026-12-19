@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { DashboardShell } from "@/components/layout/dashboard-shell";
+import { listAuthorizedModules } from "@/server/authz/modules";
 import { guardRoleRoute } from "@/server/authz/guard-route";
+import { loadDashboardCampusView } from "@/server/services/campuses/access";
 
 /**
  * Persistent Academics Admin chrome.
@@ -16,6 +18,10 @@ export default async function AcademicsAdminLayout({
     "SUPER_ADMIN",
     "GLOBAL_SUPER_ADMIN",
   ]);
+  const [authorizedModules, campusView] = await Promise.all([
+    listAuthorizedModules(session.user.id).catch(() => []),
+    loadDashboardCampusView("Admin").catch(() => null),
+  ]);
 
   return (
     <DashboardShell
@@ -24,6 +30,8 @@ export default async function AcademicsAdminLayout({
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
       suppressPageTitle
+      authorizedModules={authorizedModules}
+      campusView={campusView}
     >
       {children}
     </DashboardShell>

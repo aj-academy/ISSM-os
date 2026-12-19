@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import { AdmissionsSetupHub } from "@/components/admissions/setup-hub";
 import { AdmissionsSetupWorkspace } from "@/components/admissions/setup-workspace";
 import { DocumentsSetupPanel } from "@/components/admissions/documents-setup-panel";
@@ -48,7 +50,7 @@ import { listLeadSources } from "@/server/services/admissions/lead-sources";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdmissionsSettingsPage({
+async function AdmissionsSettingsStream({
   searchParams,
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -240,10 +242,7 @@ export default async function AdmissionsSettingsPage({
   };
 
   return (
-    <>
-      <ShellPageChrome pageTitle="Admissions Setup" />
-
-      <AdmissionsSetupHub
+    <AdmissionsSetupHub
         configured={configured}
         loadError={loadError}
         contextLabel={contextLabel}
@@ -386,6 +385,20 @@ export default async function AdmissionsSettingsPage({
           ) : null,
         }}
       />
+  );
+}
+
+export default async function AdmissionsSettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return (
+    <>
+      <ShellPageChrome pageTitle="Admissions Setup" />
+      <Suspense fallback={<AdmissionsRoutePending label="Opening setup…" />}>
+        <AdmissionsSettingsStream searchParams={searchParams} />
+      </Suspense>
     </>
   );
 }

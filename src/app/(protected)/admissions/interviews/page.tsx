@@ -1,5 +1,5 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
-import { InterviewsWorkspace } from "@/components/admissions/interviews-workspace";
+import { AdmissionsInterviewsWorkspace } from "@/components/admissions/interviews-workspace";
 import { retainAllowedIds } from "@/lib/admissions/command-center-filters";
 import { INTERVIEW_LIST_PAGE_SIZE } from "@/lib/admissions/interview-list";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
@@ -87,7 +87,7 @@ export default async function AdmissionsInterviewsPage({
     <>
       <ShellPageChrome pageTitle="Interviews" />
 
-      <InterviewsWorkspace
+      <AdmissionsInterviewsWorkspace
         interviews={interviews.rows}
         total={interviews.total}
         page={interviews.page}

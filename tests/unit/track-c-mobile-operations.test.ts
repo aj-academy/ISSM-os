@@ -31,10 +31,11 @@ describe("track C mobile operations contract", () => {
       "src/components/admissions/interviews-workspace.tsx",
       "src/components/admissions/confirmed-admissions-workspace.tsx",
       "src/components/admissions/assessment-center-workspace.tsx",
+      "src/components/admissions/operational-queue-workspace.tsx",
     ]) {
       const src = read(file);
-      expect(src, file).toContain("cards=");
-      expect(src, file).toContain("AdmissionsDataTable");
+      // Shared IssmDataTable chrome (responsive table / mobile).
+      expect(src, file).toContain("IssmDataTable");
     }
   });
 

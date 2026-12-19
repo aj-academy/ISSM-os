@@ -47,6 +47,16 @@ describe("admissions CRM operations migration", () => {
     expect(migration).not.toMatch(/twilio|whatsapp|meta|telephony_provider/i);
   });
 
+  it("expands call outcomes for Lead Desk logging (voicemail, interested, switch off, …)", () => {
+    const expand = read(
+      "supabase/migrations/20261208170000_admissions_lead_call_outcomes_expand.sql",
+    );
+    expect(expand).toContain("VOICEMAIL");
+    expect(expand).toContain("SWITCH_OFF");
+    expect(expand).toContain("FOLLOW_UP_REQUIRED");
+    expect(expand).toContain("INTERESTED");
+  });
+
   it("enforces RLS on calls: readers can select, writers insert only their own calls", () => {
     expect(migration).toContain("alter table public.admission_lead_calls enable row level security");
     expect(migration).toContain("alter table public.admission_lead_calls force row level security");

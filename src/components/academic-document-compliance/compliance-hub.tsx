@@ -14,7 +14,10 @@ import type { ComplianceHubPageData } from "@/server/services/academic-document-
  * Primary experience is document requests and collected submissions.
  * The personal-file library stays available, but it is not the landing view.
  */
-export function ComplianceHub(data: ComplianceHubPageData & { localDemo?: boolean }) {
+export function ComplianceHub(
+  data: ComplianceHubPageData & { localDemo?: boolean; deskAuthKey?: string },
+) {
+  const deskAuthKey = data.deskAuthKey ?? "session";
   if (data.tab === "tracker" || data.tab === "repository") {
     const showDemo = Boolean(data.localDemo) && (Boolean(data.loadError) || data.tracker.items.length === 0);
     if (data.tab === "repository") {
@@ -23,7 +26,7 @@ export function ComplianceHub(data: ComplianceHubPageData & { localDemo?: boolea
           <Button asChild size="compact" variant="outline">
             <Link href={complianceHubHref(data.listBasePath, "tracker")}>Back to document requests</Link>
           </Button>
-          <DocumentsWorkspace {...data.repository} />
+          <DocumentsWorkspace {...data.repository} deskAuthKey={deskAuthKey} />
         </div>
       );
     }
@@ -35,8 +38,7 @@ export function ComplianceHub(data: ComplianceHubPageData & { localDemo?: boolea
           <>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h1 className="text-[18px] font-semibold text-[var(--issm-ink)]">Documents</h1>
-                <p className="text-[13px] text-[var(--issm-muted)]">
+                <p className="m-0 text-[13px] text-[var(--issm-muted)]">
                   Request, collect and review academic documents from students and faculty.
                 </p>
               </div>
@@ -73,7 +75,7 @@ export function ComplianceHub(data: ComplianceHubPageData & { localDemo?: boolea
                 Live document requests could not be loaded: {data.loadError}
               </p>
             ) : null}
-            <TrackerWorkspace data={data} />
+            <TrackerWorkspace data={data} deskAuthKey={deskAuthKey} />
           </>
         )}
         <p className="text-[12px] text-[var(--issm-muted)]">
@@ -93,9 +95,11 @@ export function ComplianceHub(data: ComplianceHubPageData & { localDemo?: boolea
         </Button>
       </div>
       {data.tab === "requirements" && data.showRequirementsTab ? (
-        <RequirementsWorkspace data={data} />
+        <RequirementsWorkspace data={data} deskAuthKey={deskAuthKey} />
       ) : null}
-      {data.tab === "queue" && data.canReview ? <VerificationQueueWorkspace data={data} /> : null}
+      {data.tab === "queue" && data.canReview ? (
+        <VerificationQueueWorkspace data={data} deskAuthKey={deskAuthKey} />
+      ) : null}
     </div>
   );
 }

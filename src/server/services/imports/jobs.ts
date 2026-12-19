@@ -8,6 +8,7 @@ import { assertCanManagePeople } from "@/server/authz/people";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { sanitizeImportRaw } from "@/lib/imports/sanitize";
+import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
 import { parseImportFile } from "@/server/services/imports/parse-file";
 import {
   validateFacultyImportRow,
@@ -28,7 +29,16 @@ export async function createImportPreview(type: ImportJobType, file: File) {
   }
 
   const supabase = await createAuthenticatedServerClient();
-  const lookup = type === "STUDENT" ? await loadMasterLookup(session.user.institution_id) : emptyLookup();
+  let actorCampusId: string | null = null;
+  try {
+    actorCampusId = await resolveActorCampusIdForSession(session);
+  } catch {
+    actorCampusId = null;
+  }
+  const lookup =
+    type === "STUDENT"
+      ? await loadMasterLookup(session.user.institution_id, actorCampusId, rows)
+      : emptyLookup();
   const seenA = new Set<string>();
   const seenB = new Set<string>();
   const validated = rows.map((row, index) => {
@@ -68,19 +78,23 @@ export async function createImportPreview(type: ImportJobType, file: File) {
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const { error: rowError } = await supabase.from("import_job_rows").insert(
-    validated.map((row) => ({
-      job_id: job.id,
-      row_number: row.row_number,
-      raw_payload: row.raw_payload,
-      normalized_payload: row.normalized_payload,
-      status: row.status,
-      errors: row.errors,
-    })),
-  );
-  if (rowError) {
-    logger.error("Import rows create failed", { code: rowError.code });
-    throw new AppError("INTERNAL_ERROR");
+  const rowPayloads = validated.map((row) => ({
+    job_id: job.id,
+    row_number: row.row_number,
+    raw_payload: row.raw_payload,
+    normalized_payload: row.normalized_payload,
+    status: row.status,
+    errors: row.errors,
+  }));
+  const INSERT_CHUNK_SIZE = 500;
+  for (let i = 0; i < rowPayloads.length; i += INSERT_CHUNK_SIZE) {
+    const { error: rowError } = await supabase
+      .from("import_job_rows")
+      .insert(rowPayloads.slice(i, i + INSERT_CHUNK_SIZE));
+    if (rowError) {
+      logger.error("Import rows create failed", { code: rowError.code, chunkStart: i });
+      throw new AppError("INTERNAL_ERROR");
+    }
   }
 
   await writeAuditLog({
@@ -99,21 +113,36 @@ export async function createImportPreview(type: ImportJobType, file: File) {
   };
 }
 
-export async function listImportJobs(type: ImportJobType) {
+export async function listImportJobs(
+  type: ImportJobType,
+  options?: { page?: number; pageSize?: number },
+) {
   if (!isPublicSupabaseConfigured()) {
-    return [];
+    return { items: [], total: 0, page: 1, pageSize: 20 };
   }
   const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const page = Math.max(1, Number(options?.page ?? 1) || 1);
+  const pageSize = Math.min(50, Math.max(5, Number(options?.pageSize ?? 20) || 20));
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+  const { data, error, count } = await supabase
     .from("import_jobs")
-    .select("id, type, status, source_filename, total_rows, valid_rows, invalid_rows, imported_rows, failed_rows, skipped_rows, created_at")
+    .select(
+      "id, type, status, source_filename, total_rows, valid_rows, invalid_rows, imported_rows, failed_rows, skipped_rows, created_at",
+      { count: "exact" },
+    )
     .eq("institution_id", session.user.institution_id)
     .eq("type", type)
     .order("created_at", { ascending: false })
-    .limit(20);
+    .range(from, to);
   if (error) throw new AppError("INTERNAL_ERROR");
-  return data ?? [];
+  return {
+    items: data ?? [],
+    total: count ?? (data ?? []).length,
+    page,
+    pageSize,
+  };
 }
 
 export async function getImportJob(jobId: string) {
@@ -142,32 +171,157 @@ export async function getImportJob(jobId: string) {
   };
 }
 
-async function loadMasterLookup(institutionId: string): Promise<MasterLookup> {
+async function loadMasterLookup(
+  institutionId: string,
+  actorCampusId: string | null,
+  rawRows: Array<Record<string, string>>,
+): Promise<MasterLookup> {
   const supabase = await createAuthenticatedServerClient();
-  const [programmes, years, batches, semesters, sections, specializations] = await Promise.all([
-    supabase.from("programmes").select("id, code, name").eq("institution_id", institutionId),
-    supabase.from("academic_years").select("id, code").eq("institution_id", institutionId),
-    supabase.from("batches").select("id, name, programme_id").eq("institution_id", institutionId),
-    supabase.from("semesters").select("id, name, programme_id").eq("institution_id", institutionId),
-    supabase.from("sections").select("id, name, batch_id, semester_id").eq("institution_id", institutionId),
-    supabase.from("specializations").select("id, name, programme_id").eq("institution_id", institutionId),
-  ]);
+  let sectionsReq = supabase
+    .from("sections")
+    .select("id, name, batch_id, semester_id, campus_id")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .is("deleted_at", null);
+  if (actorCampusId) {
+    sectionsReq = sectionsReq.eq("campus_id", actorCampusId);
+  }
+
+  let batchesReq = supabase
+    .from("batches")
+    .select("id, name, programme_id, academic_year_id")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .is("deleted_at", null);
+  if (actorCampusId) {
+    batchesReq = batchesReq.eq("campus_id", actorCampusId);
+  }
+
+  let campusesReq = supabase
+    .from("campuses")
+    .select("id, code, name")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE");
+  if (actorCampusId) {
+    campusesReq = campusesReq.eq("id", actorCampusId);
+  }
+
+  const candidateRegisters = [
+    ...new Set(
+      rawRows
+        .map((r) => (r.register_number || r.register || r.roll_number || r.roll || "").trim())
+        .filter(Boolean),
+    ),
+  ];
+  const candidateEmails = [
+    ...new Set(
+      rawRows
+        .map((r) => (r.official_email || r.email || "").trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+
+  async function loadExistingStudentIdentifiers() {
+    const existingRegisters = new Set<string>();
+    const existingEmails = new Set<string>();
+    if (candidateRegisters.length === 0 && candidateEmails.length === 0) {
+      return { existingRegisters, existingEmails };
+    }
+    const candidateRegLower = new Set(candidateRegisters.map((r) => r.toLowerCase()));
+    const candidateEmailLower = new Set(candidateEmails.map((e) => e.toLowerCase()));
+    const PAGE = 1000;
+    for (let offset = 0; offset < 50_000; offset += PAGE) {
+      const { data: pageRows } = await supabase
+        .from("student_profiles")
+        .select("register_number, official_email")
+        .eq("institution_id", institutionId)
+        .range(offset, offset + PAGE - 1);
+      const batch = pageRows ?? [];
+      for (const row of batch) {
+        const reg = String(row.register_number ?? "").trim().toLowerCase();
+        const email = String(row.official_email ?? "").trim().toLowerCase();
+        if (reg && candidateRegLower.has(reg)) existingRegisters.add(reg);
+        if (email && candidateEmailLower.has(email)) existingEmails.add(email);
+      }
+      if (batch.length < PAGE) break;
+    }
+    return { existingRegisters, existingEmails };
+  }
+
+  const [programmes, years, batches, semesters, sections, specializations, campuses, existingIds] =
+    await Promise.all([
+      supabase
+        .from("programmes")
+        .select("id, code, name")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .is("deleted_at", null),
+      supabase
+        .from("academic_years")
+        .select("id, code")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .is("deleted_at", null),
+      batchesReq,
+      supabase
+        .from("semesters")
+        .select("id, name, programme_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .is("deleted_at", null),
+      sectionsReq,
+      supabase
+        .from("specializations")
+        .select("id, name, programme_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .is("deleted_at", null),
+      campusesReq,
+      loadExistingStudentIdentifiers(),
+    ]);
+
+  const campusMap = new Map<string, { id: string; code: string; name: string }>();
+  for (const c of campuses.data ?? []) {
+    const entry = { id: c.id, code: c.code, name: c.name };
+    campusMap.set(c.code.trim().toLowerCase(), entry);
+    campusMap.set(c.name.trim().toLowerCase(), entry);
+  }
 
   return {
     programmes: new Map(
-      (programmes.data ?? []).map((row) => [row.code.trim().toLowerCase(), { id: row.id, name: row.name }]),
+      (programmes.data ?? []).map((row) => [
+        row.code.trim().toLowerCase(),
+        { id: row.id, name: row.name },
+      ]),
     ),
-    academicYears: new Map((years.data ?? []).map((row) => [row.code.trim().toLowerCase(), { id: row.id }])),
+    academicYears: new Map(
+      (years.data ?? []).map((row) => [row.code.trim().toLowerCase(), { id: row.id }]),
+    ),
     batches: new Map(
-      (batches.data ?? []).map((row) => [`${row.programme_id}:${row.name.trim().toLowerCase()}`, { id: row.id, programmeId: row.programme_id }]),
+      (batches.data ?? []).map((row) => [
+        `${row.programme_id}:${row.name.trim().toLowerCase()}`,
+        {
+          id: row.id,
+          programmeId: row.programme_id,
+          academicYearId: row.academic_year_id ? String(row.academic_year_id) : undefined,
+        },
+      ]),
     ),
     semesters: new Map(
-      (semesters.data ?? []).map((row) => [`${row.programme_id}:${row.name.trim().toLowerCase()}`, { id: row.id, programmeId: row.programme_id }]),
+      (semesters.data ?? []).map((row) => [
+        `${row.programme_id}:${row.name.trim().toLowerCase()}`,
+        { id: row.id, programmeId: row.programme_id },
+      ]),
     ),
     sections: new Map(
       (sections.data ?? []).map((row) => [
         `${row.batch_id}:${row.semester_id}:${row.name.trim().toLowerCase()}`,
-        { id: row.id, batchId: row.batch_id, semesterId: row.semester_id },
+        {
+          id: row.id,
+          batchId: row.batch_id,
+          semesterId: row.semester_id,
+          campusId: row.campus_id ? String(row.campus_id) : undefined,
+        },
       ]),
     ),
     specializations: new Map(
@@ -176,6 +330,10 @@ async function loadMasterLookup(institutionId: string): Promise<MasterLookup> {
         { id: row.id, programmeId: row.programme_id },
       ]),
     ),
+    campuses: campusMap,
+    actorCampusId,
+    existingRegisters: existingIds.existingRegisters,
+    existingEmails: existingIds.existingEmails,
   };
 }
 

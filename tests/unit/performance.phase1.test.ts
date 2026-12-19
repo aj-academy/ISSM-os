@@ -15,7 +15,7 @@ describe("Performance Phase 1 — request-scoped auth memoization", () => {
     expect(requireUser).toMatch(/import\s*\{\s*cache\s*\}\s*from\s*["']react["']/);
     expect(requireUser).toContain("export const requireAuthenticatedUser = cache(");
     expect(requireUser).not.toContain("unstable_cache");
-    expect(requireUser).toMatch(/Promise\.all\(\[\s*supabase\.from\("user_roles"\)/);
+    expect(requireUser).toContain("Promise.all([");
 
     expect(authClient).toMatch(/import\s*\{\s*cache\s*\}\s*from\s*["']react["']/);
     expect(authClient).toContain("export const createAuthenticatedServerClient = cache(");
@@ -37,7 +37,6 @@ describe("Performance Phase 1 — query shape regressions", () => {
   it("faculty dashboard parallelizes independent loaders and scopes enrolments", () => {
     const src = read("src/server/services/dashboard/faculty-dashboard.ts");
     expect(src).toContain("Promise.all([");
-    expect(src).toContain("loadTodaysClassesMetric");
     expect(src).toContain("loadAcademicOpsSnapshot");
     expect(src).toContain(".or(scopeOrFilter)");
     expect(src).not.toMatch(
@@ -90,22 +89,26 @@ describe("Performance Phase 1 — query shape regressions", () => {
     expect(src).toContain("export async function getDashboardSecondaryAnalytics");
     const secondaryStart = src.indexOf("export async function getDashboardSecondaryAnalytics");
     const secondary = src.slice(secondaryStart, secondaryStart + 4000);
-    expect(secondary).toContain("getProgrammePerformanceReport(rawFilters)");
+    expect(secondary).not.toContain("getProgrammePerformanceReport(rawFilters)");
     expect(secondary).toContain("getSourcePerformanceReport(rawFilters)");
     expect(secondary).toContain("getCounsellorPerformanceReport(rawFilters)");
+    expect(secondary).not.toContain("getBusinessJourneyDashboardAnalytics");
+    expect(secondary).not.toContain("loadDashboardSecondaryIntelligence");
     const primaryStart = src.indexOf("export async function getDashboardPrimaryAnalytics");
     const primaryEnd = src.indexOf("export async function getDashboardSecondaryAnalytics");
     const primary = src.slice(primaryStart, primaryEnd > primaryStart ? primaryEnd : primaryStart + 8000);
     expect(primary).not.toContain("getProgrammePerformanceReport(rawFilters)");
     expect(primary).not.toContain("getBusinessJourneyDashboardAnalytics");
     expect(primary).toContain("emptyDeferredBusinessJourney");
-    expect(secondary).toContain("getBusinessJourneyDashboardAnalytics");
+    expect(primary).toContain("attentionCountsBlockFirstPaint");
+    expect(primary).not.toContain("admission_application_documents");
+    expect(src).toContain("export async function getDashboardAttentionCounts");
   });
 
   it("placement report facts load companies and drives in parallel", () => {
     const src = read("src/server/services/placement/reports.ts");
     expect(src).toMatch(
-      /const \[companies, drives\] = await Promise\.all\(\[\s*loadCompanies/,
+      /const \[\{ campusId, campusCode \}, companies, drives\] = await Promise\.all\(\[\s*resolvePlacementSelectedCampusContext[\s\S]*loadCompanies\(supabase, institutionId\),\s*loadDrives\(supabase, institutionId, filters\),/,
     );
   });
 });
@@ -128,12 +131,19 @@ describe("Performance Phase 1 — navigation and loading UX", () => {
       "OpsDashboardSkeleton",
     );
     expect(read("src/app/(protected)/placements/reports/loading.tsx")).toContain("OpsReportSkeleton");
-    expect(
-      read("src/app/(protected)/admissions/dashboard/loading.tsx"),
-    ).toContain("aria-busy");
+    const dashboardLoading = read("src/app/(protected)/admissions/dashboard/loading.tsx");
+    expect(dashboardLoading).toContain("AdmissionsProgressLoader");
+    expect(read("src/components/ux/issm-loader.tsx")).toContain('aria-busy="true"');
+    expect(read("src/components/admissions/ui/progress-loader.tsx")).toContain(
+      'aria-busy="true"',
+    );
     expect(
       read("src/app/(protected)/super-admin/loading.tsx"),
     ).toContain("aria-busy");
-    expect(read("src/components/layout/ops-page-skeleton.tsx")).toContain('aria-busy="true"');
+    expect(read("src/components/layout/ops-page-skeleton.tsx")).toContain("AcademicsRouteLoading");
+    expect(read("src/components/academics/desk/academics-route-loading.tsx")).toContain(
+      "AdmissionsProgressLoader",
+    );
+    expect(read("src/components/layout/ops-page-skeleton.tsx")).not.toContain("issm-adm-skeleton");
   });
 });

@@ -1,16 +1,25 @@
 import "server-only";
 
 import { writeAuditLog } from "@/server/audit/write-audit";
+import { isServiceRoleConfigured } from "@/lib/env/server";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
+import {
+  derivePlatformUserInvitationStatus,
+  PLATFORM_INVITATION_AUDIT_ACTIONS,
+  type PlatformInvitationStatus,
+  type StaffInviteAuditSnapshot,
+} from "@/lib/academic/staff-invitation-status";
+import { formatAssignedCampusNames } from "@/lib/academic/staff-campus-display";
 import { OS_MODULES, isOsModule, type OsModule } from "@/lib/modules/catalog";
+import { resolveUserCampusEditPolicy } from "@/lib/super-admin/campus-membership-policy";
+import { isCampusMembershipCurrentlyEffective } from "@/server/services/campuses/session-campus-prefetch";
 import { summarizePlatformAudit } from "@/lib/super-admin/audit-display";
 import type { IssmDataTableSortState } from "@/lib/datatable/initialize-datatable";
 import { buildIssmServerPageMeta } from "@/lib/datatable/server-page";
 import {
   mergeOperationalUserIds,
   operationalPageBounds,
-  operationalPersonIncluded,
   pageOperationalRows,
 } from "@/lib/super-admin/operational-campus";
 import { postgrestIlikeOr } from "@/lib/search/postgrest-search";
@@ -38,15 +47,21 @@ import {
   parseUserDirectoryCategory,
   type UserDirectoryCategory,
 } from "@/lib/super-admin/user-categories";
-import { applyInstitutionalUserScope, type DataClass } from "@/lib/identity/data-class";
+import {
+  applyInstitutionalUserScope,
+  dataClassColumnMissing,
+  resolveStoredDataClass,
+  type DataClass,
+} from "@/lib/identity/data-class";
 import {
   filterAuditLogsByDataClass,
   resolveInstitutionalUserScopeOptions,
 } from "@/server/identity/user-scope";
-import { loadSuperAdminCampusView } from "@/server/services/campuses/access";
+import { listActiveCampuses, loadSuperAdminCampusView } from "@/server/services/campuses/access";
 import { grantModuleAccess } from "@/server/authz/modules";
 import { requireGlobalSuperAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { syncAppUserStatus } from "@/server/services/user-provisioning/provision";
 import type { RoleCode } from "@/types/roles";
 
@@ -56,6 +71,8 @@ export type PlatformUserDirectoryRow = {
   full_name: string;
   phone: string | null;
   status: string;
+  invitation_status: PlatformInvitationStatus;
+  invitation_status_label: string;
   institution_id: string;
   institution_name: string | null;
   platform_roles: string[];
@@ -64,7 +81,10 @@ export type PlatformUserDirectoryRow = {
   /** Raw admissions_staff_memberships.role_code values (includes FINANCE_OFFICER). */
   admissions_roles: string[];
   campus_id: string | null;
+  campus_ids: string[];
   campus_name: string | null;
+  data_class: DataClass;
+  data_class_evidence: string | null;
   created_at: string | null;
 };
 
@@ -99,6 +119,7 @@ export type ModuleAdminRow = {
   module: OsModule;
   role: string;
   campus_id: string | null;
+  campus_ids: string[];
   campus_name: string | null;
   assigned_on: string | null;
 };
@@ -202,6 +223,151 @@ export async function listPlatformUsers(limit = 200): Promise<PlatformUserDirect
   return enrichDirectoryUsers(institutionId, users ?? []);
 }
 
+type AuthInvitationProbe = {
+  authLookupOk: boolean;
+  invitedAt: string | null;
+  emailConfirmedAt: string | null;
+  lastSignInAt: string | null;
+};
+
+const AUTH_LIST_BATCH_SIZE = 200;
+const AUTH_LIST_MAX_PAGES = 5;
+const AUTH_FALLBACK_CONCURRENCY = 5;
+
+async function loadLatestPlatformInviteAudits(
+  institutionId: string,
+  userIds: readonly string[],
+): Promise<Map<string, StaffInviteAuditSnapshot>> {
+  const map = new Map<string, StaffInviteAuditSnapshot>();
+  if (userIds.length === 0 || !isServiceRoleConfigured()) return map;
+  try {
+    const service = createServiceRoleClient();
+    const { data, error } = await service
+      .from("audit_logs")
+      .select("entity_id, action, after_json, created_at")
+      .eq("institution_id", institutionId)
+      .in("entity_id", [...userIds])
+      .in("action", [...PLATFORM_INVITATION_AUDIT_ACTIONS])
+      .order("created_at", { ascending: false })
+      .limit(Math.max(50, userIds.length * 4));
+    if (error) return map;
+    for (const row of data ?? []) {
+      const entityId = row.entity_id as string | null;
+      if (!entityId || map.has(entityId)) continue;
+      const after = (
+        row.after_json && typeof row.after_json === "object" ? row.after_json : {}
+      ) as Record<string, unknown>;
+      map.set(entityId, {
+        action: String(row.action ?? ""),
+        delivery: typeof after.delivery === "string" ? after.delivery : null,
+        failed: after.failed === true,
+        createdAt: String(row.created_at ?? ""),
+      });
+    }
+  } catch {
+    // Non-fatal: degrade cleanly when audit lookup fails.
+  }
+  return map;
+}
+
+/**
+ * Batched server-side Auth metadata retrieval for the current Users page.
+ * Scans paged `auth.admin.listUsers` batches first (1 request for <=200 Auth users)
+ * with early exit once all page IDs are resolved, falling back to bounded-concurrency
+ * `getUserById` only for any IDs beyond the initial scan window.
+ */
+async function loadBatchedAuthInvitationProbes(
+  userIds: readonly string[],
+): Promise<Map<string, AuthInvitationProbe>> {
+  const probes = new Map<string, AuthInvitationProbe>();
+  const uniqueIds = [...new Set(userIds.filter(Boolean))];
+  if (uniqueIds.length === 0 || !isServiceRoleConfigured()) return probes;
+
+  const remaining = new Set(uniqueIds);
+  try {
+    const service = createServiceRoleClient();
+    for (let page = 1; page <= AUTH_LIST_MAX_PAGES && remaining.size > 0; page += 1) {
+      const { data, error } = await service.auth.admin.listUsers({
+        page,
+        perPage: AUTH_LIST_BATCH_SIZE,
+      });
+      if (error) {
+        logger.warn("Batched Auth user metadata scan failed for GSA directory", {
+          code: error.code ?? "listUsers",
+        });
+        break;
+      }
+      const batch = data?.users ?? [];
+      for (const authUser of batch) {
+        if (!authUser?.id || !remaining.has(authUser.id)) continue;
+        probes.set(authUser.id, {
+          authLookupOk: true,
+          invitedAt: authUser.invited_at ?? null,
+          emailConfirmedAt: authUser.email_confirmed_at ?? authUser.confirmed_at ?? null,
+          lastSignInAt: authUser.last_sign_in_at ?? null,
+        });
+        remaining.delete(authUser.id);
+      }
+      if (batch.length < AUTH_LIST_BATCH_SIZE) {
+        // Exhausted all Auth users — any remaining IDs do not exist in Auth.
+        break;
+      }
+    }
+
+    if (remaining.size > 0) {
+      const unresolved = [...remaining];
+      for (let i = 0; i < unresolved.length; i += AUTH_FALLBACK_CONCURRENCY) {
+        const slice = unresolved.slice(i, i + AUTH_FALLBACK_CONCURRENCY);
+        const results = await Promise.all(
+          slice.map(async (id): Promise<readonly [string, AuthInvitationProbe]> => {
+            try {
+              const { data, error } = await service.auth.admin.getUserById(id);
+              if (error || !data?.user) {
+                return [
+                  id,
+                  {
+                    authLookupOk: false,
+                    invitedAt: null,
+                    emailConfirmedAt: null,
+                    lastSignInAt: null,
+                  },
+                ];
+              }
+              return [
+                id,
+                {
+                  authLookupOk: true,
+                  invitedAt: data.user.invited_at ?? null,
+                  emailConfirmedAt:
+                    data.user.email_confirmed_at ?? data.user.confirmed_at ?? null,
+                  lastSignInAt: data.user.last_sign_in_at ?? null,
+                },
+              ];
+            } catch {
+              return [
+                id,
+                {
+                  authLookupOk: false,
+                  invitedAt: null,
+                  emailConfirmedAt: null,
+                  lastSignInAt: null,
+                },
+              ];
+            }
+          }),
+        );
+        for (const [id, probe] of results) {
+          probes.set(id, probe);
+        }
+      }
+    }
+  } catch {
+    // Non-fatal: rows without probes degrade to Invitation status unavailable.
+  }
+
+  return probes;
+}
+
 async function enrichDirectoryUsers(
   institutionId: string,
   users: Array<{
@@ -218,33 +384,65 @@ async function enrichDirectoryUsers(
   const userIds = users.map((row) => row.id);
   if (userIds.length === 0) return [];
 
-  const [{ data: accessRows }, { data: moduleRoleRows }, { data: roleRows }, { data: admissionsRows }, { data: institution }] =
-    await Promise.all([
-      supabase
-        .from("user_module_access")
-        .select("user_id, module, status")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .in("user_id", userIds),
-      supabase
-        .from("user_module_roles")
-        .select("user_id, status, modules!inner(code, status), roles!inner(code)")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .in("user_id", userIds),
-      supabase
-        .from("user_roles")
-        .select("user_id, status, roles!inner(code)")
-        .eq("status", "ACTIVE")
-        .in("user_id", userIds),
-      supabase
-        .from("admissions_staff_memberships")
-        .select("user_id, role_code, status")
-        .eq("institution_id", institutionId)
-        .eq("status", "ACTIVE")
-        .in("user_id", userIds),
-      supabase.from("institutions").select("id, name").eq("id", institutionId).maybeSingle(),
-    ]);
+  const [
+    { data: accessRows },
+    { data: moduleRoleRows },
+    { data: roleRows },
+    { data: admissionsRows },
+    { data: institution },
+    { data: dataClassRows, error: dataClassError },
+    inviteAudits,
+    authProbes,
+  ] = await Promise.all([
+    supabase
+      .from("user_module_access")
+      .select("user_id, module, status")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .in("user_id", userIds),
+    supabase
+      .from("user_module_roles")
+      .select("user_id, status, modules!inner(code, status), roles!inner(code)")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .in("user_id", userIds),
+    supabase
+      .from("user_roles")
+      .select("user_id, status, roles!inner(code)")
+      .eq("status", "ACTIVE")
+      .in("user_id", userIds),
+    supabase
+      .from("admissions_staff_memberships")
+      .select("user_id, role_code, status")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .in("user_id", userIds),
+    supabase.from("institutions").select("id, name").eq("id", institutionId).maybeSingle(),
+    supabase
+      .from("users")
+      .select("id, data_class, data_class_evidence")
+      .eq("institution_id", institutionId)
+      .in("id", userIds),
+    loadLatestPlatformInviteAudits(institutionId, userIds),
+    loadBatchedAuthInvitationProbes(userIds),
+  ]);
+
+  const dataClassByUser = new Map<string, { dataClass: DataClass; evidence: string | null }>();
+  if (!dataClassError) {
+    for (const row of dataClassRows ?? []) {
+      const uid = typeof row.id === "string" ? row.id : "";
+      if (!uid) continue;
+      dataClassByUser.set(uid, {
+        dataClass: resolveStoredDataClass((row as { data_class?: string | null }).data_class),
+        evidence:
+          typeof (row as { data_class_evidence?: unknown }).data_class_evidence === "string"
+            ? ((row as { data_class_evidence?: string }).data_class_evidence ?? null)
+            : null,
+      });
+    }
+  } else if (!dataClassColumnMissing(dataClassError)) {
+    logger.warn("Users directory data_class enrichment lookup failed", { code: dataClassError.code });
+  }
 
   const accessByUser = new Map<string, OsModule[]>();
   for (const row of accessRows ?? []) {
@@ -283,28 +481,43 @@ async function enrichDirectoryUsers(
     admissionsByUser.set(row.user_id, list);
   }
 
-  const campusByUser = new Map<string, { id: string; name: string } | null>();
+  const campusesByUser = new Map<
+    string,
+    Array<{ id: string; code: string; name: string; displayOrder: number }>
+  >();
   const { data: campusRows, error: campusError } = await supabase
     .from("user_campus_access")
-    .select("user_id, campus_id, campuses!inner(id, name)")
+    .select("user_id, campus_id, effective_from, effective_to, campuses!inner(id, code, name, display_order)")
     .eq("institution_id", institutionId)
     .eq("status", "ACTIVE")
     .in("user_id", userIds);
   if (!campusError) {
+    const nowMs = Date.now();
     for (const row of campusRows ?? []) {
-      if (campusByUser.has(row.user_id)) {
-        campusByUser.set(row.user_id, null);
+      if (
+        !isCampusMembershipCurrentlyEffective(
+          row as { effective_from?: string | null; effective_to?: string | null },
+          nowMs,
+        )
+      ) {
         continue;
       }
       const campus = Array.isArray(row.campuses) ? row.campuses[0] : row.campuses;
-      campusByUser.set(
-        row.user_id,
-        campus ? { id: campus.id as string, name: campus.name as string } : null,
-      );
+      if (!campus?.id) continue;
+      const list = campusesByUser.get(row.user_id) ?? [];
+      if (!list.some((existing) => existing.id === (campus.id as string))) {
+        list.push({
+          id: campus.id as string,
+          code: String((campus as { code?: string }).code ?? ""),
+          name: String((campus as { name?: string }).name ?? ""),
+          displayOrder: Number((campus as { display_order?: number | null }).display_order ?? 0),
+        });
+      }
+      campusesByUser.set(row.user_id, list);
     }
   }
 
-  const unresolved = userIds.filter((id) => !campusByUser.has(id));
+  const unresolved = userIds.filter((id) => !campusesByUser.has(id));
   if (unresolved.length > 0) {
     const { data: studentRows, error: studentError } = await supabase
       .from("student_profiles")
@@ -315,31 +528,61 @@ async function enrichDirectoryUsers(
       const studentCampusIds = [
         ...new Set((studentRows ?? []).map((row) => row.current_campus_id).filter(Boolean)),
       ] as string[];
-      const studentCampusNames = new Map<string, string>();
+      const studentCampusNames = new Map<string, { name: string; code: string }>();
       if (studentCampusIds.length > 0) {
         const { data: nameRows } = await supabase
           .from("campuses")
-          .select("id, name")
+          .select("id, name, code")
           .in("id", studentCampusIds);
-        for (const campus of nameRows ?? []) studentCampusNames.set(campus.id, campus.name);
+        for (const campus of nameRows ?? []) {
+          studentCampusNames.set(campus.id, {
+            name: campus.name,
+            code: String(campus.code ?? ""),
+          });
+        }
       }
       for (const row of studentRows ?? []) {
-        if (!row.user_id || !row.current_campus_id || campusByUser.has(row.user_id)) continue;
-        const name = studentCampusNames.get(row.current_campus_id);
-        if (!name) continue;
-        campusByUser.set(row.user_id, { id: row.current_campus_id, name });
+        if (!row.user_id || !row.current_campus_id || campusesByUser.has(row.user_id)) continue;
+        const meta = studentCampusNames.get(row.current_campus_id);
+        if (!meta) continue;
+        campusesByUser.set(row.user_id, [
+          { id: row.current_campus_id, code: meta.code, name: meta.name, displayOrder: 0 },
+        ]);
       }
     }
   }
 
   return (users ?? []).map((user) => {
-    const campus = campusByUser.get(user.id);
+    const campuses = campusesByUser.get(user.id) ?? [];
+    campuses.sort((a, b) => a.displayOrder - b.displayOrder || a.name.localeCompare(b.name));
+    const campusName = formatAssignedCampusNames(campuses);
+    const campus = campuses[0]
+      ? {
+          id: campuses[0].id,
+          name: campusName === "Not assigned" ? campuses[0].name : campusName,
+        }
+      : null;
+    const probe = authProbes.get(user.id) ?? {
+      authLookupOk: false,
+      invitedAt: null,
+      emailConfirmedAt: null,
+      lastSignInAt: null,
+    };
+    const invitation = derivePlatformUserInvitationStatus({
+      authLookupOk: probe.authLookupOk,
+      invitedAt: probe.invitedAt,
+      emailConfirmedAt: probe.emailConfirmedAt,
+      lastSignInAt: probe.lastSignInAt,
+      latestInviteAudit: inviteAudits.get(user.id) ?? null,
+    });
     return {
       id: user.id,
       email: user.email,
       full_name: user.full_name,
       phone: user.phone ?? null,
       status: user.status,
+      invitation_status: invitation.status,
+      invitation_status_label: invitation.label,
       institution_id: user.institution_id,
       institution_name: institution?.name ?? null,
       platform_roles: platformByUser.get(user.id) ?? [],
@@ -347,7 +590,10 @@ async function enrichDirectoryUsers(
       module_roles: moduleRolesByUser.get(user.id) ?? [],
       admissions_roles: admissionsByUser.get(user.id) ?? [],
       campus_id: campus?.id ?? null,
+      campus_ids: campuses.map((item) => item.id),
       campus_name: campus?.name ?? null,
+      data_class: dataClassByUser.get(user.id)?.dataClass ?? "UNKNOWN",
+      data_class_evidence: dataClassByUser.get(user.id)?.evidence ?? null,
       created_at: user.created_at ?? null,
     };
   });
@@ -376,35 +622,6 @@ async function collectPagedIds(
 async function selectedOperationalCampusId() {
   const view = await loadSuperAdminCampusView();
   return view?.selected?.id ?? null;
-}
-
-async function personCampusFacts(institutionId: string, userId: string) {
-  const supabase = await createAuthenticatedServerClient();
-  const [{ data: grants, error: grantError }, { data: student, error: studentError }] = await Promise.all([
-    supabase
-      .from("user_campus_access")
-      .select("campus_id")
-      .eq("institution_id", institutionId)
-      .eq("user_id", userId)
-      .eq("status", "ACTIVE"),
-    supabase
-      .from("student_profiles")
-      .select("current_campus_id")
-      .eq("institution_id", institutionId)
-      .eq("user_id", userId)
-      .maybeSingle(),
-  ]);
-  if (grantError || studentError) {
-    logger.error("Failed to resolve operational campus for user", {
-      grants: grantError?.code,
-      student: studentError?.code,
-    });
-    throw new AppError("INTERNAL_ERROR");
-  }
-  return {
-    staffCampusIds: (grants ?? []).map((row) => row.campus_id).filter(Boolean) as string[],
-    studentCurrentCampusId: student?.current_campus_id ?? null,
-  };
 }
 
 async function collectRoleCodeIds(
@@ -742,14 +959,23 @@ function applyDirectoryScope(
     storedDataClass: boolean;
     columnPresent?: boolean;
     actorDataClass?: DataClass | null;
+    dataClass?: string;
   },
 ): UsersDirectoryQuery {
   let next = query.eq("institution_id", input.institutionId);
-  next = applyInstitutionalUserScope(next, {
-    storedDataClass: input.storedDataClass,
-    columnPresent: input.columnPresent,
-    actorDataClass: input.actorDataClass,
-  });
+  const explicitDataClass =
+    input.dataClass && input.dataClass !== "ALL" ? input.dataClass.toUpperCase() : null;
+  if (explicitDataClass && input.columnPresent) {
+    // Explicit GSA filter respects Postgres RLS (`users_restrict_same_data_class`) while
+    // letting a REAL GSA filter directly for UNKNOWN or REAL accounts.
+    next = next.eq("data_class", explicitDataClass);
+  } else {
+    next = applyInstitutionalUserScope(next, {
+      storedDataClass: input.storedDataClass,
+      columnPresent: input.columnPresent,
+      actorDataClass: input.actorDataClass,
+    });
+  }
   if (input.ids) next = next.in("id", [...input.ids]);
   if (input.status && input.status !== "ALL") next = next.eq("status", input.status);
   if (input.searchOr) next = next.or(input.searchOr);
@@ -780,6 +1006,7 @@ async function loadDirectoryWindow(
   input: {
     institutionId: string;
     status: string;
+    dataClass?: string;
     searchOr: string | null;
     sort: IssmDataTableSortState;
     page: number;
@@ -808,6 +1035,7 @@ async function loadDirectoryWindow(
     return applyDirectoryScope(query, {
       institutionId: input.institutionId,
       status: input.status,
+      dataClass: input.dataClass,
       searchOr: input.searchOr,
       ids: input.ids,
       clauses,
@@ -882,6 +1110,7 @@ async function countDirectoryClauses(
   input: {
     institutionId: string;
     status: string;
+    dataClass?: string;
     searchOr: string | null;
     clauses: readonly DirectoryRelationClause[];
     scopeOptions?: { storedDataClass: boolean; columnPresent: boolean; actorDataClass: DataClass | null };
@@ -894,6 +1123,7 @@ async function countDirectoryClauses(
   const { count, error } = await applyDirectoryScope(openDirectoryQuery(supabase, prepared, "count"), {
     institutionId: input.institutionId,
     status: input.status,
+    dataClass: input.dataClass,
     searchOr: input.searchOr,
     clauses: prepared,
     storedDataClass,
@@ -916,6 +1146,7 @@ async function sumDirectoryFilterCount(
   input: {
     institutionId: string;
     status: string;
+    dataClass?: string;
     searchOr: string | null;
     queries: readonly SignedDirectoryQuery[];
     scopeOptions?: { storedDataClass: boolean; columnPresent: boolean; actorDataClass: DataClass | null };
@@ -965,6 +1196,7 @@ async function fetchDirectoryPrefix(
   input: {
     institutionId: string;
     status: string;
+    dataClass?: string;
     searchOr: string | null;
     sort: IssmDataTableSortState;
     clauses: readonly DirectoryRelationClause[];
@@ -987,6 +1219,7 @@ async function fetchDirectoryPrefix(
     const { data, error } = await applyDirectoryScope(query, {
       institutionId: input.institutionId,
       status: input.status,
+      dataClass: input.dataClass,
       searchOr: input.searchOr,
       clauses: prepared,
       storedDataClass,
@@ -1089,6 +1322,7 @@ async function pageRelationshipDirectory(
     campusId: string | null;
     campusFilter: string | undefined;
     status: string;
+    dataClass: string;
     moduleFilter: string;
     roleFilter: string;
     search: string;
@@ -1099,17 +1333,20 @@ async function pageRelationshipDirectory(
   },
 ): Promise<PlatformUserPage> {
   const campusIds = directoryCampusIds(input.campusId, input.campusFilter);
-  const rpcPage = await pageDirectoryThroughRpc(supabase, {
-    institutionId: input.institutionId,
-    campusIds,
-    status: input.status,
-    moduleFilter: input.moduleFilter,
-    roleFilter: input.roleFilter,
-    search: input.search,
-    sort: input.sort,
-    requestedPage: input.requestedPage,
-    pageSize: input.pageSize,
-  });
+  const rpcPage =
+    input.dataClass === "ALL"
+      ? await pageDirectoryThroughRpc(supabase, {
+          institutionId: input.institutionId,
+          campusIds,
+          status: input.status,
+          moduleFilter: input.moduleFilter,
+          roleFilter: input.roleFilter,
+          search: input.search,
+          sort: input.sort,
+          requestedPage: input.requestedPage,
+          pageSize: input.pageSize,
+        })
+      : null;
   if (rpcPage) return rpcPage;
 
   const plan = planDirectoryFilter({
@@ -1137,6 +1374,7 @@ async function pageRelationshipDirectory(
     const window = await loadDirectoryWindow(supabase, {
       institutionId: input.institutionId,
       status: input.status,
+      dataClass: input.dataClass,
       searchOr: input.searchOr,
       sort: input.sort,
       page: input.requestedPage,
@@ -1150,6 +1388,7 @@ async function pageRelationshipDirectory(
   const counted = await sumDirectoryFilterCount(supabase, {
     institutionId: input.institutionId,
     status: input.status,
+    dataClass: input.dataClass,
     searchOr: input.searchOr,
     queries: plan.counts,
     scopeOptions,
@@ -1167,6 +1406,7 @@ async function pageRelationshipDirectory(
     fetchDirectoryPrefix(supabase, {
       institutionId: input.institutionId,
       status: input.status,
+      dataClass: input.dataClass,
       searchOr: input.searchOr,
       sort: input.sort,
       clauses,
@@ -1194,6 +1434,7 @@ export async function listOperationalPlatformUsers(input?: {
   pageSize?: number;
   q?: string;
   status?: string;
+  dataClass?: string;
   module?: string;
   role?: string;
   category?: string;
@@ -1212,6 +1453,7 @@ export async function listOperationalPlatformUsers(input?: {
     status: input?.status,
     module: input?.module,
     role: input?.role,
+    dataClass: input?.dataClass,
   });
   const pageSize = directoryQuery.pageSize;
   const requestedPage = directoryQuery.page;
@@ -1220,21 +1462,28 @@ export async function listOperationalPlatformUsers(input?: {
   const category = parseUserDirectoryCategory(input?.category);
 
   const supabase = await createAuthenticatedServerClient();
-  const campusId = await selectedOperationalCampusId();
+  // Fail closed if the campus catalog cannot be loaded, but do not inherit sidebar campus
+  // scope. The GSA Users directory is controlled exclusively by its table Campus filter.
+  await listActiveCampuses();
+  const campusId: string | null = null;
   const status = directoryQuery.status;
+  const dataClass = directoryQuery.dataClass;
   const moduleFilter = directoryQuery.module;
   const roleFilter = directoryQuery.role;
   const campusFilter = input?.campusFilter?.trim();
+  const specialCampusFilter =
+    campusFilter === "BOTH" || campusFilter === "NONE" ? campusFilter : null;
 
-  // Campus, module, and role filters stay in SQL. Category exclusions are set
-  // differences, so only those views still resolve candidate ids below.
-  if (category === "all") {
+  // Campus, module, and role filters stay in SQL. Category exclusions and special
+  // multi/none campus filters resolve exact candidate sets before pagination.
+  if (category === "all" && !specialCampusFilter) {
     return pageRelationshipDirectory(supabase, {
       institutionId,
       actorUserId: session.user.id,
       campusId,
       campusFilter,
       status,
+      dataClass,
       moduleFilter,
       roleFilter,
       search: directoryQuery.search,
@@ -1300,15 +1549,106 @@ export async function listOperationalPlatformUsers(input?: {
     else candidateIds = new Set([...candidateIds].filter((id) => allowed.has(id)));
   }
 
-  const categoryIds = await resolveCategoryCandidateIds({
-    supabase,
-    institutionId,
-    category,
-    campusScopedIds: candidateIds,
-  });
-  candidateIds = categoryIds;
+  if (category !== "all") {
+    const categoryIds = await resolveCategoryCandidateIds({
+      supabase,
+      institutionId,
+      category,
+      campusScopedIds: candidateIds,
+    });
+    candidateIds = categoryIds;
+  }
 
-  if (campusFilter && campusFilter !== "ALL") {
+  if (specialCampusFilter === "BOTH") {
+    const { data: activeCampuses, error: activeCampusesError } = await supabase
+      .from("campuses")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE");
+    if (activeCampusesError) {
+      logger.error("Failed to load active campuses for Both Campuses filter", {
+        code: activeCampusesError.code,
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+    const activeCampusIdSet = new Set((activeCampuses ?? []).map((row) => row.id));
+    const campusesByUser = new Map<string, Set<string>>();
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase
+        .from("user_campus_access")
+        .select("user_id, campus_id")
+        .eq("institution_id", institutionId)
+        .eq("status", "ACTIVE")
+        .order("user_id", { ascending: true })
+        .range(from, from + 999);
+      if (error) {
+        logger.error("Failed to load active campus memberships for Both Campuses filter", {
+          code: error.code,
+        });
+        throw new AppError("INTERNAL_ERROR");
+      }
+      for (const row of data ?? []) {
+        if (!activeCampusIdSet.has(row.campus_id)) continue;
+        let set = campusesByUser.get(row.user_id);
+        if (!set) {
+          set = new Set<string>();
+          campusesByUser.set(row.user_id, set);
+        }
+        set.add(row.campus_id);
+      }
+      if ((data?.length ?? 0) < 1000) break;
+    }
+    const bothIds = new Set<string>();
+    for (const [uid, set] of campusesByUser.entries()) {
+      if (set.size >= 2) bothIds.add(uid);
+    }
+    candidateIds = candidateIds
+      ? new Set([...candidateIds].filter((id) => bothIds.has(id)))
+      : bothIds;
+  } else if (specialCampusFilter === "NONE") {
+    if (campusId) {
+      const bounds = operationalPageBounds(requestedPage, pageSize, USERS_DIRECTORY_MAX_PAGE_SIZE);
+      return { items: [], page: 1, pageSize: bounds.pageSize, total: 0, totalPages: 1 };
+    }
+    const [assignedStaffIds, assignedStudentIds] = await Promise.all([
+      collectPagedIds(async (from, to) => {
+        const { data, error } = await supabase
+          .from("user_campus_access")
+          .select("user_id")
+          .eq("institution_id", institutionId)
+          .eq("status", "ACTIVE")
+          .order("user_id", { ascending: true })
+          .range(from, to);
+        return { ids: (data ?? []).map((row) => row.user_id), error };
+      }),
+      collectPagedIds(async (from, to) => {
+        const { data, error } = await supabase
+          .from("student_profiles")
+          .select("user_id")
+          .eq("institution_id", institutionId)
+          .not("current_campus_id", "is", null)
+          .order("user_id", { ascending: true })
+          .range(from, to);
+        return { ids: (data ?? []).map((row) => row.user_id), error };
+      }),
+    ]);
+    const assignedIds = mergeOperationalUserIds(assignedStaffIds, assignedStudentIds);
+    const allInstitutionUsers = await collectPagedIds(async (from, to) => {
+      const { data, error } = await supabase
+        .from("users")
+        .select("id")
+        .eq("institution_id", institutionId)
+        .order("id", { ascending: true })
+        .range(from, to);
+      return { ids: (data ?? []).map((row) => row.id), error };
+    });
+    const unassignedIds = new Set(
+      allInstitutionUsers.filter((id) => !assignedIds.has(id)),
+    );
+    candidateIds = candidateIds
+      ? new Set([...candidateIds].filter((id) => unassignedIds.has(id)))
+      : unassignedIds;
+  } else if (campusFilter && campusFilter !== "ALL") {
     const campusUsers = await collectPagedIds(async (from, to) => {
       const { data, error } = await supabase
         .from("user_campus_access")
@@ -1346,6 +1686,7 @@ export async function listOperationalPlatformUsers(input?: {
     const window = await loadDirectoryWindow(supabase, {
       institutionId,
       status,
+      dataClass,
       searchOr,
       sort,
       page: requestedPage,
@@ -1369,14 +1710,15 @@ export async function listOperationalPlatformUsers(input?: {
   }> = [];
   for (let index = 0; index < ids.length; index += DIRECTORY_IN_CHUNK) {
     const chunk = ids.slice(index, index + DIRECTORY_IN_CHUNK);
-    let query = applyInstitutionalUserScope(
-      supabase
-        .from("users")
-        .select(DIRECTORY_USER_SELECT)
-        .eq("institution_id", institutionId)
-        .in("id", chunk),
-      userScopeOptions,
-    );
+    const baseQuery = supabase
+      .from("users")
+      .select(DIRECTORY_USER_SELECT)
+      .eq("institution_id", institutionId)
+      .in("id", chunk);
+    let query =
+      dataClass !== "ALL" && userScopeOptions.columnPresent
+        ? baseQuery.eq("data_class", dataClass)
+        : applyInstitutionalUserScope(baseQuery, userScopeOptions);
     if (status && status !== "ALL") query = query.eq("status", status);
     if (searchOr) query = query.or(searchOr);
     const { data, error } = await query;
@@ -1403,16 +1745,6 @@ export async function listOperationalPlatformUsers(input?: {
 export async function getPlatformUserDetail(userId: string): Promise<PlatformUserDetail> {
   const session = await requireGlobalSuperAdmin();
   await assertSameInstitution(session.user.institution_id, userId);
-  const selectedCampusId = await selectedOperationalCampusId();
-  if (selectedCampusId) {
-    const facts = await personCampusFacts(session.user.institution_id, userId);
-    const included = operationalPersonIncluded({
-      staffCampusIds: facts.staffCampusIds,
-      studentCurrentCampusId: facts.studentCurrentCampusId,
-      selectedCampusId,
-    });
-    if (!included) throw new AppError("NOT_FOUND", "User not found.");
-  }
 
   const supabase = await createAuthenticatedServerClient();
   const { data: user, error } = await supabase
@@ -1568,6 +1900,7 @@ export async function listModuleAdmins(module?: OsModule): Promise<ModuleAdminRo
       module: moduleRow.code,
       role: role.code,
       campus_id: null,
+      campus_ids: [],
       campus_name: null,
       assigned_on: typeof row.created_at === "string" ? row.created_at : null,
     });
@@ -1577,27 +1910,49 @@ export async function listModuleAdmins(module?: OsModule): Promise<ModuleAdminRo
   if (adminIds.length > 0) {
     const { data: campusRows, error: campusError } = await supabase
       .from("user_campus_access")
-      .select("user_id, campuses!inner(id, name)")
+      .select("user_id, effective_from, effective_to, campuses!inner(id, code, name, display_order)")
       .eq("institution_id", session.user.institution_id)
       .eq("status", "ACTIVE")
       .in("user_id", adminIds);
     if (!campusError) {
-      const campusByUser = new Map<string, { id: string; name: string } | null>();
+      const nowMs = Date.now();
+      const campusesByUser = new Map<
+        string,
+        Array<{ id: string; code: string; name: string; displayOrder: number }>
+      >();
       for (const campusRow of campusRows ?? []) {
-        if (campusByUser.has(campusRow.user_id)) {
-          campusByUser.set(campusRow.user_id, null);
+        if (
+          !isCampusMembershipCurrentlyEffective(
+            campusRow as { effective_from?: string | null; effective_to?: string | null },
+            nowMs,
+          )
+        ) {
           continue;
         }
         const campus = Array.isArray(campusRow.campuses) ? campusRow.campuses[0] : campusRow.campuses;
-        campusByUser.set(
-          campusRow.user_id,
-          campus ? { id: campus.id as string, name: campus.name as string } : null,
-        );
+        if (!campus?.id) continue;
+        const list = campusesByUser.get(campusRow.user_id) ?? [];
+        if (!list.some((existing) => existing.id === (campus.id as string))) {
+          list.push({
+            id: campus.id as string,
+            code: String((campus as { code?: string }).code ?? ""),
+            name: String((campus as { name?: string }).name ?? ""),
+            displayOrder: Number((campus as { display_order?: number | null }).display_order ?? 0),
+          });
+        }
+        campusesByUser.set(campusRow.user_id, list);
       }
       for (const row of rows) {
-        const campus = campusByUser.get(row.user_id);
-        row.campus_id = campus?.id ?? null;
-        row.campus_name = campus?.name ?? null;
+        const campuses = campusesByUser.get(row.user_id) ?? [];
+        campuses.sort((a, b) => a.displayOrder - b.displayOrder || a.name.localeCompare(b.name));
+        row.campus_ids = campuses.map((campus) => campus.id);
+        row.campus_id = campuses[0]?.id ?? null;
+        row.campus_name =
+          campuses.length === 0
+            ? null
+            : formatAssignedCampusNames(campuses) === "Not assigned"
+              ? null
+              : formatAssignedCampusNames(campuses);
       }
     }
   }
@@ -1656,33 +2011,203 @@ export async function assignModuleAdmin(input: {
   }
 }
 
-export async function reassignUserCampus(input: { userId: string; campusId: string }) {
+/** Single-campus reassignment (Admissions/Placements) or add for Academics. */
+export async function reassignUserCampus(input: {
+  userId: string;
+  campusId: string;
+  module?: OsModule;
+}) {
+  const targetModule = input.module ?? "ACADEMICS";
+  await syncUserCampusMemberships({
+    userId: input.userId,
+    campusIds: [input.campusId],
+    mode: targetModule === "ACADEMICS" || targetModule === "PLACEMENTS" ? "add" : "replace",
+    module: targetModule,
+  });
+}
+
+/**
+ * Sync ACTIVE campus memberships for a user.
+ * Academics: multi-membership allowed (add/replace set).
+ * Admissions/Placements: exactly one campus (replace semantics).
+ */
+export async function syncUserCampusMemberships(input: {
+  userId: string;
+  campusIds: readonly string[];
+  mode?: "add" | "replace";
+  module?: OsModule;
+}) {
   const session = await requireGlobalSuperAdmin();
   await assertSameInstitution(session.user.institution_id, input.userId);
-  if (!input.campusId) {
-    throw new AppError("VALIDATION_ERROR", "Campus is required.");
+  const desired = [...new Set(input.campusIds.filter(Boolean))];
+  if (desired.length === 0) {
+    throw new AppError("VALIDATION_ERROR", "At least one campus is required.");
   }
   const supabase = await createAuthenticatedServerClient();
-  const { error } = await supabase.rpc("grant_user_campus_access", {
-    p_user_id: input.userId,
-    p_campus_id: input.campusId,
-    p_reason: "Super Admin campus reassignment",
+
+  const [roleRes, accessRes, moduleRoleRes, admissionsRes, facultyRes] = await Promise.all([
+    supabase
+      .from("user_roles")
+      .select("status, roles!inner(code)")
+      .eq("user_id", input.userId)
+      .eq("status", "ACTIVE"),
+    supabase
+      .from("user_module_access")
+      .select("module, status")
+      .eq("institution_id", session.user.institution_id)
+      .eq("user_id", input.userId)
+      .eq("status", "ACTIVE"),
+    supabase
+      .from("user_module_roles")
+      .select("status, modules!inner(code, status), roles!inner(code)")
+      .eq("institution_id", session.user.institution_id)
+      .eq("user_id", input.userId)
+      .eq("status", "ACTIVE"),
+    supabase
+      .from("admissions_staff_memberships")
+      .select("role_code, status")
+      .eq("institution_id", session.user.institution_id)
+      .eq("user_id", input.userId)
+      .eq("status", "ACTIVE"),
+    supabase
+      .from("faculty_profiles")
+      .select("id")
+      .eq("institution_id", session.user.institution_id)
+      .eq("user_id", input.userId)
+      .eq("status", "ACTIVE")
+      .limit(1),
+  ]);
+  if (
+    roleRes.error ||
+    accessRes.error ||
+    moduleRoleRes.error ||
+    admissionsRes.error ||
+    facultyRes.error
+  ) {
+    logger.error("Failed to resolve target user eligibility for campus update", {
+      roles: roleRes.error?.code,
+      access: accessRes.error?.code,
+      moduleRoles: moduleRoleRes.error?.code,
+      admissions: admissionsRes.error?.code,
+      faculty: facultyRes.error?.code,
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const platformRoles = asRoleCodes(
+    (roleRes.data ?? []) as Array<{
+      status: string;
+      roles: { code: string } | { code: string }[] | null;
+    }>,
+  );
+  const moduleAccess = (accessRes.data ?? [])
+    .map((row) => String(row.module ?? ""))
+    .filter((code): code is OsModule => isOsModule(code));
+  const moduleRoles: Array<{ module: OsModule; role: string }> = [];
+  for (const row of moduleRoleRes.data ?? []) {
+    const mod = Array.isArray(row.modules) ? row.modules[0] : row.modules;
+    const role = Array.isArray(row.roles) ? row.roles[0] : row.roles;
+    if (!mod || mod.status !== "ACTIVE" || !role?.code || !isOsModule(mod.code)) continue;
+    moduleRoles.push({ module: mod.code, role: role.code });
+  }
+  const admissionsRoles = (admissionsRes.data ?? [])
+    .map((row) => (typeof row.role_code === "string" ? row.role_code : ""))
+    .filter(Boolean);
+
+  const policy = resolveUserCampusEditPolicy({
+    platform_roles: platformRoles,
+    module_access: moduleAccess,
+    module_roles: moduleRoles,
+    admissions_roles: admissionsRoles,
+    hasActiveFacultyProfile: (facultyRes.data ?? []).length > 0,
   });
-  if (error) {
-    logger.error("grant_user_campus_access failed", { code: error.code });
-    if (error.message?.includes("GSA_CAMPUS_NOT_STORED")) {
-      throw new AppError(
-        "VALIDATION_ERROR",
-        "Global Super Admin access covers every campus and is not stored as a campus assignment.",
-      );
+  if (!policy.editable) {
+    throw new AppError("VALIDATION_ERROR", policy.reason);
+  }
+  if (policy.mode === "single" && desired.length !== 1) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Admissions and mixed-module staff may have only one campus.",
+    );
+  }
+  const mode = policy.mode === "multi" ? (input.mode ?? "replace") : "replace";
+
+  const { data: existingRows, error: existingError } = await supabase
+    .from("user_campus_access")
+    .select("campus_id, effective_from, effective_to")
+    .eq("user_id", input.userId)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE");
+  if (existingError) {
+    logger.error("Failed to load campus memberships", { code: existingError.code });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  const nowMs = Date.now();
+  const existing = new Set(
+    (existingRows ?? [])
+      .filter((row) =>
+        isCampusMembershipCurrentlyEffective(
+          row as { effective_from?: string | null; effective_to?: string | null },
+          nowMs,
+        ),
+      )
+      .map((row) => row.campus_id as string)
+      .filter(Boolean),
+  );
+
+  for (const campusId of desired) {
+    if (existing.has(campusId)) continue;
+    const { error } = await supabase.rpc("grant_user_campus_access", {
+      p_user_id: input.userId,
+      p_campus_id: campusId,
+      p_reason: "Super Admin campus membership",
+    });
+    if (error) {
+      logger.error("grant_user_campus_access failed", { code: error.code });
+      if (error.message?.includes("GSA_CAMPUS_NOT_STORED")) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Global Super Admin access covers every campus and is not stored as a campus assignment.",
+        );
+      }
+      if (error.message?.includes("CAMPUS_INACTIVE")) {
+        throw new AppError("VALIDATION_ERROR", "Choose an active campus.");
+      }
+      if (error.message?.includes("CAMPUS_MISMATCH")) {
+        throw new AppError(
+          "VALIDATION_ERROR",
+          "Multi-campus access is only allowed for Academics-only or Placements-only staff.",
+        );
+      }
+      if (error.message?.includes("CAMPUS_MODULE_FORBIDDEN")) {
+        throw new AppError("FORBIDDEN", "Campus access cannot be updated for this user.");
+      }
+      if (error.message?.includes("CAMPUS_NOT_FOUND") || error.message?.includes("FORBIDDEN")) {
+        throw new AppError("FORBIDDEN", "That campus is not available in your institution.");
+      }
+      throw new AppError("VALIDATION_ERROR", "Campus access could not be changed.");
     }
-    if (error.message?.includes("CAMPUS_INACTIVE")) {
-      throw new AppError("VALIDATION_ERROR", "Choose an active campus.");
+  }
+
+  if (mode === "replace") {
+    for (const campusId of existing) {
+      if (desired.includes(campusId)) continue;
+      const { error } = await supabase.rpc("revoke_user_campus_access", {
+        p_user_id: input.userId,
+        p_campus_id: campusId,
+        p_reason: "Super Admin campus membership revocation",
+      });
+      if (error) {
+        logger.error("revoke_user_campus_access failed", { code: error.code });
+        if (error.message?.includes("CAMPUS_LAST_MEMBERSHIP")) {
+          throw new AppError(
+            "VALIDATION_ERROR",
+            "At least one campus membership must remain active.",
+          );
+        }
+        throw new AppError("VALIDATION_ERROR", "Campus access could not be changed.");
+      }
     }
-    if (error.message?.includes("CAMPUS_NOT_FOUND") || error.message?.includes("FORBIDDEN")) {
-      throw new AppError("FORBIDDEN", "That campus is not available in your institution.");
-    }
-    throw new AppError("VALIDATION_ERROR", "Campus access could not be changed.");
   }
 }
 

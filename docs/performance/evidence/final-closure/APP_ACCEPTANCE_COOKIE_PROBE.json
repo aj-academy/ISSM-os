@@ -1,0 +1,202 @@
+{
+  "app": "http://localhost:3016",
+  "auth_user_id": "05075f02-b8f7-4775-81fb-e0adf9ae2177",
+  "pages": [
+    {
+      "path": "/academics/admin/students",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fstudents",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/faculty",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Ffaculty",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/timetable",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Ftimetable",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/attendance",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fattendance",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/assessments",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fassessments",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/documents",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fdocuments",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/reports",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Freports",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/houses",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fhouses",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/mentors",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fmentors",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/notifications",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fnotifications",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/delivery",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fdelivery",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/placement-data",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fplacement-data",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/students/add",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fstudents%2Fadd",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    },
+    {
+      "path": "/academics/admin/students/import",
+      "finalStatus": 200,
+      "finalUrl": "http://localhost:3016/academics/login?next=%2Facademics%2Fadmin%2Fstudents%2Fimport",
+      "hasError": false,
+      "notConfigured": false,
+      "emptyZero": false,
+      "hasTableOrList": true,
+      "title": "ISSM College OS",
+      "redirects": [
+        307,
+        200
+      ]
+    }
+  ]
+}

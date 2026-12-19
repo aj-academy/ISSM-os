@@ -28,10 +28,13 @@ export function AdmissionsBackButton({
   fallbackHref = "/admissions/dashboard",
   className,
   compactOnMobile = true,
+  label = "Back",
 }: {
   fallbackHref?: string;
   className?: string;
   compactOnMobile?: boolean;
+  /** Visible label next to the back icon. */
+  label?: string;
 }) {
   const router = useRouter();
   const pathname = usePathname() || "";
@@ -52,7 +55,7 @@ export function AdmissionsBackButton({
     <button
       type="button"
       onClick={onBack}
-      aria-label="Back"
+      aria-label={label}
       className={cn(
         "issm-adm-focus-ring inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 text-[13px] font-semibold text-[var(--issm-ink)] transition duration-150",
         "hover:border-[var(--issm-brand)]/40 hover:bg-[var(--issm-brand-soft)]/35",
@@ -61,7 +64,7 @@ export function AdmissionsBackButton({
       )}
     >
       <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden />
-      <span className={cn(compactOnMobile && "hidden sm:inline")}>Back</span>
+      <span className={cn(compactOnMobile && "hidden sm:inline")}>{label}</span>
     </button>
   );
 }

@@ -674,7 +674,12 @@ export async function scheduleInterview(input: unknown, clientInstitutionId: str
     p_panel_user_ids: data.panelUserIds,
   });
   if (error) mapWriteError(error);
-  return (Array.isArray(row) ? row[0] : row) as AdmissionInterview;
+  const interview = (Array.isArray(row) ? row[0] : row) as AdmissionInterview;
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(ctx.session.user.institution_id, interview.id),
+  );
+  return interview;
 }
 
 export async function rescheduleInterview(input: unknown, clientInstitutionId: string) {
@@ -747,6 +752,10 @@ export async function rescheduleInterview(input: unknown, clientInstitutionId: s
     row!.id,
     { id: before.id, scheduled_at: before.scheduled_at },
     { id: row!.id, scheduled_at: row!.scheduled_at },
+  );
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(ctx.session.user.institution_id, row!.id),
   );
   return row as AdmissionInterview;
 }
@@ -917,7 +926,12 @@ export async function finalizeInterview(input: unknown, clientInstitutionId: str
     p_remarks: data.remarks ?? null,
   });
   if (error) mapWriteError(error);
-  return (Array.isArray(row) ? row[0] : row) as AdmissionInterview;
+  const interview = (Array.isArray(row) ? row[0] : row) as AdmissionInterview;
+  void import("@/server/services/notifications/admissions-events").then(
+    ({ flushNotificationsForAggregateBestEffort }) =>
+      flushNotificationsForAggregateBestEffort(ctx.session.user.institution_id, interview.id),
+  );
+  return interview;
 }
 
 export async function getApplicationInterviewReadiness(

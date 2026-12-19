@@ -80,7 +80,7 @@ describe("placement phase 12 step 3 reports workspace", () => {
     expect(parsePlacementReportsPageQuery({ report: "drives" }).report).toBe("drives");
     expect(parsePlacementReportsPageQuery({ report: "students" }).report).toBe("students");
     expect(parsePlacementReportsPageQuery({ report: "nope" }).report).toBe("companies");
-    expect(parsePlacementReportsPageQuery({ pageSize: 500 }).pageSize).toBe(100);
+    expect(parsePlacementReportsPageQuery({ pageSize: 500 }).pageSize).toBe(200);
     expect(parsePlacementReportsPageQuery({}).pageSize).toBe(25);
     expect(
       placementReportsHref({

@@ -47,16 +47,50 @@ export async function resolveUserLandingDestinations(session: SessionUser): Prom
 export async function resolvePostLoginLanding(
   input: ResolvePostLoginLandingInput,
 ): Promise<PostLoginLandingDecision> {
-  const { isGlobalSuperAdmin: isGsa, authorizedModules, destinations } =
-    await resolveUserLandingDestinations(input.session);
   const nextPath = safeReturnPath(String(input.nextRaw || "")) || null;
+  const entryModule = input.entryModule ?? "SMART";
+  if (isGlobalSuperAdminRole(input.session.roles)) {
+    return decidePostLoginLanding({
+      isGlobalSuperAdmin: true,
+      authorizedModules: [...OS_MODULES],
+      destinations: [],
+      nextPath,
+      entryModule,
+    });
+  }
+
+  // Module login pages only need that module's destination — skip scanning every OS module.
+  if (entryModule !== "SMART" && entryModule !== "GLOBAL") {
+    const authorizedModules = await listAuthorizedModules(input.session.user.id);
+    if (!authorizedModules.includes(entryModule)) {
+      return decidePostLoginLanding({
+        isGlobalSuperAdmin: false,
+        authorizedModules,
+        destinations: [],
+        nextPath,
+        entryModule,
+      });
+    }
+    const held = await collectHeldLoginRoles(input.session, entryModule);
+    const best = pickBestLoginRole(entryModule, held);
+    const destinations = best ? [destinationForModuleRole(entryModule, best)] : [];
+    return decidePostLoginLanding({
+      isGlobalSuperAdmin: false,
+      authorizedModules,
+      destinations,
+      nextPath,
+      entryModule,
+    });
+  }
+
+  const { authorizedModules, destinations } = await resolveUserLandingDestinations(input.session);
 
   return decidePostLoginLanding({
-    isGlobalSuperAdmin: isGsa,
+    isGlobalSuperAdmin: false,
     authorizedModules,
     destinations,
     nextPath,
-    entryModule: input.entryModule ?? "SMART",
+    entryModule,
   });
 }
 
@@ -64,18 +98,15 @@ async function resolveDestinations(
   session: SessionUser,
   authorizedModules: OsModule[],
 ): Promise<LandingDestination[]> {
-  const destinations: LandingDestination[] = [];
-
-  for (const moduleCode of OS_MODULES) {
-    if (!authorizedModules.includes(moduleCode)) continue;
-
-    const held = await collectHeldLoginRoles(session, moduleCode);
-    const best = pickBestLoginRole(moduleCode, held);
-    if (!best) continue;
-    destinations.push(destinationForModuleRole(moduleCode, best));
-  }
-
-  return destinations;
+  const moduleCodes = OS_MODULES.filter((moduleCode) => authorizedModules.includes(moduleCode));
+  const resolved = await Promise.all(
+    moduleCodes.map(async (moduleCode) => {
+      const held = await collectHeldLoginRoles(session, moduleCode);
+      const best = pickBestLoginRole(moduleCode, held);
+      return best ? destinationForModuleRole(moduleCode, best) : null;
+    }),
+  );
+  return resolved.filter((row): row is LandingDestination => Boolean(row));
 }
 
 async function collectHeldLoginRoles(

@@ -10,8 +10,10 @@ import {
   assertCanViewAdmissionsReports,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
+  assertCanBulkImportAdmissionsLeads,
   assertCanAssignLeads,
   assertCanReassignLeads,
+  assertCanAccessAdmissionsDeletionRequests,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsOffers,
   assertCanManageAdmissionsConfirmations,
@@ -30,6 +32,8 @@ import {
   canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
+  canBulkImportAdmissionsLeads,
+  canAssignOrReassignAdmissionsLeads,
   canManageAdmissionsLeadSources,
   canManageAdmissionsLeads,
   canManageAdmissionsOffers,
@@ -43,6 +47,7 @@ import {
   canVerifyAdmissionsDocuments,
   canViewAdmissionsReports,
   canViewAdmissionsTeamReports,
+  canViewUnassignedAdmissionsLeads,
   isAdmissionsAdminRoles,
 } from "@/lib/admissions/access";
 import { requireModule } from "@/server/authz/modules";
@@ -80,6 +85,17 @@ export type AdmissionsAccessContext = {
   canManageOffers: boolean;
   canManageConfirmations: boolean;
   canManageLeadOps: boolean;
+  /**
+   * Bulk lead import workflow (upload/preview/confirm/history for own batches).
+   * True for Lead Ops managers, or staff with an allowed bulk_lead_import override.
+   */
+  canBulkImportLeads: boolean;
+  /** Assign / reassign lead ownership — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN / ADMISSIONS_MANAGER. */
+  canAssignLeads: boolean;
+  canReassignLeads: boolean;
+  /** Unassigned lead visibility — GSA / MODULE_ADMIN / ADMISSIONS_ADMIN / ADMISSIONS_MANAGER. */
+  canViewUnassignedLeads: boolean;
+  canAccessDeletionRequests: boolean;
   /** Super Admin / MODULE_ADMIN / ADMISSIONS_ADMIN — Lead Source catalogue only. */
   canManageLeadSources: boolean;
   canManageCrmOperations: boolean;
@@ -98,8 +114,10 @@ export {
   assertCanManageAdmissionsCrmOperations,
   assertCanManageAdmissionsInterviews,
   assertCanManageAdmissionsLeadOps,
+  assertCanBulkImportAdmissionsLeads,
   assertCanAssignLeads,
   assertCanReassignLeads,
+  assertCanAccessAdmissionsDeletionRequests,
   assertCanManageAdmissionsLeads,
   assertCanManageAdmissionsOffers,
   assertCanManageAdmissionsSelection,
@@ -113,6 +131,9 @@ export {
   assertCanViewAdmissionsReports,
   canAccessAdmissionsStaff,
   canAssignAdmissionsCrmTask,
+  canAssignLeads,
+  canReassignLeads,
+  canAccessAdmissionsDeletionRequests,
   canEvaluateAdmissionsAssessments,
   canEvaluateAssignedAdmissionsInterviews,
   canManageAdmissionVendors,
@@ -121,6 +142,8 @@ export {
   canManageAdmissionsCrmOperations,
   canManageAdmissionsInterviews,
   canManageAdmissionsLeadOps,
+  canBulkImportAdmissionsLeads,
+  canAssignOrReassignAdmissionsLeads,
   canManageAdmissionsLeadSources,
   canManageAdmissionsLeads,
   canManageAdmissionsOffers,
@@ -134,6 +157,7 @@ export {
   canVerifyAdmissionsDocuments,
   canViewAdmissionsReports,
   canViewAdmissionsTeamReports,
+  canViewUnassignedAdmissionsLeads,
 } from "@/lib/admissions/access";
 
 function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsAccessContext {
@@ -159,6 +183,11 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
     canManageOffers: true,
     canManageConfirmations: true,
     canManageLeadOps: true,
+    canBulkImportLeads: true,
+    canAssignLeads: true,
+    canReassignLeads: true,
+    canViewUnassignedLeads: true,
+    canAccessDeletionRequests: isGlobalSuperAdminRole(session.roles),
     canManageLeadSources: true,
     canManageCrmOperations: true,
     canViewReports: true,
@@ -167,18 +196,45 @@ function adminContext(session: SessionUser, canManageTeam: boolean): AdmissionsA
   };
 }
 
-async function withStoredCommunicationOverrides(
+async function loadBulkImportCapabilityOverride(
+  institutionId: string,
+  staffUserId: string,
+): Promise<boolean> {
+  try {
+    const supabase = await createAuthenticatedServerClient();
+    const { data, error } = await supabase
+      .from("admission_staff_capability_overrides")
+      .select("allowed")
+      .eq("institution_id", institutionId)
+      .eq("staff_user_id", staffUserId)
+      .eq("capability", "bulk_lead_import")
+      .maybeSingle();
+    if (error || !data) return false;
+    return data.allowed === true;
+  } catch {
+    // Table may not exist until the capability migration is applied.
+    return false;
+  }
+}
+
+async function withStoredCapabilityOverrides(
   ctx: AdmissionsAccessContext,
 ): Promise<AdmissionsAccessContext> {
   const { loadStaffCommunicationOverrides } = await import(
     "@/server/services/admissions/communications/staff-communication-overrides"
   );
-  const overrides = await loadStaffCommunicationOverrides(
-    ctx.session.user.institution_id,
-    ctx.session.user.id,
-  );
+  const [overrides, hasBulkImportCapability] = await Promise.all([
+    loadStaffCommunicationOverrides(ctx.session.user.institution_id, ctx.session.user.id),
+    ctx.canManageLeadOps
+      ? Promise.resolve(false)
+      : loadBulkImportCapabilityOverride(ctx.session.user.institution_id, ctx.session.user.id),
+  ]);
   return {
     ...ctx,
+    canBulkImportLeads: canBulkImportAdmissionsLeads({
+      canManageLeadOps: ctx.canManageLeadOps,
+      hasBulkImportCapability,
+    }),
     studentCommunication: resolveStudentCommunicationCapabilities({
       canManageLeadOps: ctx.canManageLeadOps,
       overrides,
@@ -224,7 +280,7 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
     data!.institution_id === session.user.institution_id;
 
   if (!forceCounsellorLeadScope && isAdmissionsAdminRoles(session.roles, session.moduleRoles)) {
-    return withStoredCommunicationOverrides(adminContext(session, canManageTeam));
+    return withStoredCapabilityOverrides(adminContext(session, canManageTeam));
   }
 
   if (!data || data.status !== "ACTIVE") {
@@ -240,6 +296,24 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
   const canManageLeadOps = forceCounsellorLeadScope
     ? false
     : canManageAdmissionsLeadOps(
+        session.roles,
+        true,
+        session.moduleRoles,
+        data.role_code,
+      );
+
+  const canAssign = forceCounsellorLeadScope
+    ? false
+    : canAssignOrReassignAdmissionsLeads(
+        session.roles,
+        true,
+        session.moduleRoles,
+        data.role_code,
+      );
+
+  const canViewUnassigned = forceCounsellorLeadScope
+    ? false
+    : canViewUnassignedAdmissionsLeads(
         session.roles,
         true,
         session.moduleRoles,
@@ -336,6 +410,11 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
       data.role_code,
     ),
     canManageLeadOps,
+    canBulkImportLeads: canManageLeadOps,
+    canAssignLeads: canAssign,
+    canReassignLeads: canAssign,
+    canViewUnassignedLeads: canViewUnassigned,
+    canAccessDeletionRequests: isGlobalSuperAdminRole(session.roles),
     canManageLeadSources: canManageAdmissionsLeadSources(
       session.roles,
       true,
@@ -360,7 +439,7 @@ export const requireAdmissionsUser = cache(async (): Promise<AdmissionsAccessCon
       isAdmissionsCounsellor: data.role_code === "COUNSELLOR",
     }),
   };
-  return withStoredCommunicationOverrides(staff);
+  return withStoredCapabilityOverrides(staff);
 });
 
 export async function requireAdmissionsRole(
@@ -478,6 +557,24 @@ export async function requireAdmissionsLeadOpsManager(
   return ctx;
 }
 
+export async function requireAdmissionsBulkLeadImporter(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanBulkImportAdmissionsLeads(ctx.canBulkImportLeads);
+  return ctx;
+}
+
+export function canDeleteAdmissionsImportHistory(ctx: AdmissionsAccessContext) {
+  return ctx.canManageLeadOps && (ctx.canManageTeam || ctx.admissionsRole === "ADMISSIONS_ADMIN");
+}
+
+export async function requireAdmissionsImportHistoryAdmin() {
+  const ctx = await requireAdmissionsUser();
+  if (!canDeleteAdmissionsImportHistory(ctx)) {
+    throw new AppError("FORBIDDEN", "Only a Global Super Admin or Admissions Admin can delete import history.");
+  }
+  return ctx;
+}
+
 export function assertLeadAssignmentActorMatchesSession(
   ctx: AdmissionsAccessContext,
   expectedActorUserId?: string | null,
@@ -485,10 +582,10 @@ export function assertLeadAssignmentActorMatchesSession(
   if (!expectedActorUserId || expectedActorUserId === ctx.session.user.id) {
     return;
   }
-  if (!ctx.canManageLeadOps) {
+  if (!ctx.canAssignLeads) {
     throw new AppError(
       "FORBIDDEN",
-      "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as an Admissions Admin or Manager.",
+      "Your active session switched to another account without lead assignment permission. Refresh this page and sign in as a Super Admin or Admissions Admin.",
     );
   }
   throw new AppError(
@@ -502,7 +599,7 @@ export async function requireAdmissionsAssignLeads(
 ): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertLeadAssignmentActorMatchesSession(ctx, expectedActorUserId);
-  assertCanAssignLeads(ctx.canManageLeadOps);
+  assertCanAssignLeads(ctx.canAssignLeads);
   return ctx;
 }
 
@@ -511,8 +608,22 @@ export async function requireAdmissionsReassignLeads(
 ): Promise<AdmissionsAccessContext> {
   const ctx = await requireAdmissionsUser();
   assertLeadAssignmentActorMatchesSession(ctx, expectedActorUserId);
-  assertCanReassignLeads(ctx.canManageLeadOps);
+  assertCanReassignLeads(ctx.canAssignLeads);
   return ctx;
+}
+
+export async function requireAdmissionsDeletionRequests(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  assertCanAccessAdmissionsDeletionRequests(ctx.canAccessDeletionRequests);
+  return ctx;
+}
+
+export async function guardAdmissionsDeletionRequestsRoute() {
+  try {
+    return await requireAdmissionsDeletionRequests();
+  } catch (error) {
+    return settleRouteAuthFailure(error, "ADMISSIONS");
+  }
 }
 
 export async function requireAdmissionsCrmWriter(): Promise<AdmissionsAccessContext> {
@@ -567,6 +678,30 @@ export async function guardAdmissionsTeamRoute() {
 export async function guardAdmissionsReportsRoute() {
   try {
     return await requireAdmissionsReportsViewer();
+  } catch (error) {
+    return settleRouteAuthFailure(error, "ADMISSIONS");
+  }
+}
+
+export async function requireAdmissionsDeletedLeadsMonitor(): Promise<AdmissionsAccessContext> {
+  const ctx = await requireAdmissionsUser();
+  if (
+    ctx.admissionsRole === "GLOBAL_SUPER_ADMIN" ||
+    ctx.admissionsRole === "SUPER_ADMIN" ||
+    ctx.admissionsRole === "MODULE_ADMIN" ||
+    ctx.admissionsRole === "ADMISSIONS_ADMIN"
+  ) {
+    return ctx;
+  }
+  throw new AppError(
+    "FORBIDDEN",
+    "Deleted Leads monitoring is available to Admissions Admin and Super Admin only.",
+  );
+}
+
+export async function guardAdmissionsDeletedLeadsMonitorRoute() {
+  try {
+    return await requireAdmissionsDeletedLeadsMonitor();
   } catch (error) {
     return settleRouteAuthFailure(error, "ADMISSIONS");
   }

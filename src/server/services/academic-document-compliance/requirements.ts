@@ -14,6 +14,7 @@ import {
   validateAcademicComplianceRequirementUpsert,
 } from "@/lib/validation/academic-document-compliance";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { maybeNotifyAcademicUsers } from "@/server/services/notifications/academics-notify";
 import {
   canManageAcademicComplianceRequirements,
   type AcademicComplianceRequirementUpsertInput,
@@ -35,6 +36,7 @@ type RequirementRow = {
   batch_id: string | null;
   semester_id: string | null;
   section_id: string | null;
+  student_profile_id?: string | null;
   due_at: string | null;
   allowed_mime_types: string[] | null;
   max_file_size_bytes: number;
@@ -48,8 +50,10 @@ type RequirementRow = {
   deactivated_by: string | null;
 };
 
-const REQUIREMENT_SELECT =
+const REQUIREMENT_SELECT_BASE =
   "id, institution_id, title, description, category, requirement_level, campus_id, programme_id, academic_year_id, batch_id, semester_id, section_id, due_at, allowed_mime_types, max_file_size_bytes, status, display_order, created_at, updated_at, created_by, updated_by, deactivated_at, deactivated_by";
+
+const REQUIREMENT_SELECT = `${REQUIREMENT_SELECT_BASE}, student_profile_id`;
 
 export function toRequirement(row: RequirementRow): AcademicDocumentRequirement {
   return {
@@ -65,6 +69,7 @@ export function toRequirement(row: RequirementRow): AcademicDocumentRequirement 
     batchId: row.batch_id,
     semesterId: row.semester_id,
     sectionId: row.section_id,
+    studentProfileId: row.student_profile_id ?? null,
     dueAt: row.due_at,
     allowedMimeTypes: (row.allowed_mime_types ?? []) as AcademicDocumentAllowedMime[],
     maxFileSizeBytes: Number(row.max_file_size_bytes),
@@ -107,29 +112,35 @@ export async function listAcademicDocumentRequirements(
   const pageSize = Math.max(1, Math.min(100, query.pageSize || DEFAULT_PAGE_SIZE));
   const from = (page - 1) * pageSize;
 
-  let builder = supabase
-    .from("academic_document_requirements")
-    .select(REQUIREMENT_SELECT, { count: "exact" })
-    .order("display_order", { ascending: true })
-    .order("updated_at", { ascending: false })
-    .range(from, from + pageSize - 1);
+  const runSelect = (selectClause: string) => {
+    let builder = supabase
+      .from("academic_document_requirements")
+      .select(selectClause, { count: "exact" })
+      .order("display_order", { ascending: true })
+      .order("updated_at", { ascending: false })
+      .range(from, from + pageSize - 1);
 
-  if (query.status !== "ALL") builder = builder.eq("status", query.status);
-  if (query.category !== "ALL") builder = builder.eq("category", query.category);
-  if (query.level !== "ALL") builder = builder.eq("requirement_level", query.level);
-  if (query.campusId) builder = builder.eq("campus_id", query.campusId);
-  if (query.programmeId) builder = builder.eq("programme_id", query.programmeId);
-  if (query.academicYearId) builder = builder.eq("academic_year_id", query.academicYearId);
-  const search = postgrestIlikeOr(["title", "description"], query.q);
-  if (search) builder = builder.or(search);
+    if (query.status !== "ALL") builder = builder.eq("status", query.status);
+    if (query.category !== "ALL") builder = builder.eq("category", query.category);
+    if (query.level !== "ALL") builder = builder.eq("requirement_level", query.level);
+    if (query.campusId) builder = builder.eq("campus_id", query.campusId);
+    if (query.programmeId) builder = builder.eq("programme_id", query.programmeId);
+    if (query.academicYearId) builder = builder.eq("academic_year_id", query.academicYearId);
+    const search = postgrestIlikeOr(["title", "description"], query.q);
+    if (search) builder = builder.or(search);
+    return builder;
+  };
 
-  const { data, error, count } = await builder;
+  let { data, error, count } = await runSelect(REQUIREMENT_SELECT);
+  if (error && (error.code === "42703" || /student_profile_id/i.test(error.message ?? ""))) {
+    ({ data, error, count } = await runSelect(REQUIREMENT_SELECT_BASE));
+  }
   if (error) {
     throw new AppError("INTERNAL_ERROR", "Document requirements could not be loaded.");
   }
 
   return {
-    items: (data ?? []).map((row) => toRequirement(row as RequirementRow)),
+    items: (data ?? []).map((row) => toRequirement(row as unknown as RequirementRow)),
     total: count ?? 0,
     persistence: "READY",
     message: null,
@@ -164,7 +175,7 @@ export async function upsertAcademicDocumentRequirement(
    * p_campus_id, p_programme_id, p_academic_year_id, p_batch_id, p_semester_id, p_section_id,
    * p_due_at, p_allowed_mime_types, p_max_file_size_bytes, p_display_order
    */
-  const { data, error } = await supabase.rpc("upsert_academic_document_requirement", {
+  const rpcParams: Record<string, unknown> = {
     p_id: parsed.id,
     p_title: parsed.title,
     p_description: parsed.description,
@@ -180,10 +191,20 @@ export async function upsertAcademicDocumentRequirement(
     p_allowed_mime_types: parsed.allowedMimeTypes,
     p_max_file_size_bytes: parsed.maxFileSizeBytes,
     p_display_order: parsed.displayOrder,
-  });
+  };
+  if (parsed.studentProfileId) {
+    rpcParams.p_student_profile_id = parsed.studentProfileId;
+  }
+  const { data, error } = await supabase.rpc("upsert_academic_document_requirement", rpcParams);
 
   if (error) return mapAcademicComplianceDbError(error);
-  return { ok: true, data: toRequirement(data as RequirementRow) };
+  const requirement = toRequirement(data as RequirementRow);
+  await maybeNotifyAcademicUsers({
+    eventKey: "DOCUMENT_REQUESTED",
+    sourceEntityId: requirement.id,
+    metadata: { title: requirement.title },
+  });
+  return { ok: true, data: requirement };
 }
 
 export async function deactivateAcademicDocumentRequirement(

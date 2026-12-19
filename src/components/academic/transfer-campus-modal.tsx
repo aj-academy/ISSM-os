@@ -1,7 +1,7 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowRightLeft, Building2, CalendarDays, User } from "lucide-react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { academicFeedbackMessage, useAcademicToast } from "@/components/academic/academic-toast";
@@ -70,7 +70,6 @@ export function TransferCampusModal({
   targets: TransferCampusTarget[];
   onClose: () => void;
 }) {
-  const router = useRouter();
   const toast = useAcademicToast();
   const [pending, startTransition] = useTransition();
   const [toCampusId, setToCampusId] = useState("");
@@ -107,7 +106,7 @@ export function TransferCampusModal({
         return;
       }
       toast.success("Campus transfer started.");
-      router.refresh();
+      // campus-transfer action already revalidatePath.
       onClose();
     });
   }
@@ -126,7 +125,7 @@ export function TransferCampusModal({
           disabled={pending || targets.length === 0}
         >
           <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden />
-          {pending ? "Transferring..." : "Transfer campus"}
+          <IssmPendingLabel pending={pending} label="Transferring...">Transfer campus</IssmPendingLabel>
         </Button>
       }
     >

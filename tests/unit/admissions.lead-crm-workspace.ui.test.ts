@@ -46,7 +46,7 @@ describe("admissions lead CRM workspace UI contract", () => {
     expect(workspace).toContain("canManageLeadSources");
     expect(workspace).toContain('kind: "primary-source"');
     expect(workspace).toContain("PrimarySourceModal");
-    expect(workspace).toContain("Change primary acquisition source");
+    expect(workspace).toContain("Change primary source"); expect(workspace).toContain("changeLeadPrimarySourceAction"); expect(workspace).toContain("canChangePrimary={canManageLeadSources}");
   });
 
   it("provides header quick actions, channel logging and a mobile sticky bar", () => {
@@ -66,17 +66,19 @@ describe("admissions lead CRM workspace UI contract", () => {
   });
 
   it("reuses the merged timeline aggregation with filters and load-more paging", () => {
+    const timeline = read("src/lib/admissions/lead-activity-timeline.ts");
+    expect(workspace).toContain("buildLeadActivityEntries");
     for (const source of [
       "assignmentEvents.map",
-      "followups.map",
+      "followups",
       "calls.map",
       "tasks.map",
       "sourceAttributions.map",
       "FOLLOW_UP_RESCHEDULED",
     ]) {
-      expect(workspace).toContain(source);
+      expect(timeline).toContain(source);
     }
-    expect(workspace).toContain("Clear all");
+    expect(workspace).toContain("Clear filters"); expect(workspace).toMatch(/function clearFilters\(\)[\s\S]*?setDatePreset\("all"\)[\s\S]*?setKindFilter\(\[\]\)[\s\S]*?resetPaging\(\)/);
     expect(workspace).toContain("Load more");
     expect(workspace).toContain("ACTIVITY_PAGE_SIZE = 30");
   });

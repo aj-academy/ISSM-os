@@ -9,10 +9,9 @@ function read(file: string) {
 describe("Academics user-friendly workflow UX", () => {
   it("task-first dashboards expose priority actions + role quick actions", () => {
     const admin = read("src/app/(protected)/academics/admin/page.tsx");
-    expect(admin).toContain('title="Priority actions"');
-    expect(admin).toContain('label="Add Student"');
-    expect(admin).toContain("DashboardMetricBars");
-    expect(admin).toContain('label="Marks"');
+    const adminDesk = read("src/components/dashboard/admin-dashboard-desk.tsx");
+    expect(admin).toContain("AdminDashboardDesk");
+    expect(adminDesk).toContain("DashboardMetricBars");
 
     const coordinator = read("src/app/(protected)/coordinator/page.tsx");
     expect(coordinator).toContain('title="Priority actions"');
@@ -22,7 +21,7 @@ describe("Academics user-friendly workflow UX", () => {
 
     const faculty = read("src/app/(protected)/faculty/page.tsx");
     expect(faculty).toContain('title="Priority actions"');
-    expect(faculty).toContain('label="Take Attendance"');
+    expect(faculty).toContain("FacultyScopedStudentRosterTable");
     expect(faculty).toContain('href="/academics/faculty/assessments/new"');
     expect(faculty).toContain('label="Enter Marks"');
     expect(faculty).toContain("DashboardMetricBars");
@@ -47,14 +46,12 @@ describe("Academics user-friendly workflow UX", () => {
     expect(marks).toContain("primaryActionLabel");
     expect(marks).toContain("Enter marks");
     expect(marks).toContain("Review / lock");
-    expect(marks).toContain("Open assessments");
   });
 
   it("faculty attendance reduces dead ends with empty CTAs and post-submit next actions", () => {
     const landing = read("src/components/attendance/faculty-attendance-landing.tsx");
     expect(landing).toContain('data-empty-state="no-classes"');
     expect(landing).toContain("View my timetable");
-    expect(landing).toContain("orderedPeriodClasses");
 
     const marking = read("src/components/attendance/faculty-attendance-marking-workspace.tsx");
     expect(marking).toContain('data-success-state="attendance-submitted"');

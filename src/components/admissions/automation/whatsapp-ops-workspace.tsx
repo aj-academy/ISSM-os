@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useActionState } from "react";
 import { useRouter } from "next/navigation";
@@ -38,12 +39,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 export function WhatsAppOpsWorkspace({
@@ -323,8 +319,8 @@ function AlertRow({ alert }: { alert: WhatsAppOpsAlertView }) {
         {!alert.acknowledgedAt ? (
           <form data-issm-confirm="save" action={action}>
             <input type="hidden" name="alertKey" value={alert.alertKey} />
-            <Button type="submit" size="sm" variant="outline" disabled={pending}>
-              {pending ? "…" : "Acknowledge"}
+            <Button type="submit" size="sm" variant="outline" disabled={pending} loading={pending} loadingLabel="…">
+              Acknowledge
             </Button>
           </form>
         ) : null}
@@ -374,16 +370,16 @@ function JobRow({ job }: { job: WhatsAppOpsJobView }) {
           {job.retryEligible ? (
             <form data-issm-confirm="save" action={retryAction}>
               <input type="hidden" name="jobId" value={job.id} />
-              <Button type="submit" size="sm" variant="outline" disabled={retryPending}>
-                {retryPending ? "…" : "Retry"}
+              <Button type="submit" size="sm" variant="outline" disabled={retryPending} loading={retryPending} loadingLabel="…">
+                Retry
               </Button>
             </form>
           ) : null}
           {job.status === "PENDING" ? (
             <form data-issm-confirm="save" action={cancelAction}>
               <input type="hidden" name="jobId" value={job.id} />
-              <Button type="submit" size="sm" variant="outline" disabled={cancelPending}>
-                {cancelPending ? "…" : "Cancel"}
+              <Button type="submit" size="sm" variant="outline" disabled={cancelPending} loading={cancelPending} loadingLabel="…">
+                Cancel
               </Button>
             </form>
           ) : null}
@@ -441,8 +437,8 @@ function WebhookRow({ row }: { row: WhatsAppOpsWebhookView }) {
         {row.hasSanitizedEnvelope && ["FAILED", "PROCESSED", "PENDING"].includes(row.process_status) ? (
           <form data-issm-confirm="save" action={action}>
             <input type="hidden" name="eventId" value={row.id} />
-            <Button type="submit" size="sm" variant="outline" disabled={pending}>
-              {pending ? "…" : "Safe replay"}
+            <Button type="submit" size="sm" variant="outline" disabled={pending} loading={pending} loadingLabel="…">
+              Safe replay
             </Button>
           </form>
         ) : (

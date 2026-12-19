@@ -74,6 +74,12 @@ export function classifySessionProbeError(error: unknown): SessionValidationStat
     return "network";
   }
 
+  const status = error && typeof error === "object" && "status" in error ? error.status : null;
+  if (status === 504) return "timeout";
+  if (status === 429 || status === 409) return "transient";
+  if (typeof status === "number" && status >= 500 && status < 600) return "transient";
+  if (error instanceof Error && error.name === "AuthRetryableFetchError") return "network";
+
   const code =
     error && typeof error === "object" && "code" in error
       ? String((error as { code?: unknown }).code ?? "")
@@ -86,23 +92,38 @@ export function classifySessionProbeError(error: unknown): SessionValidationStat
         : String(error ?? "");
   const haystack = `${code} ${message}`.toLowerCase();
 
+  // Same-session refresh races (multi-tab / proxy + browser) — never force logout.
   if (
-    /refresh_token_not_found|invalid_refresh_token|session_not_found|session_expired|user_banned|token.?revoked|revoked/i.test(
+    /too many concurrent|concurrent token refresh|refresh.?token.?already.?used|already used/i.test(
+      haystack,
+    )
+  ) {
+    return "transient";
+  }
+
+  if (
+    /refresh_token_not_found|session_not_found|session_expired|user_banned|token.?revoked|revoked/i.test(
       haystack,
     )
   ) {
     return "revoked";
   }
 
+  // Genuine missing/invalid refresh without reuse-race wording.
+  if (/invalid_refresh_token|invalid refresh token/i.test(haystack)) {
+    return "revoked";
+  }
+
   if (
-    /unauthenticated|auth session missing|not authenticated|jwt expired|invalid jwt|no.?session|sign in required/i.test(
+    code.toUpperCase() === "PGRST303" ||
+    /unauthenticated|auth session missing|not authenticated|jwt expired|invalid jwt|pgrst303|no.?session|sign in required/i.test(
       haystack,
     )
   ) {
     return "unauthenticated";
   }
 
-  if (/timeout|timed out|etimedout|deadline/i.test(haystack)) {
+  if (/timeout|timed out|etimedout|deadline|57014/i.test(haystack)) {
     return "timeout";
   }
 

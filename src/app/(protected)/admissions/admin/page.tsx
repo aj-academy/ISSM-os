@@ -31,6 +31,11 @@ const ADMIN_LINKS: Array<{
     href: "/admissions/leads",
   },
   {
+    title: "Deleted Leads",
+    description: "Read-only monitor — deletion history, filters, and audit trail.",
+    href: "/admissions/deleted-leads",
+  },
+  {
     title: "Imports",
     description: "Bulk lead intake — upload CSV/XLSX, review, and confirm.",
     href: "/admissions/imports",
@@ -85,6 +90,7 @@ export default async function AdmissionsAdminPage() {
               <Link
                 key={link.href}
                 href={link.href}
+                prefetch={false}
                 className="block rounded-lg border border-[var(--issm-line)] bg-white p-4 transition hover:border-[var(--issm-blue)]/40 hover:shadow-[0_1px_2px_rgba(16,24,40,0.06)]"
               >
                 <p className="m-0 text-sm font-bold text-[var(--issm-ink)]">{link.title}</p>

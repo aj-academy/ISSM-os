@@ -117,10 +117,10 @@ export const ACADEMIC_COMPLIANCE_CHECKLIST_STATUS_LABELS: Record<
   string
 > = {
   MISSING: "Missing",
-  PENDING: "Pending review",
+  PENDING: "Pending Review",
   VERIFIED: "Verified",
-  REJECTED: "Rejected — resubmission required",
-  CORRECTION_REQUIRED: "Correction required",
+  REJECTED: "Rejected – Resubmission Required",
+  CORRECTION_REQUIRED: "Correction Required",
   OVERDUE: "Overdue",
 };
 
@@ -148,6 +148,7 @@ export type AcademicDocumentRequirement = {
   batchId: string | null;
   semesterId: string | null;
   sectionId: string | null;
+  studentProfileId: string | null;
   dueAt: string | null;
   allowedMimeTypes: AcademicDocumentAllowedMime[];
   maxFileSizeBytes: number;
@@ -206,6 +207,7 @@ export type AcademicComplianceRequirementUpsertInput = {
   batchId?: string | null;
   semesterId?: string | null;
   sectionId?: string | null;
+  studentProfileId?: string | null;
   dueAt?: string | null;
   allowedMimeTypes?: AcademicDocumentAllowedMime[];
   maxFileSizeBytes?: number;

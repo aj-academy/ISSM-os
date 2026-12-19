@@ -187,6 +187,9 @@ export function AssignmentForm({
   options,
   formId,
   hideSubmit = false,
+  initialContext,
+  lockContext = false,
+  campusName = null,
 }: {
   options: {
     faculty: Option[];
@@ -201,16 +204,50 @@ export function AssignmentForm({
   };
   formId?: string;
   hideSubmit?: boolean;
+  initialContext?: {
+    programmeId?: string;
+    academicYearId?: string;
+    batchId?: string;
+    semesterId?: string;
+    sectionId?: string;
+    subjectId?: string;
+    facultyProfileId?: string;
+  };
+  lockContext?: boolean;
+  campusName?: string | null;
 }) {
   const toast = useAcademicToast();
   const today = new Date().toISOString().slice(0, 10);
-  const [programmeId, setProgrammeId] = useState("");
-  const [academicYearId, setAcademicYearId] = useState("");
-  const [batchId, setBatchId] = useState("");
-  const [semesterId, setSemesterId] = useState("");
-  const [selectedSubjects, setSelectedSubjects] = useState<string[]>([]);
+  const [programmeId, setProgrammeId] = useState(initialContext?.programmeId ?? "");
+  const [academicYearId, setAcademicYearId] = useState(initialContext?.academicYearId ?? "");
+  const [batchId, setBatchId] = useState(initialContext?.batchId ?? "");
+  const [semesterId, setSemesterId] = useState(initialContext?.semesterId ?? "");
+  const [sectionId, setSectionId] = useState(initialContext?.sectionId ?? "");
+  const [facultyProfileId, setFacultyProfileId] = useState(initialContext?.facultyProfileId ?? "");
+  const [facultySearch, setFacultySearch] = useState("");
+  const [selectedSubjects, setSelectedSubjects] = useState<string[]>(
+    initialContext?.subjectId ? [initialContext.subjectId] : [],
+  );
   const [result, setResult] = useState<MappingActionResult | null>(null);
   const [pending, setPending] = useState(false);
+
+  const filteredFaculty = useMemo(() => {
+    const q = facultySearch.trim().toLowerCase();
+    if (!q) return options.faculty;
+    return options.faculty.filter((row) => row.label.toLowerCase().includes(q));
+  }, [facultySearch, options.faculty]);
+
+  const academicYears = useMemo(() => {
+    const allYears = options.academicYears ?? [];
+    if (!programmeId) return allYears;
+    const yearIds = new Set(
+      options.batches
+        .filter((b) => b.programmeId === programmeId && b.academicYearId)
+        .map((b) => b.academicYearId as string),
+    );
+    const matching = allYears.filter((row) => yearIds.has(row.id));
+    return matching.length > 0 ? matching : allYears;
+  }, [options.academicYears, options.batches, programmeId]);
 
   const batches = useMemo(
     () =>
@@ -223,6 +260,10 @@ export function AssignmentForm({
       }),
     [options.batches, programmeId, academicYearId],
   );
+  // Prefer unique programme+year → batch resolution (Academic Year UX).
+  const autoBatchId =
+    programmeId && academicYearId && batches.length === 1 ? batches[0]!.id : "";
+  const effectiveBatchId = autoBatchId || batchId;
   const semesters = useMemo(
     () => options.semesters.filter((row) => !programmeId || row.programmeId === programmeId),
     [options.semesters, programmeId],
@@ -230,14 +271,14 @@ export function AssignmentForm({
   const sections = useMemo(
     () =>
       options.sections.filter((row) => {
-        if (batchId && row.batchId !== batchId) return false;
+        if (effectiveBatchId && row.batchId !== effectiveBatchId) return false;
         if (semesterId && row.semesterId !== semesterId) return false;
         if (academicYearId && row.academicYearId && row.academicYearId !== academicYearId) {
           return false;
         }
         return true;
       }),
-    [options.sections, batchId, semesterId, academicYearId],
+    [options.sections, effectiveBatchId, semesterId, academicYearId],
   );
   const subjects = useMemo(
     () =>
@@ -264,6 +305,28 @@ export function AssignmentForm({
       setPending(false);
       return;
     }
+    const effectiveFacultyId = facultyProfileId || String(formData.get("facultyProfileId") ?? "");
+    const effectiveProgrammeId = programmeId || String(formData.get("programmeId") ?? "");
+    const resolvedBatchId =
+      autoBatchId || batchId || String(formData.get("batchId") ?? "");
+    const effectiveSemesterId = semesterId || String(formData.get("semesterId") ?? "");
+    const effectiveSectionId = sectionId || String(formData.get("sectionId") ?? "");
+    if (!effectiveFacultyId) {
+      setResult({ ok: false, message: "Select an active faculty member." });
+      setPending(false);
+      return;
+    }
+    if (!resolvedBatchId) {
+      setResult({
+        ok: false,
+        message:
+          batches.length === 0
+            ? "No programme cohort is linked to this Academic Year. Create it in Academic Setup first."
+            : "Multiple cohorts match this Academic Year. Select the correct cohort before saving.",
+      });
+      setPending(false);
+      return;
+    }
     let created = 0;
     let lastError: MappingActionResult | null = null;
     for (const subjectId of subjectIds) {
@@ -272,6 +335,11 @@ export function AssignmentForm({
         if (key === "subjectId" || key === "subjectIds") continue;
         payload.set(key, value);
       }
+      payload.set("facultyProfileId", effectiveFacultyId);
+      if (effectiveProgrammeId) payload.set("programmeId", effectiveProgrammeId);
+      payload.set("batchId", resolvedBatchId);
+      if (effectiveSemesterId) payload.set("semesterId", effectiveSemesterId);
+      if (effectiveSectionId) payload.set("sectionId", effectiveSectionId);
       payload.set("subjectId", subjectId);
       const next = await createAssignmentAction(payload);
       if (next.ok) created += 1;
@@ -297,46 +365,96 @@ export function AssignmentForm({
 
   return (
     <form data-issm-confirm="save" id={formId} action={onSubmit} className="grid gap-3 sm:grid-cols-2">
-      <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
-        One faculty can teach multiple subjects in the same class. Select the class first, then tick
-        every subject they teach.
-      </p>
-      <CascadingSelect name="facultyProfileId" label="Faculty" options={options.faculty} />
+      <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[12px] text-[var(--issm-muted)]">
+          One faculty can teach multiple subjects in the same class. Select the hierarchy and tick
+          every subject they teach.
+        </p>
+        {campusName ? (
+          <span className="inline-flex rounded-full border border-[var(--issm-line)] bg-[#f7f8fb] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--issm-navy)]">
+            Campus: {campusName}
+          </span>
+        ) : null}
+      </div>
+      <div className="sm:col-span-2 grid gap-2 sm:grid-cols-2">
+        <Field name="facultySearchFilter" label="Filter faculty">
+          <input
+            id="facultySearchFilter"
+            type="search"
+            value={facultySearch}
+            onChange={(event) => setFacultySearch(event.target.value)}
+            placeholder="Search active faculty by name or ID…"
+            className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
+          />
+        </Field>
+        <CascadingSelect
+          name="facultyProfileId"
+          label="Faculty"
+          options={filteredFaculty}
+          value={facultyProfileId}
+          onChange={setFacultyProfileId}
+        />
+      </div>
       <CascadingSelect
         name="programmeId"
         label="Programme"
         options={options.programmes}
         value={programmeId}
+        disabled={lockContext}
         onChange={(next) => {
           setProgrammeId(next);
+          setAcademicYearId("");
           setBatchId("");
           setSemesterId("");
+          setSectionId("");
           setSelectedSubjects([]);
         }}
       />
       <CascadingSelect
         name="academicYearId"
-        label="Academic year"
-        options={options.academicYears ?? []}
+        label="Academic Year"
+        options={academicYears}
         value={academicYearId}
         onChange={(next) => {
           setAcademicYearId(next);
           setBatchId("");
+          setSectionId("");
           setSelectedSubjects([]);
         }}
         allowEmpty
-        disabled={!programmeId}
+        disabled={lockContext || !programmeId}
         emptyHint="Select a programme first"
       />
-      <CascadingSelect
-        name="batchId"
-        label="Batch"
-        options={batches}
-        value={batchId}
-        onChange={setBatchId}
-        disabled={!programmeId}
-        emptyHint="Select a programme first"
-      />
+      {autoBatchId ? (
+        <input type="hidden" name="batchId" value={autoBatchId} />
+      ) : (
+        <CascadingSelect
+          name="batchId"
+          label="Programme cohort"
+          options={batches}
+          value={batchId}
+          onChange={(next) => {
+            setBatchId(next);
+            setSectionId("");
+          }}
+          disabled={lockContext || !programmeId || !academicYearId}
+          emptyHint={
+            !programmeId
+              ? "Select a programme first"
+              : !academicYearId
+                ? "Select an academic year first"
+                : batches.length === 0
+                  ? "No cohort linked for this academic year"
+                  : "Select cohort…"
+          }
+        />
+      )}
+      {programmeId && academicYearId && batches.length === 0 ? (
+        <p className="sm:col-span-2 text-[12px] text-destructive">
+          No programme cohort is linked to this Academic Year on the active campus. Create the
+          Academic Year with this programme in Academic Setup first.
+        </p>
+      ) : null}
       <CascadingSelect
         name="semesterId"
         label="Semester"
@@ -344,17 +462,20 @@ export function AssignmentForm({
         value={semesterId}
         onChange={(next) => {
           setSemesterId(next);
+          setSectionId("");
           setSelectedSubjects([]);
         }}
-        disabled={!programmeId}
+        disabled={lockContext || !programmeId}
         emptyHint="Select a programme first"
       />
       <CascadingSelect
         name="sectionId"
         label="Section"
         options={sections}
-        disabled={!batchId || !semesterId}
-        emptyHint="Select batch and semester first"
+        value={sectionId}
+        onChange={setSectionId}
+        disabled={lockContext || !effectiveBatchId || !semesterId}
+        emptyHint="Select academic year and semester first"
       />
       <div className="sm:col-span-2 space-y-2 rounded-md border border-[var(--issm-line)] p-3">
         <p className="text-[13px] font-medium text-[var(--issm-ink)]">Subjects</p>
@@ -387,22 +508,33 @@ export function AssignmentForm({
           </div>
         )}
       </div>
-      <Field name="effectiveFrom" label="Effective from">
+      <Field name="effectiveFrom" label="Effective start date">
         <input
           id="effectiveFrom"
           name="effectiveFrom"
           type="date"
           defaultValue={today}
+          required
           className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
         />
       </Field>
-      <Field name="changeReason" label="Reason (optional)">
+      <Field name="effectiveTo" label="Effective end date (optional)">
         <input
-          id="changeReason"
-          name="changeReason"
+          id="effectiveTo"
+          name="effectiveTo"
+          type="date"
           className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
         />
       </Field>
+      <div className="sm:col-span-2">
+        <Field name="changeReason" label="Reason (optional)">
+          <input
+            id="changeReason"
+            name="changeReason"
+            className="flex h-[34px] w-full rounded-md border border-input bg-background px-3 text-[13px]"
+          />
+        </Field>
+      </div>
       {result ? (
         <p className={`sm:col-span-2 text-sm ${result.ok ? "text-foreground" : "text-destructive"}`}>
           {result.message}
@@ -413,14 +545,22 @@ export function AssignmentForm({
           <Button
             type="submit"
             size="compact"
-            disabled={pending || !programmeId || !batchId || !semesterId || selectedSubjects.length === 0}
+            loading={pending}
+            loadingLabel="Saving…"
+            disabled={
+              pending ||
+              !facultyProfileId ||
+              !programmeId ||
+              !effectiveBatchId ||
+              !semesterId ||
+              !sectionId ||
+              selectedSubjects.length === 0
+            }
           >
-            {pending
-              ? "Saving..."
-              : `Create ${selectedSubjects.length || ""} assignment${selectedSubjects.length === 1 ? "" : "s"}`.replace(
-                  "  ",
-                  " ",
-                )}
+            {`Create ${selectedSubjects.length || ""} assignment${selectedSubjects.length === 1 ? "" : "s"}`.replace(
+              "  ",
+              " ",
+            )}
           </Button>
         </div>
       ) : null}

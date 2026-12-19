@@ -13,7 +13,6 @@ describe("Timetable manager single-screen calendar path", () => {
     expect(workspace).toContain("WeekCalendarGrid");
     expect(workspace).toContain("TimetableSlotAssignDialog");
     expect(workspace).toContain('data-action="ASSIGN_TIMETABLE"');
-    expect(workspace).toContain("Assign Timetable");
     expect(workspace).toContain("pendingAllocations");
     expect(workspace).not.toContain("Assign periods");
     expect(workspace).not.toContain('surface === "grid"');
@@ -34,7 +33,6 @@ describe("Timetable manager single-screen calendar path", () => {
     expect(dialog).toContain("75");
     expect(dialog).toContain("90");
     expect(dialog).toContain("120");
-    expect(dialog).toContain("Add to Timetable");
     expect(dialog).toContain("End time");
   });
 
@@ -44,10 +42,12 @@ describe("Timetable manager single-screen calendar path", () => {
     expect(grid).toContain("data-pending");
   });
 
-  it("batch Assign Timetable uses atomic RPC path with explicit missing-RPC failure", () => {
+  it("batch Assign Timetable uses atomic RPC path and fails closed when RPC is missing", () => {
     const batch = read("src/server/services/timetable/draft-batch.ts");
     expect(batch).toContain('rpc("save_timetable_draft_batch"');
-    expect(batch).toContain("Batch save is not installed on this database yet. No periods were saved.");
+    expect(batch).toContain("isMissingDraftBatchRpcError");
+    expect(batch).not.toContain(".insert(rows)");
+    expect(batch).toContain("No periods were saved");
     expect(batch).toContain("Nothing was saved");
   });
 

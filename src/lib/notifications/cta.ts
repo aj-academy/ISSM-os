@@ -14,6 +14,7 @@ export function notificationsInboxPath(roles: RoleCode[]) {
 export function notificationsHrefFromRoleLabel(roleLabel: string) {
   if (
     roleLabel === "Admin" ||
+    roleLabel === "Module Admin" ||
     roleLabel === "Super Admin" ||
     roleLabel === "Global Super Admin"
   ) {

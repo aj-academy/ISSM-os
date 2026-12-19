@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
@@ -110,11 +111,7 @@ function formatStudentDate(value: string | null | undefined) {
   const [year, month, day] = parts;
   const date = new Date(year, month - 1, day);
   if (Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  }).format(date);
+  return formatDisplayDate(date);
 }
 
 function groupInterviewsByStage(interviews: PlacementStudentInterviewScheduleItem[]) {

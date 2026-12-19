@@ -1,4 +1,5 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
@@ -6,12 +7,16 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Code2, ListChecks } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import {
-  AdmissionsDataTable,
+  ISSM_DATA_TABLE_PAGE_SIZES,
+  type IssmDataTableColumn,
+} from "@/lib/datatable/initialize-datatable";
+import {
   AdmissionsEmptyState,
   AdmissionsField,
   AdmissionsModal,
-  AdmissionsPageHeader,
+  AdmissionsProcessDeskChrome,
   AdmissionsSectionCard,
   AdmissionsStatCard,
   AdmissionsStatusBadge,
@@ -246,11 +251,10 @@ export function AssessmentCenterWorkspace({
 
   return (
     <div className="space-y-4">
-      <AdmissionsPageHeader
-        title="Assessment Center"
-        description="Create native or custom HTML admission assessments, assign them from an application, and review results. Applicants never see marks."
+      <AdmissionsProcessDeskChrome
+        fallbackHref="/admissions/dashboard"
         actions={
-          <Button asChild size="sm" variant="outline">
+          <Button asChild size="sm" variant="outline" className="rounded-[2px]">
             <Link href="/admissions/queues/assessments">Legacy result queue</Link>
           </Button>
         }
@@ -832,8 +836,8 @@ function CreateAssessmentWizard({
               >
                 Back
               </Button>
-              <Button type="submit" disabled={pending || saveBlocked}>
-                {pending ? "Saving draft…" : "Continue"}
+              <Button type="submit" disabled={pending || saveBlocked} loading={pending} loadingLabel="Saving draft…">
+                Continue
               </Button>
             </div>
           </form>
@@ -884,6 +888,22 @@ function AssignedAttemptsPanel({
   rows: AssessmentCenterAttemptRow[];
   pending?: boolean;
 }) {
+  const columns = useMemo<IssmDataTableColumn<AssessmentCenterAttemptRow>[]>(
+    () => [
+      { key: "name", label: "Name", getValue: (row) => row.applicant_name ?? "" },
+      { key: "application", label: "Application ID", getValue: (row) => row.application_number ?? "" },
+      { key: "programme", label: "Programme", getValue: (row) => row.programme_name ?? "" },
+      {
+        key: "test",
+        label: "Test",
+        getValue: (row) => [row.test_title, row.test_code].filter(Boolean).join(" "),
+      },
+      { key: "status", label: "Status", getValue: (row) => attemptStatusLabel(row.status) },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+
   if (pending && rows.length === 0) {
     return <p className="text-sm text-[var(--issm-muted)]">Loading assignments…</p>;
   }
@@ -898,80 +918,44 @@ function AssignedAttemptsPanel({
 
   return (
     <AdmissionsSectionCard title="Assigned candidates">
-      <AdmissionsDataTable
-        stickyHeader
-        cards={rows.map((row) => (
-          <li
-            key={row.id}
-            className="min-w-0 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="m-0 truncate text-[15px] font-bold leading-tight text-[var(--issm-ink)]">
-                  {row.applicant_name}
-                </p>
-                <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--issm-muted)]">
-                  {row.application_number}
-                </p>
-              </div>
+      <IssmDataTable
+        tableId="admissions-assessment-assigned"
+        mode="client"
+        columnSort={false}
+        rows={rows}
+        columns={columns}
+        getRowKey={(row) => row.id}
+        defaultPageSize={25}
+        pageSizeOptions={ISSM_DATA_TABLE_PAGE_SIZES}
+        emptyMessage="No assignments yet"
+        renderRow={(row) => (
+          <>
+            <td className="font-semibold">{row.applicant_name}</td>
+            <td className="font-mono text-xs">{row.application_number}</td>
+            <td>{row.programme_name}</td>
+            <td>
+              <div className="font-medium">{row.test_title}</div>
+              {row.test_code ? (
+                <div className="font-mono text-[11px] text-[var(--issm-muted)]">{row.test_code}</div>
+              ) : null}
+            </td>
+            <td>
               <AdmissionsStatusBadge label={attemptStatusLabel(row.status)} />
-            </div>
-            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-              <div className="min-w-0">
-                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Programme
-                </dt>
-                <dd className="m-0 mt-0.5 truncate font-medium text-[var(--issm-ink)]">{row.programme_name}</dd>
-              </div>
-              <div className="min-w-0">
-                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Test
-                </dt>
-                <dd className="m-0 mt-0.5 truncate font-medium text-[var(--issm-ink)]">{row.test_title}</dd>
-              </div>
-            </dl>
-            <Button asChild size="sm" variant="outline" className="mt-3 h-11">
-              <Link href={`/admissions/applications/${row.application_id}?tab=assessment`}>Details</Link>
-            </Button>
-          </li>
-        ))}
-      >
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Application ID</th>
-            <th>Programme</th>
-            <th>Test</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td className="font-semibold">{row.applicant_name}</td>
-              <td className="font-mono text-xs">{row.application_number}</td>
-              <td>{row.programme_name}</td>
-              <td>
-                <div className="font-medium">{row.test_title}</div>
-                {row.test_code ? (
-                  <div className="font-mono text-[11px] text-[var(--issm-muted)]">{row.test_code}</div>
-                ) : null}
-              </td>
-              <td>
-                <AdmissionsStatusBadge label={attemptStatusLabel(row.status)} />
-              </td>
-              <td>
-                <Button asChild size="sm" variant="outline">
-                  <Link href={`/admissions/applications/${row.application_id}?tab=assessment`}>Details</Link>
-                </Button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </AdmissionsDataTable>
+            </td>
+            <td>
+              <Button asChild size="sm" variant="outline">
+                <Link href={`/admissions/applications/${row.application_id}?tab=assessment`}>Details</Link>
+              </Button>
+            </td>
+          </>
+        )}
+      />
     </AdmissionsSectionCard>
   );
+}
+
+function attemptResultLabel(row: AssessmentCenterAttemptRow) {
+  return row.result === "PASS" || row.result === "FAIL" ? row.result : attemptStatusLabel(row.status);
 }
 
 function ResultsAttemptsPanel({
@@ -981,6 +965,23 @@ function ResultsAttemptsPanel({
   rows: AssessmentCenterAttemptRow[];
   pending?: boolean;
 }) {
+  const columns = useMemo<IssmDataTableColumn<AssessmentCenterAttemptRow>[]>(
+    () => [
+      { key: "name", label: "Name", getValue: (row) => row.applicant_name ?? "" },
+      { key: "application", label: "Application ID", getValue: (row) => row.application_number ?? "" },
+      { key: "programme", label: "Programme", getValue: (row) => row.programme_name ?? "" },
+      {
+        key: "test",
+        label: "Test",
+        getValue: (row) => [row.test_title, row.test_code].filter(Boolean).join(" "),
+      },
+      { key: "marks", label: "Marks", getValue: (row) => formatAttemptMarks(row) },
+      { key: "result", label: "Result", getValue: (row) => attemptResultLabel(row) },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
+
   if (pending && rows.length === 0) {
     return <p className="text-sm text-[var(--issm-muted)]">Loading results…</p>;
   }
@@ -995,84 +996,39 @@ function ResultsAttemptsPanel({
 
   return (
     <AdmissionsSectionCard title="Results">
-      <AdmissionsDataTable
-        stickyHeader
-        cards={rows.map((row) => (
-          <li
-            key={row.id}
-            className="min-w-0 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="m-0 truncate text-[15px] font-bold leading-tight text-[var(--issm-ink)]">
-                  {row.applicant_name}
-                </p>
-                <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--issm-muted)]">
-                  {row.application_number}
-                </p>
-              </div>
-              <AdmissionsStatusBadge
-                label={row.result === "PASS" || row.result === "FAIL" ? row.result : attemptStatusLabel(row.status)}
-              />
-            </div>
-            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-              <div className="min-w-0">
-                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Test
-                </dt>
-                <dd className="m-0 mt-0.5 truncate font-medium text-[var(--issm-ink)]">{row.test_title}</dd>
-              </div>
-              <div className="min-w-0">
-                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Marks
-                </dt>
-                <dd className="m-0 mt-0.5 font-medium text-[var(--issm-ink)]">{formatAttemptMarks(row)}</dd>
-              </div>
-            </dl>
-            <Button asChild size="sm" variant="outline" className="mt-3 h-11">
-              <Link href={`/admissions/assessments/attempts/${row.id}`}>View Result</Link>
-            </Button>
-          </li>
-        ))}
-      >
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Application ID</th>
-            <th>Programme</th>
-            <th>Test</th>
-            <th>Marks</th>
-            <th>Result</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.id}>
-              <td className="font-semibold">{row.applicant_name}</td>
-              <td className="font-mono text-xs">{row.application_number}</td>
-              <td>{row.programme_name}</td>
-              <td>
-                <div className="font-medium">{row.test_title}</div>
-                {row.test_code ? (
-                  <div className="font-mono text-[11px] text-[var(--issm-muted)]">{row.test_code}</div>
-                ) : null}
-              </td>
-              <td>{formatAttemptMarks(row)}</td>
-              <td>
-                <AdmissionsStatusBadge
-                  label={row.result === "PASS" || row.result === "FAIL" ? row.result : attemptStatusLabel(row.status)}
-                />
-              </td>
-              <td>
-                <Button asChild size="sm" variant="outline">
-                  <Link href={`/admissions/assessments/attempts/${row.id}`}>View Result</Link>
-                </Button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </AdmissionsDataTable>
+      <IssmDataTable
+        tableId="admissions-assessment-results"
+        mode="client"
+        columnSort={false}
+        rows={rows}
+        columns={columns}
+        getRowKey={(row) => row.id}
+        defaultPageSize={25}
+        pageSizeOptions={ISSM_DATA_TABLE_PAGE_SIZES}
+        emptyMessage="No results yet"
+        renderRow={(row) => (
+          <>
+            <td className="font-semibold">{row.applicant_name}</td>
+            <td className="font-mono text-xs">{row.application_number}</td>
+            <td>{row.programme_name}</td>
+            <td>
+              <div className="font-medium">{row.test_title}</div>
+              {row.test_code ? (
+                <div className="font-mono text-[11px] text-[var(--issm-muted)]">{row.test_code}</div>
+              ) : null}
+            </td>
+            <td>{formatAttemptMarks(row)}</td>
+            <td>
+              <AdmissionsStatusBadge label={attemptResultLabel(row)} />
+            </td>
+            <td>
+              <Button asChild size="sm" variant="outline">
+                <Link href={`/admissions/assessments/attempts/${row.id}`}>View Result</Link>
+              </Button>
+            </td>
+          </>
+        )}
+      />
     </AdmissionsSectionCard>
   );
 }
@@ -1177,7 +1133,7 @@ function LibraryTable({
       try {
         await navigator.clipboard.writeText(result.metUrl);
         setCopiedLink(result.metUrl);
-        onMessage(`${result.message} Expires ${new Date(result.tokenExpiresAt).toLocaleString()}.`);
+        onMessage(`${result.message} Expires ${formatDisplayDateTime(result.tokenExpiresAt)}.`);
       } catch {
         setCopiedLink(result.metUrl);
         onMessage(result.message);
@@ -1187,6 +1143,42 @@ function LibraryTable({
 
   const statusLabel = (status: AdmissionMetTestStatus) =>
     ADMISSION_MET_TEST_STATUS_LABELS[status] ?? status;
+
+  const libraryColumns = useMemo<IssmDataTableColumn<AssessmentCenterRow>[]>(
+    () => [
+      {
+        key: "assessment",
+        label: "Assessment",
+        getValue: (test) => [test.title, test.code].filter(Boolean).join(" "),
+      },
+      {
+        key: "type",
+        label: "Type",
+        getValue: (test) => (test.delivery_mode === "HTML" ? "Custom HTML" : "Native"),
+      },
+      {
+        key: "duration",
+        label: "Duration",
+        getValue: (test) => String(test.duration_minutes ?? ""),
+      },
+      {
+        key: "max",
+        label: "Max",
+        getValue: (test) =>
+          test.max_marks == null ? "In HTML" : String(test.max_marks),
+      },
+      { key: "pass", label: "Pass", getValue: (test) => String(test.pass_mark ?? "") },
+      { key: "assigned", label: "Assigned", getValue: (test) => String(test.assigned) },
+      { key: "completed", label: "Completed", getValue: (test) => String(test.completed) },
+      {
+        key: "status",
+        label: "Status",
+        getValue: (test) => ADMISSION_MET_TEST_STATUS_LABELS[test.status] ?? test.status,
+      },
+      { key: "actions", label: "Actions", sortable: false, getValue: () => "" },
+    ],
+    [],
+  );
 
   const onMenuAction = (test: AssessmentCenterRow, action: AssessmentLibraryMenuAction) => {
     if (action === "about") {
@@ -1198,100 +1190,44 @@ function LibraryTable({
 
   return (
     <>
-      <AdmissionsDataTable
-        stickyHeader
-        cards={tests.map((test) => (
-          <li
-            key={test.id}
-            className="min-w-0 rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3.5 shadow-[var(--issm-shadow-soft)]"
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="m-0 truncate text-[15px] font-bold leading-tight text-[var(--issm-ink)]">
-                  {test.title}
-                </p>
-                <p className="m-0 mt-1 font-mono text-[10px] tracking-wide text-[var(--issm-muted)]">
-                  {test.code}
-                </p>
-              </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <AdmissionsStatusBadge label={statusLabel(test.status)} />
-                <AssessmentLibraryMoreMenu
-                  testId={test.id}
-                  title={test.title}
-                  status={test.status}
-                  assigned={test.assigned}
-                  canManage={canManage}
-                  onAction={(action) => onMenuAction(test, action)}
-                />
-              </div>
-            </div>
-            <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
-              <div>
-                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Type
-                </dt>
-                <dd className="m-0 mt-0.5 font-medium text-[var(--issm-ink)]">
-                  {test.delivery_mode === "HTML" ? "Custom HTML" : "Native"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                  Duration
-                </dt>
-                <dd className="m-0 mt-0.5 font-medium text-[var(--issm-ink)]">
-                  {test.duration_minutes} min
-                </dd>
-              </div>
-            </dl>
-          </li>
-        ))}
-      >
-        <thead>
-          <tr>
-            <th>Assessment</th>
-            <th>Type</th>
-            <th>Duration</th>
-            <th>Max</th>
-            <th>Pass</th>
-            <th>Assigned</th>
-            <th>Completed</th>
-            <th>Status</th>
-            <th>Actions</th>
-          </tr>
-        </thead>
-        <tbody>
-          {tests.map((test) => (
-            <tr key={test.id}>
-              <td>
-                <div className="font-semibold">{test.title}</div>
-                <div className="font-mono text-[11px] text-[var(--issm-muted)]">{test.code}</div>
-              </td>
-              <td>{test.delivery_mode === "HTML" ? "Custom HTML" : "Native"}</td>
-              <td>{test.duration_minutes} min</td>
-              <td>
-                {countsPending ? "—" : test.max_marks == null ? "In HTML" : test.max_marks}
-              </td>
-              <td>{test.pass_mark}</td>
-              <td>{countsPending ? "—" : test.assigned}</td>
-              <td>{countsPending ? "—" : test.completed}</td>
-              <td>
-                <AdmissionsStatusBadge label={statusLabel(test.status)} />
-              </td>
-              <td>
-                <AssessmentLibraryMoreMenu
-                  testId={test.id}
-                  title={test.title}
-                  status={test.status}
-                  assigned={test.assigned}
-                  canManage={canManage}
-                  onAction={(action) => onMenuAction(test, action)}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </AdmissionsDataTable>
+      <IssmDataTable
+        tableId="admissions-assessment-library"
+        mode="client"
+        columnSort={false}
+        rows={tests}
+        columns={libraryColumns}
+        getRowKey={(test) => test.id}
+        defaultPageSize={25}
+        pageSizeOptions={ISSM_DATA_TABLE_PAGE_SIZES}
+        emptyMessage="No assessments in the library."
+        renderRow={(test) => (
+          <>
+            <td>
+              <div className="font-semibold">{test.title}</div>
+              <div className="font-mono text-[11px] text-[var(--issm-muted)]">{test.code}</div>
+            </td>
+            <td>{test.delivery_mode === "HTML" ? "Custom HTML" : "Native"}</td>
+            <td>{test.duration_minutes} min</td>
+            <td>{countsPending ? "—" : test.max_marks == null ? "In HTML" : test.max_marks}</td>
+            <td>{test.pass_mark}</td>
+            <td>{countsPending ? "—" : test.assigned}</td>
+            <td>{countsPending ? "—" : test.completed}</td>
+            <td>
+              <AdmissionsStatusBadge label={statusLabel(test.status)} />
+            </td>
+            <td>
+              <AssessmentLibraryMoreMenu
+                testId={test.id}
+                title={test.title}
+                status={test.status}
+                assigned={test.assigned}
+                canManage={canManage}
+                onAction={(action) => onMenuAction(test, action)}
+              />
+            </td>
+          </>
+        )}
+      />
 
       <AdmissionsModal
         open={aboutTest != null}
@@ -1417,8 +1353,8 @@ function LibraryTable({
             >
               Cancel
             </Button>
-            <Button type="button" disabled={pending || !confirm} onClick={runLibraryAction}>
-              {pending ? "Working…" : "Confirm"}
+            <Button type="button" disabled={pending || !confirm} onClick={runLibraryAction} loading={pending} loadingLabel="Working…">
+              Confirm
             </Button>
           </div>
         }

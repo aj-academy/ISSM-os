@@ -1,4 +1,6 @@
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { ComplianceHub } from "@/components/academic-document-compliance/compliance-hub";
+import { academicsPath } from "@/lib/modules/paths";
 import {
   parseComplianceHubTab,
   parseComplianceQueueQuery,
@@ -6,6 +8,7 @@ import {
   parseComplianceTrackerQuery,
 } from "@/lib/academic/document-compliance-query";
 import { ACADEMIC_COMPLIANCE_HUB_TABS } from "@/types/academic-document-compliance";
+import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadComplianceHubPage } from "@/server/services/academic-document-compliance/workspace";
 
@@ -33,6 +36,14 @@ export default async function CoordinatorDocumentsPage({
     queueQuery: parseComplianceQueueQuery({ ...params, tab: "queue" }),
     showRequirementsTab: false,
   });
+  const deskAuth = await resolveSoftDeskAuthStamp(session, { role: "FACULTY_COORDINATOR" });
 
-  return <ComplianceHub {...data} />;
+  return (
+    <AcademicsDeskPageChrome
+      title="Documents"
+      backFallbackHref={academicsPath("/academics/coordinator")}
+    >
+      <ComplianceHub {...data} deskAuthKey={deskAuth.authKey} />
+    </AcademicsDeskPageChrome>
+  );
 }

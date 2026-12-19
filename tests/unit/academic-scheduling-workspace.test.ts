@@ -9,6 +9,7 @@ import {
   resolveSchedulingStep,
   schedulingHref,
   batchesForSchedulingYear,
+  resolveUniqueBatchForAcademicYear,
   shouldContinueBoundedRead,
   subjectsForSchedulingClass,
 } from "@/lib/academic-scheduling";
@@ -29,12 +30,14 @@ describe("Unified Academic Scheduling workspace", () => {
     expect(coordinatorNavLinks.some((link) => link.key === "mappings")).toBe(false);
   });
 
-  it("keeps Faculty My Classes / My Timetable separate", () => {
+  it("keeps Faculty Timetable as the class entry point (Classes nav removed)", () => {
     const facultyNav = read("src/components/layout/app-nav-links.ts");
-    expect(facultyNav).toContain('label: "Classes"');
     expect(facultyNav).toContain('label: "Timetable"');
-    expect(facultyNav).toContain("/academics/faculty/classes");
     expect(facultyNav).toContain("/academics/faculty/timetable");
+    expect(facultyNav).not.toContain('label: "Classes"');
+    expect(facultyNav).not.toContain("/academics/faculty/classes");
+    expect(facultyNav).toContain('label: "My Class Students"');
+    expect(facultyNav).toContain('label: "My Mentees"');
   });
 
   it("requires complete class context before later steps", () => {
@@ -62,10 +65,29 @@ describe("Unified Academic Scheduling workspace", () => {
     ]);
     expect(batchesForSchedulingYear(batches, "p1", "y2")).toHaveLength(2);
     expect(batchesForSchedulingYear(batches, "p1", "")).toEqual([]);
+    expect(resolveUniqueBatchForAcademicYear(batches, "p1", "y1")).toEqual({
+      ok: true,
+      batchId: "b1",
+      batch: { id: "b1", programmeId: "p1", academicYearId: "y1" },
+    });
+    expect(resolveUniqueBatchForAcademicYear(batches, "p1", "y2")).toEqual({
+      ok: false,
+      reason: "ambiguous",
+      count: 2,
+    });
+    expect(resolveUniqueBatchForAcademicYear(batches, "p1", "missing")).toEqual({
+      ok: false,
+      reason: "missing",
+      count: 0,
+    });
     const step = read("src/components/academic-scheduling/class-context-step.tsx");
     expect(step).toContain("batchesForSchedulingYear");
     expect(step).toContain("min-w-0");
     expect(step).toContain("data-class-context-grid");
+    const studentEdit = read("src/components/academic/student-edit-workspace.tsx");
+    expect(studentEdit).toContain("resolveUniqueBatchForAcademicYear");
+    expect(studentEdit).toContain('label="Academic Year"');
+    expect(studentEdit).not.toContain('label="Academic batch"');
   });
 
   it("builds scheduling hrefs with preserved class context", () => {
@@ -89,8 +111,8 @@ describe("Unified Academic Scheduling workspace", () => {
     ).toContain("sectionId=sec1");
   });
 
-  it("redirects legacy mappings/scheduling into Timetable", () => {
-    expect(read("src/app/(protected)/academics/admin/mappings/page.tsx")).toContain(
+  it("redirects legacy mappings to Setup and scheduling to Timetable", () => {
+    expect(read("src/app/(protected)/academics/admin/mappings/page.tsx")).toContain("faculty-assignments"); expect(read("src/app/(protected)/academics/admin/mappings/page.tsx")).toContain("/academics/admin/academic"); expect(read("src/app/(protected)/academics/admin/scheduling/page.tsx")).toContain(
       "/academics/admin/timetable",
     );
     expect(read("src/app/(protected)/academics/admin/timetable/page.tsx")).toContain(

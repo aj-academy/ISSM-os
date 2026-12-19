@@ -33,6 +33,7 @@ import {
   journeyProfileLabel,
   loadPlacementJourneyStudentDisplays,
 } from "@/server/services/placement/journey-student-display";
+import { resolvePlacementSelectedCampusContext } from "@/server/services/placement/campus-scope";
 import {
   type PlacementApplicationMethod,
   type PlacementJdSource,
@@ -278,6 +279,7 @@ export async function listPlacementRegistrations(query: RegistrationListQuery) {
   const session = await requirePlacementOperator();
   assertCanViewPlacementRegistrations(session.roles);
   const supabase = await createAuthenticatedServerClient();
+  const { campusId } = await resolvePlacementSelectedCampusContext(session, { supabase });
   const from = registrationListOffset(query);
   let request = supabase
     .from("placement_registrations")
@@ -289,6 +291,10 @@ export async function listPlacementRegistrations(query: RegistrationListQuery) {
     .order(query.orderColumn, { ascending: query.ascending })
     .order("id", { ascending: true })
     .range(from, from + query.pageSize - 1);
+
+  if (campusId) {
+    request = request.eq("campus_id", campusId);
+  }
 
   if (query.driveId) {
     assertDriveId(query.driveId);
@@ -469,12 +475,17 @@ export async function listDriveCompanyFormOpenedStudentIds(driveId: string) {
   assertCanViewPlacementRegistrations(session.roles);
   assertDriveId(driveId);
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const { campusId } = await resolvePlacementSelectedCampusContext(session, { supabase });
+  let request = supabase
     .from("placement_registrations")
     .select("student_id")
     .eq("drive_id", driveId)
     .eq("institution_id", session.user.institution_id)
     .not("company_form_opened_at", "is", null);
+  if (campusId) {
+    request = request.eq("campus_id", campusId);
+  }
+  const { data, error } = await request;
   if (error) {
     logger.error("Company form opened list failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");

@@ -1,4 +1,4 @@
-import { formatPunchInKolkata } from "@/lib/hr/attendance-import";
+import { formatPunchInKolkata } from "@/lib/hr/attendance-formatting";
 
 export type HrAttendanceEventInput = {
   id: string;

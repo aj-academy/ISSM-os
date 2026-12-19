@@ -1,4 +1,4 @@
-﻿import { readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -10,7 +10,9 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   const backLink = read("src/components/academic/academic-back-link.tsx");
   const dialog = read("src/components/academic/academic-dialog.tsx");
   const people = read("src/components/people/people-workspace.tsx");
+  const peopleTable = read("src/components/academics/desk/people-desk-data-table.tsx");
   const masters = read("src/components/academic/academic-workspace.tsx");
+  const setupTable = read("src/components/academics/desk/setup-desk-data-table.tsx");
   const shell = read("src/components/layout/issm-app-shell.tsx");
   const scroll = read("src/components/layout/academics-sidebar-scroll.tsx");
   const globals = read("src/app/globals.css");
@@ -19,9 +21,9 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   const studentDetail = read("src/app/(protected)/academics/admin/students/[id]/page.tsx");
   const facultyDetail = read("src/app/(protected)/academics/admin/faculty/[id]/page.tsx");
   const studentAcademic = read("src/app/(protected)/academics/admin/students/[id]/academic/page.tsx");
-  const facultyClass = read("src/app/(protected)/faculty/classes/[assignmentId]/page.tsx");
+  const facultyClassStudents = read("src/app/(protected)/faculty/class-students/page.tsx");
   const coordStudent = read("src/app/(protected)/coordinator/students/[id]/page.tsx");
-  const importWs = read("src/components/people/import-workspace.tsx");
+  const importPage = read("src/app/(protected)/academics/admin/students/import/page.tsx");
   const studentsPage = read("src/app/(protected)/academics/admin/students/page.tsx");
   const facultyPage = read("src/app/(protected)/academics/admin/faculty/page.tsx");
   const adminDash = read("src/app/(protected)/academics/admin/page.tsx");
@@ -31,22 +33,28 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   const endBtn = read("src/components/academic-mapping/end-assignment-button.tsx");
 
   it("ACADEMIC-UX-01 Back button appears only on nested/detail pages", () => {
-    expect(studentDetail).toContain("AcademicBackLink");
-    expect(facultyDetail).toContain("AcademicBackLink");
-    expect(studentAcademic).toContain("AcademicBackLink");
-    expect(facultyClass).toContain("AcademicBackLink");
-    expect(coordStudent).toContain("AcademicBackLink");
-    expect(importWs).toContain("AcademicBackLink");
+    expect(studentDetail).toContain("AcademicsDeskPageChrome");
+    expect(studentDetail).toContain("backFallbackHref");
+    expect(facultyDetail).toContain("AcademicsDeskPageChrome");
+    expect(facultyDetail).toContain("backFallbackHref");
+    expect(studentAcademic).toContain("AcademicsDeskPageChrome");
+    expect(studentAcademic).toContain("backFallbackHref");
+    expect(facultyClassStudents).toContain("AcademicsDeskPageChrome");
+    expect(coordStudent).toContain("AcademicsDeskPageChrome");
+    expect(coordStudent).toContain("backFallbackHref");
+    expect(importPage).toContain("AcademicsDeskPageChrome");
+    expect(importPage).toContain("backFallbackHref");
+    expect(adminDash).toContain("showBack={false}");
     expect(adminDash).not.toContain("AcademicBackLink");
     expect(studentsPage).not.toContain("AcademicBackLink");
     expect(facultyPage).not.toContain("AcademicBackLink");
   });
 
   it("ACADEMIC-UX-02 Back button goes to correct Academic parent", () => {
-    expect(studentDetail).toContain('href="/academics/admin/students"');
-    expect(facultyDetail).toContain('href="/academics/admin/faculty"');
-    expect(facultyClass).toContain('href="/academics/faculty/classes"');
-    expect(coordStudent).toContain('href="/academics/coordinator/enrolments"');
+    expect(studentDetail).toContain('/academics/admin/students');
+    expect(facultyDetail).toContain('/academics/admin/faculty');
+    expect(facultyClassStudents).toContain('/academics/faculty');
+    expect(coordStudent).toContain('/academics/coordinator/enrolments');
     expect(backLink).toContain("ArrowLeft");
     expect(backLink).toContain('label = "Back"');
   });
@@ -76,13 +84,15 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   });
 
   it("ACADEMIC-UX-06 Bulk upload appears on supported pages", () => {
-    expect(people).toContain("Bulk Upload");
+    expect(people).toContain("Import Students");
+    expect(people).toContain("Import Faculty");
     expect(people).toContain("/import");
     expect(masters).not.toContain("Bulk Upload");
+    expect(masters).not.toContain("Import Students");
   });
 
   it("ACADEMIC-UX-07 Bulk selection works on supported tables", () => {
-    expect(people).toContain('aria-label="Select all on this page"');
+    expect(peopleTable).toContain('aria-label="Select all on this page"');
     expect(people).toContain("selected.length");
     expect(people).toContain("toggleOne");
   });
@@ -97,7 +107,9 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
 
   it("ACADEMIC-UX-09 Delete requires confirmation", () => {
     expect(people).toContain("confirmDelete");
-    expect(people).toContain("Delete ${kind === \"students\" ? \"student\" : \"faculty\"}?");
+    expect(people).toContain("Deactivate ${kind === \"students\" ? \"student\" : \"faculty\"}?");
+    expect(masters).toContain("title={`Delete ${recordName}?`}");
+    expect(masters).toContain("AcademicConfirmDialog");
     expect(endBtn).toContain("AcademicConfirmDialog");
     expect(endBtn).not.toContain("window.confirm");
   });
@@ -112,9 +124,9 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   it("ACADEMIC-UX-11 Actions column aligned right", () => {
     expect(globals).toContain("academic-col-actions");
     expect(globals).toContain("text-align: right");
-    expect(people).toContain("academic-col-actions");
-    expect(masters).toContain("academic-col-actions");
-    expect(people).toContain("AcademicIconActions");
+    expect(peopleTable).toContain("academic-col-actions");
+    expect(setupTable).toContain("academic-col-actions");
+    expect(peopleTable).toContain("AcademicIconActions");
     expect(masters).toContain("AcademicIconActions");
   });
 
@@ -127,8 +139,9 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
     expect(adminLinks).toContain('label: "Staff Invitations"');
     expect(adminLinks).toContain('label: "Placement Data"');
     expect(adminLinks).toContain('label: "Attendance"');
-    expect(adminLinks).toContain('label: "Delivery"');
-    expect(adminLinks).toContain('label: "Email Status"');
+    // Delivery and Email Status are temporarily hidden from Admin sidebar for handover.
+    expect(adminLinks).not.toContain('label: "Delivery"');
+    expect(adminLinks).not.toContain('label: "Email Status"');
     expect(adminLinks).not.toContain('label: "Academic Masters"');
     expect(adminLinks).not.toContain('label: "Access Scope"');
   });
@@ -142,10 +155,12 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   });
 
   it("ACADEMIC-UX-14 Faculty sidebar labels are user friendly", () => {
-    expect(roleLinks).toContain('label: "Classes"');
     expect(roleLinks).toContain('label: "Timetable"');
     expect(roleLinks).toContain('label: "Attendance"');
+    expect(roleLinks).toContain('label: "My Class Students"');
+    expect(roleLinks).toContain('label: "My Mentees"');
     expect(roleLinks).toContain('label: "Profile"');
+    expect(roleLinks).not.toContain('label: "Classes"');
   });
 
   it("ACADEMIC-UX-15 Student sidebar labels are user friendly", () => {
@@ -188,7 +203,7 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
   it("ACADEMIC-UX-21 Faculty does not receive Admin actions", () => {
     expect(facultyHome).not.toContain("PeopleWorkspace");
     expect(facultyHome).not.toContain("AcademicWorkspace");
-    expect(facultyClass).not.toContain("Delete");
+    expect(facultyClassStudents).not.toContain("Delete");
   });
 
   it("ACADEMIC-UX-22 Coordinator authorization remains unchanged", () => {

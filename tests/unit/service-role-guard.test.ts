@@ -20,6 +20,11 @@ describe("AUTH-F10 service-role isolation", () => {
     expect(source).not.toContain("process.env.SUPABASE_SECRET_KEY");
     expect(source).not.toContain("process.env.SUPABASE_SERVICE_ROLE_KEY");
     expect(source).not.toContain("process.env.RESEND_API_KEY");
-    expect(source).toContain("SERVER_ONLY_ENV_KEYS");
+    expect(source).not.toContain("SUPABASE_SECRET_KEY");
+    const serverOnlyKeys = readFileSync(
+      path.resolve(process.cwd(), "src/lib/env/server-only-keys.ts"),
+      "utf8",
+    );
+    expect(serverOnlyKeys).toContain("SERVER_ONLY_ENV_KEYS");
   });
 });

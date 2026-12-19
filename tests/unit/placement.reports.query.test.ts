@@ -9,7 +9,7 @@ import {
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from "@/lib/pagination";
 
 describe("placement reports query + rates", () => {
-  it("defaults page size to DEFAULT_PAGE_SIZE and caps at 100", () => {
+  it("defaults page size to DEFAULT_PAGE_SIZE and caps at MAX_PAGE_SIZE", () => {
     const defaults = parsePlacementReportQuery({});
     expect(defaults.page).toBe(1);
     expect(defaults.pageSize).toBe(DEFAULT_PAGE_SIZE);
@@ -17,7 +17,7 @@ describe("placement reports query + rates", () => {
 
     const capped = parsePlacementReportQuery({ pageSize: 500 });
     expect(capped.pageSize).toBe(MAX_PAGE_SIZE);
-    expect(capped.pageSize).toBe(100);
+    expect(capped.pageSize).toBe(200);
   });
 
   it("rejects client-supplied institutionId", () => {

@@ -13,7 +13,14 @@ import {
 } from "@/server/services/admissions/lead-sources";
 
 export type AdmissionsLeadSourcesActionResult =
-  | { ok: true; message: string; id?: string }
+  | {
+      ok: true;
+      message: string;
+      id?: string;
+      leadId?: string;
+      sourceId?: string;
+      sourceName?: string;
+    }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 const SETTINGS_PATH = "/admissions/settings";
@@ -37,11 +44,22 @@ async function run(
   try {
     const result = await work();
     for (const path of paths) revalidatePath(path);
-    const id =
-      result && typeof result === "object" && "id" in result
-        ? String((result as { id?: string }).id ?? "")
-        : undefined;
-    return { ok: true, message: label, id: id || undefined };
+    const payload =
+      result && typeof result === "object" ? (result as Record<string, unknown>) : null;
+    const id = payload && "id" in payload ? String(payload.id ?? "") : undefined;
+    const leadId = payload && "leadId" in payload ? String(payload.leadId ?? "") : undefined;
+    const sourceId =
+      payload && "sourceId" in payload ? String(payload.sourceId ?? "") : undefined;
+    const sourceName =
+      payload && "sourceName" in payload ? String(payload.sourceName ?? "") : undefined;
+    return {
+      ok: true,
+      message: label,
+      id: id || undefined,
+      leadId: leadId || undefined,
+      sourceId: sourceId || undefined,
+      sourceName: sourceName || undefined,
+    };
   } catch (error) {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
@@ -88,9 +106,9 @@ export async function changeLeadPrimarySourceAction(formData: FormData) {
   const newSourceId = String(formData.get("newSourceId") ?? "");
   const reason = String(formData.get("reason") ?? "");
   return run(
-    "Primary acquisition source updated.",
+    "Primary source updated.",
     () => changeLeadPrimarySource({ leadId, newSourceId, reason }),
-    [LEADS_PATH, `${LEADS_PATH}/${leadId}`, SETTINGS_PATH],
+    [LEADS_PATH, `${LEADS_PATH}/${leadId}`, SETTINGS_PATH, "/admissions/applications"],
   );
 }
 

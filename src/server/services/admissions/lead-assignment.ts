@@ -479,10 +479,10 @@ export async function applyAssignmentToLead(
     return lead as AdmissionLead;
   }
 
-  if (!ctx.canManageLeadOps) {
+  if (!ctx.canAssignLeads) {
     throw new AppError(
       "FORBIDDEN",
-      "Only a lead-ops manager can reassign a lead that already has an owner.",
+      "Only a Global Super Admin or Admissions Admin can reassign a lead that already has an owner.",
     );
   }
   if (!options.reason) {
@@ -561,10 +561,8 @@ async function reassignLeadInternal(params: {
     .maybeSingle();
   if (leadError) throw new AppError("INTERNAL_ERROR");
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
-  if (lead.status === "CONVERTED") {
-    throw new AppError("VALIDATION_ERROR", "Converted leads cannot be reassigned.");
-  }
-
+  // Converted leads may be reassigned to transfer portfolio ownership (including the
+  // linked application via DB trigger). Status stays CONVERTED; history is preserved.
   await assertAssigneeEligible(supabase, institutionId, params.assigneeUserId);
 
   const previousOwner = lead.assigned_to_user_id as string | null;
@@ -657,7 +655,7 @@ async function reassignLeadInternal(params: {
 export async function reassignLead(input: unknown): Promise<AdmissionLead> {
   requireConfigured();
   const data = parseOrThrow(admissionLeadReassignSchema, input);
-  return reassignLeadInternal({
+  const updated = await reassignLeadInternal({
     leadId: data.leadId,
     assigneeUserId: data.newAssigneeUserId,
     reason: data.reason,
@@ -665,6 +663,12 @@ export async function reassignLead(input: unknown): Promise<AdmissionLead> {
     expectedPreviousOwnerUserId: data.expectedPreviousOwnerUserId ?? null,
     expectedActorUserId: data.expectedActorUserId ?? null,
   });
+  const { flushNotificationsForAggregateBestEffort, scheduleDurableNotificationFlush } =
+    await import("@/server/services/notifications/admissions-events");
+  await scheduleDurableNotificationFlush(() =>
+    flushNotificationsForAggregateBestEffort(updated.institution_id, updated.id),
+  );
+  return updated;
 }
 
 // ---------------------------------------------------------------------------
@@ -725,6 +729,9 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
 
   const firstAssignReason = operatorReason ?? "System: bulk first assignment.";
   const result: BulkAssignResult = { assigned: 0, skipped: [] };
+  const assignedCountsByUser: Record<string, number> = {};
+  const reassignedCountsByUser: Record<string, number> = {};
+  const removedCountsByUser: Record<string, number> = {};
 
   for (const leadId of data.leadIds) {
     try {
@@ -739,11 +746,6 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
         result.skipped.push({ leadId, reason: "Lead not found." });
         continue;
       }
-      if (lead.status === "CONVERTED") {
-        result.skipped.push({ leadId, reason: "Converted leads cannot be reassigned." });
-        continue;
-      }
-
       let assigneeUserId = data.assigneeUserId ?? null;
       let mode: AdmissionLeadAssignmentMode | null = null;
       if (!assigneeUserId && data.useEngine) {
@@ -795,6 +797,7 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
           },
         );
         result.assigned += 1;
+        assignedCountsByUser[assigneeUserId] = (assignedCountsByUser[assigneeUserId] ?? 0) + 1;
         continue;
       }
 
@@ -812,6 +815,7 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
         continue;
       }
 
+      const previousOwnerId = lead.assigned_to_user_id as string;
       await reassignLeadInternal({
         leadId,
         assigneeUserId,
@@ -819,10 +823,16 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
         mode,
         operationBatchId,
         adminRemarks: data.adminRemarks ?? null,
-        expectedPreviousOwnerUserId: data.fromCounsellorUserId ?? lead.assigned_to_user_id,
+        expectedPreviousOwnerUserId: data.fromCounsellorUserId ?? previousOwnerId,
         expectedActorUserId: data.expectedActorUserId ?? null,
       });
       result.assigned += 1;
+      reassignedCountsByUser[assigneeUserId] =
+        (reassignedCountsByUser[assigneeUserId] ?? 0) + 1;
+      if (previousOwnerId && previousOwnerId !== assigneeUserId) {
+        removedCountsByUser[previousOwnerId] =
+          (removedCountsByUser[previousOwnerId] ?? 0) + 1;
+      }
     } catch (error) {
       const message = error instanceof AppError ? error.safeMessage : "Unable to assign this lead.";
       result.skipped.push({ leadId, reason: message });
@@ -836,6 +846,25 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
     operation_batch_id: operationBatchId,
     reason: operatorReason ?? firstAssignReason,
   });
+
+  if (result.assigned > 0) {
+    const { scheduleDurableNotificationFlush } = await import(
+      "@/server/services/notifications/admissions-events"
+    );
+    await scheduleDurableNotificationFlush(async () => {
+      const { notifyBulkLeadAssignmentSummary } = await import(
+        "@/server/services/notifications/lead-operational-notifications"
+      );
+      await notifyBulkLeadAssignmentSummary({
+        institutionId,
+        operationBatchId,
+        actorUserId: ctx.session.user.id,
+        assignedCountsByUser,
+        reassignedCountsByUser,
+        removedCountsByUser,
+      });
+    });
+  }
 
   return result;
 }
@@ -1035,7 +1064,7 @@ export async function listAssignmentHistoryPage(
   let base: any = supabase
     .from("admission_lead_assignment_events")
     .select(
-      `*,
+      `id, institution_id, lead_id, operation_batch_id, event_type, performed_at, reason, admin_remarks, performed_by, previous_owner_user_id, new_owner_user_id,
       performer:users!admission_lead_assignment_events_performed_by_fkey ( full_name ),
       previous_owner:users!admission_lead_assignment_events_previous_owner_user_id_fkey ( full_name ),
       new_owner:users!admission_lead_assignment_events_new_owner_user_id_fkey ( full_name ),
@@ -1194,12 +1223,20 @@ export async function getAssignmentHistoryFilterOptions(): Promise<AssignmentHis
 
 export async function listRecentAssignmentHistory(
   limit = 100,
+  eventType?: "LEAD_ASSIGNED" | "LEAD_REASSIGNED",
 ): Promise<AdmissionLeadAssignmentEvent[]> {
   requireConfigured();
   await requireAdmissionsLeadOpsManager();
+  const reassignmentStatus =
+    eventType === "LEAD_REASSIGNED"
+      ? "REASSIGNED"
+      : eventType === "LEAD_ASSIGNED"
+        ? "INITIAL_ASSIGNED"
+        : "ALL";
   const page = await listAssignmentHistoryPage({
     page: 1,
     pageSize: Math.min(Math.max(limit, 1), 100),
+    reassignmentStatus,
   });
   return page.rows;
 }

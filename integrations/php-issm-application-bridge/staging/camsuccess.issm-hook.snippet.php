@@ -1,13 +1,16 @@
 <?php
 /**
- * DEPRECATED for current client scope (website LEAD capture only).
+ * PAID ADMISSION FORM -> APPLICATIONS DIRECTLY (camsuccess.php RC111 hook)
  * ---------------------------------------------------------------------------
- * Do NOT install this on camsuccess.php for lead capture.
- * Leads are forwarded once from applicationprocess.php (pre-pay) via
- * integrations/php-issm-website-lead-bridge/ — payment callbacks must stay
- * unchanged and must not create a second CRM lead.
+ * Place inside `if ($decruyptResponse['resc'] == 'RC111')` in `camsuccess.php`
+ * after local `applied_students` and `Registered_Student_List` upsert succeeds.
  *
- * Kept for historical Applications-API experiments only.
+ * Rules enforced:
+ * - Only verified RC111 gateway callbacks are forwarded to Applications API.
+ * - Creates/reconciles Applicant + Application directly in ISSM-OS Applications.
+ * - Links an existing open Lead if one matches safely; NEVER creates an artificial Lead.
+ * - Idempotent on Camspay `trxnid` (`$applicationRefNo`) so repeated callbacks never create duplicate applications.
+ * - Do NOT install on `camfailure.php` (unpaid/failed payments must never be marked PAID).
  */
 
 // === BEGIN ISSM BRIDGE HOOK (camsuccess staging, RC111 only) ================
@@ -34,6 +37,10 @@
 //     'payment_status' => 'captured',
 //     'amount_paid' => (string) ($decruyptResponse['amount'] ?? ''),
 //     'camspay_status_code' => (string) ($decruyptResponse['resc'] ?? ''),
+//     'camspay_ref' => (string) ($decruyptResponse['camspayrefno'] ?? ''),
+//     'bank_ref_no' => (string) ($decruyptResponse['banktrxnrefno'] ?? ''),
+//     'payment_type' => (string) ($decruyptResponse['trxnpt'] ?? ''),
+//     'transaction_date' => (string) ($decruyptResponse['req']['reqdt'] ?? ''),
 // ];
 //
 // try {

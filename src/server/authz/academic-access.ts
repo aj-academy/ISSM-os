@@ -17,6 +17,7 @@ import {
   type SessionUser,
 } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
 import { institutionCivilToday } from "@/server/services/timetable/timezone";
 import { hasAnyRole, isGlobalSuperAdminRole, hasModuleAdminFor } from "@/types/roles";
 import type { CoordinatorScope, FacultyAssignment, StudentAcademicEnrolment } from "@/types/academic-mapping";
@@ -53,10 +54,16 @@ export async function assertStudentHasActiveEnrolment(studentProfileId: string) 
   return enrolment;
 }
 
-/** Request-scoped memoization of the caller's ACTIVE faculty assignments. */
+/** Request-scoped memoization of the caller's ACTIVE faculty assignments (scoped to selected campus). */
 export const getFacultyAssignmentsFromSession = cache(async () => {
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
+  let campusId: string | null = null;
+  try {
+    campusId = await resolveActorCampusIdForSession(session);
+  } catch {
+    campusId = null;
+  }
   const { data: profile } = await supabase
     .from("faculty_profiles")
     .select("id")
@@ -65,18 +72,26 @@ export const getFacultyAssignmentsFromSession = cache(async () => {
   if (!profile) {
     return [] as FacultyAssignment[];
   }
-  const { data, error } = await supabase
+  let query = supabase
     .from("faculty_assignments")
-    .select(FACULTY_ASSIGNMENT_SELECT)
+    .select(
+      campusId
+        ? `${FACULTY_ASSIGNMENT_SELECT}, sections!inner(campus_id)`
+        : FACULTY_ASSIGNMENT_SELECT,
+    )
     .eq("faculty_profile_id", profile.id)
     .eq("institution_id", session.user.institution_id)
     .eq("status", "ACTIVE")
     .order("updated_at", { ascending: false })
     .limit(200);
+  if (campusId) {
+    query = query.eq("sections.campus_id", campusId);
+  }
+  const { data, error } = await query;
   if (error) {
     throw new AppError("INTERNAL_ERROR");
   }
-  return (data ?? []) as FacultyAssignment[];
+  return (data ?? []) as unknown as FacultyAssignment[];
 });
 
 export async function assertFacultyAssignmentAccess(assignmentId: string) {
@@ -191,13 +206,52 @@ export async function assertFacultyStudentAccess(studentProfileId: string) {
     return assertStudentHasActiveEnrolment(studentProfileId);
   }
   const enrolment = await assertStudentHasActiveEnrolment(studentProfileId);
-  await assertFacultySectionAccess({
-    programmeId: enrolment.programme_id,
-    batchId: enrolment.batch_id,
-    semesterId: enrolment.semester_id,
-    sectionId: enrolment.section_id,
-  });
-  return enrolment;
+
+  // Subject faculty mapping
+  const assignments = await getFacultyAssignmentsFromSession();
+  const subjectAllowed = assignments.some(
+    (row) =>
+      row.programme_id === enrolment.programme_id &&
+      row.batch_id === enrolment.batch_id &&
+      row.semester_id === enrolment.semester_id &&
+      row.section_id === enrolment.section_id,
+  );
+  if (subjectAllowed) return enrolment;
+
+  const supabase = await createAuthenticatedServerClient();
+
+  // Class teacher of the student's ACTIVE section
+  const { data: classTeacher } = await supabase
+    .from("section_class_teacher_assignments")
+    .select("id")
+    .eq("faculty_user_id", session.user.id)
+    .eq("section_id", enrolment.section_id)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+  if (classTeacher) return enrolment;
+
+  // Mentor of the student's ACTIVE house
+  const { data: houseAssign } = await supabase
+    .from("student_house_assignments")
+    .select("house_id")
+    .eq("student_profile_id", studentProfileId)
+    .eq("institution_id", session.user.institution_id)
+    .eq("status", "ACTIVE")
+    .maybeSingle();
+  if (houseAssign?.house_id) {
+    const { data: mentor } = await supabase
+      .from("academic_house_mentor_assignments")
+      .select("id")
+      .eq("house_id", houseAssign.house_id)
+      .eq("faculty_user_id", session.user.id)
+      .eq("institution_id", session.user.institution_id)
+      .eq("status", "ACTIVE")
+      .maybeSingle();
+    if (mentor) return enrolment;
+  }
+
+  throw new AppError("FORBIDDEN", "You are not assigned to this student.");
 }
 
 export async function loadCoordinatorScopes(session: SessionUser): Promise<CoordinatorScope[]> {

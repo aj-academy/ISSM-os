@@ -118,3 +118,17 @@ export type MasterOption = {
   label: string;
   programmeId?: string;
 };
+
+export type DeletedAcademicSetupRecord = {
+  id: string;
+  entity: string;
+  category: string;
+  name: string;
+  code: string | null;
+  campusId: string | null;
+  campusName: string | null;
+  deletedAt: string;
+  deletedBy: string | null;
+  deletedByName: string | null;
+  deletionReason: string | null;
+};

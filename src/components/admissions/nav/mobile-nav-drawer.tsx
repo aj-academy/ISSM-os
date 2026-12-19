@@ -98,7 +98,7 @@ export function AdmissionsMobileNavDrawer({
           </div>
           <button
             type="button"
-            className="issm-adm-focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--issm-radius-control)] border border-[var(--issm-line)]"
+            className="issm-adm-focus-ring inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-[var(--issm-radius-control)] border border-[var(--issm-line)] text-[var(--issm-navy)] transition-colors hover:border-[var(--issm-brand)] hover:bg-[var(--issm-brand-soft)] hover:text-[var(--issm-brand)] active:border-[var(--issm-brand)] active:bg-[var(--issm-brand)] active:text-white"
             aria-label="Close navigation"
             onClick={onClose}
           >

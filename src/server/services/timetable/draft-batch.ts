@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { logger } from "@/lib/logger/logger";
 import {
   validateWeeklyDraftBatch,
   type WeeklyDraftAssignment,
@@ -21,6 +22,21 @@ import type { IsoWeekday } from "@/types/timetable";
 
 const ENTRY_CHUNK = 100;
 
+export function isMissingDraftBatchRpcError(error: {
+  code?: string | null;
+  message?: string | null;
+}) {
+  const code = String(error.code ?? "").trim();
+  const message = String(error.message ?? "");
+  if (code === "PGRST202") {
+    return message === "" || /save_timetable_draft_batch/i.test(message);
+  }
+  if (code === "42883") {
+    return /save_timetable_draft_batch/i.test(message);
+  }
+  return /could not find the function\s+public\.save_timetable_draft_batch\b/i.test(message);
+}
+
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "Database is not configured.");
@@ -39,23 +55,25 @@ async function loadBatchContext(sectionId: string, changes: WeeklyDraftChange[])
   const session = await requireTimetableManager();
   const institutionId = session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
-  const assignments: WeeklyDraftAssignment[] = [];
-
-  for (const change of changes) {
-    const assignment = await loadAssignableFacultyAssignment(change.facultyAssignmentId, institutionId);
-    await assertAssignmentManageable(assignment);
-    await assertAssignmentReadyForTimetable(assignment, institutionId);
-    if (assignment.section_id !== sectionId) {
-      throw new AppError("VALIDATION_ERROR", "Every period must belong to the selected section.");
-    }
-    assignments.push({
-      id: assignment.id,
-      sectionId: assignment.section_id,
-      facultyProfileId: assignment.faculty_profile_id,
-      subjectId: assignment.subject_id,
-      status: assignment.status,
-    });
-  }
+  const uniqueAssignmentIds = [...new Set(changes.map((change) => change.facultyAssignmentId))];
+  const loadedAssignments = await Promise.all(
+    uniqueAssignmentIds.map(async (facultyAssignmentId) => {
+      const assignment = await loadAssignableFacultyAssignment(facultyAssignmentId, institutionId);
+      await assertAssignmentManageable(assignment);
+      await assertAssignmentReadyForTimetable(assignment, institutionId);
+      if (assignment.section_id !== sectionId) {
+        throw new AppError("VALIDATION_ERROR", "Every period must belong to the selected section.");
+      }
+      return {
+        id: assignment.id,
+        sectionId: assignment.section_id,
+        facultyProfileId: assignment.faculty_profile_id,
+        subjectId: assignment.subject_id,
+        status: assignment.status,
+      } satisfies WeeklyDraftAssignment;
+    }),
+  );
+  const assignments: WeeklyDraftAssignment[] = loadedAssignments;
 
   const facultyIds = [...new Set(assignments.map((row) => row.facultyProfileId))];
   const { data: sectionAssignments, error: sectionError } = await supabase
@@ -166,20 +184,21 @@ export async function saveTimetableDraftBatch(input: unknown) {
         "A published class already occupies one of these periods. Nothing was saved.",
       );
     }
-    if (message.includes("TIMETABLE_SLOT_CONFLICT") || message.includes("TIMETABLE_CONFLICT")) {
+    if (
+      error.code === "23P01" ||
+      message.includes("TIMETABLE_SLOT_CONFLICT") ||
+      message.includes("TIMETABLE_CONFLICT")
+    ) {
       throw new AppError("CONFLICT", "A period conflict was found. Nothing was saved.");
     }
-    if (message.includes("TIMETABLE_FORBIDDEN")) {
+    if (error.code === "42501" || message.includes("TIMETABLE_FORBIDDEN")) {
       throw new AppError("FORBIDDEN", "You cannot change the timetable.");
     }
-    if (
-      message.includes("save_timetable_draft_batch") ||
-      error.code === "PGRST202" ||
-      message.includes("Could not find the function")
-    ) {
+    if (isMissingDraftBatchRpcError(error)) {
+      logger.error("save_timetable_draft_batch RPC missing; refusing unprotected fallback");
       throw new AppError(
         "VALIDATION_ERROR",
-        "Batch save is not installed on this database yet. No periods were saved.",
+        "Timetable concurrency protection (save_timetable_draft_batch) is not installed on this database yet. No periods were saved.",
       );
     }
     throw new AppError("VALIDATION_ERROR", "The timetable draft could not be saved. No periods were saved.");

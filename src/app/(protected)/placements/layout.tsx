@@ -36,6 +36,7 @@ export default async function PlacementsLayout({ children }: { children: ReactNo
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
       module="PLACEMENTS"
+      authorizedModules={session.authorizedModules}
       suppressPageTitle
     >
       {children}

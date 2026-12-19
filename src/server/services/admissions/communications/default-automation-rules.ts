@@ -89,7 +89,7 @@ export async function ensureDefaultAdmissionsAutomationRules(
       eventType: rule.eventType,
       channel: "EMAIL",
       recipientType: rule.recipientType,
-      conditions: { default_rule_key: rule.key },
+      conditions: { ...rule.conditions, default_rule_key: rule.key },
     });
     if (!normalized.ok) {
       skipped.push(rule.key);
@@ -104,7 +104,7 @@ export async function ensureDefaultAdmissionsAutomationRules(
       recipient_type: rule.recipientType,
       conditions: normalized.conditions,
       delay_seconds: rule.delaySeconds ?? 0,
-      enabled: true,
+      enabled: rule.enabled ?? true,
       created_by: ctx.session.user.id,
       updated_by: ctx.session.user.id,
     });

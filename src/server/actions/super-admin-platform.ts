@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { resendPlatformUserInvitation } from "@/server/services/global-admin/invite";
 import { isOsModule, type OsModule } from "@/lib/modules/catalog";
 import { isAppError, toSafeClientError } from "@/lib/errors/app-error";
 import {
@@ -11,6 +12,7 @@ import {
   listPlatformUsers,
   revokeModuleAccess,
   reassignUserCampus,
+  syncUserCampusMemberships,
   revokeModuleAdmin,
   setPlatformUserStatus,
   type ModuleAdminRow,
@@ -33,6 +35,26 @@ function revalidateSuperAdmin() {
   revalidatePath("/super-admin/module-access");
   revalidatePath("/super-admin/admins");
   revalidatePath("/super-admin/dashboard");
+}
+
+function revalidateCampusDependentLayouts() {
+  revalidatePath("/academics", "layout");
+  revalidatePath("/coordinator", "layout");
+  revalidatePath("/faculty", "layout");
+  revalidatePath("/placements", "layout");
+}
+
+/** GSA-only resend; errors stay visible to the UI for an honest toast. */
+export async function resendPlatformUserInvitationAction(
+  userId: string,
+): Promise<SuperAdminActionResult<{ message: string }>> {
+  try {
+    const data = await resendPlatformUserInvitation(userId);
+    revalidateSuperAdmin();
+    return { ok: true, data };
+  } catch (error) {
+    return fail(error);
+  }
 }
 
 export async function listPlatformUsersAction(): Promise<
@@ -126,6 +148,28 @@ export async function reassignUserCampusAction(input: {
   try {
     await reassignUserCampus(input);
     revalidateSuperAdmin();
+    revalidateCampusDependentLayouts();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function syncUserCampusMembershipsAction(input: {
+  userId: string;
+  campusIds: string[];
+  module?: string;
+}): Promise<SuperAdminActionResult> {
+  try {
+    const targetModule = input.module && isOsModule(input.module) ? input.module : "ACADEMICS";
+    await syncUserCampusMemberships({
+      userId: input.userId,
+      campusIds: input.campusIds,
+      mode: "replace",
+      module: targetModule,
+    });
+    revalidateSuperAdmin();
+    revalidateCampusDependentLayouts();
     return { ok: true, data: undefined };
   } catch (error) {
     return fail(error);

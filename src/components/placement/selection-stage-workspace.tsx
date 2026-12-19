@@ -853,8 +853,8 @@ export function SelectionStageWorkspace({
                     <input type="checkbox" name="allowCompanyShortlist" value="true" />
                     Allow company-shortlist create for unknown candidates
                   </label>
-                  <Button type="submit" disabled={importPending}>
-                    {importPending ? "Importing…" : "Import CSV"}
+                  <Button type="submit" disabled={importPending} loading={importPending} loadingLabel="Importing…">
+                    Import CSV
                   </Button>
                   {importResult && !importResult.ok ? (
                     <PlacementFeedback ok={false} message={importResult.message} />
@@ -999,8 +999,8 @@ function CreateStageModal({
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="submit" disabled={!configured || pending}>
-            {pending ? "Saving..." : "Add Stage"}
+          <Button type="submit" disabled={!configured || pending} loading={pending} loadingLabel="Saving...">
+            Add Stage
           </Button>
         </PlacementModalFooter>
       </form>
@@ -1107,8 +1107,8 @@ function GenerateCandidatesModal({
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending}>
-            {pending ? "Adding…" : "Add students"}
+          <Button type="submit" disabled={pending} loading={pending} loadingLabel="Adding…">
+            Add students
           </Button>
         </PlacementModalFooter>
       </form>
@@ -1255,8 +1255,8 @@ function DecisionModal({
           <Button type="button" variant="outline" onClick={onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending}>
-            {pending ? "Saving…" : "Save decision"}
+          <Button type="submit" disabled={pending} loading={pending} loadingLabel="Saving…">
+            Save decision
           </Button>
         </PlacementModalFooter>
       </form>

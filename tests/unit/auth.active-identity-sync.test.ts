@@ -40,9 +40,12 @@ describe("cross-tab active auth identity sync", () => {
     expect(guard).toContain("broadcastActiveAuthUser(renderedUserId)");
     expect(guard).toContain("getCurrentAuthUserIdAction");
     expect(guard).toContain('window.addEventListener("storage"');
-    expect(guard).toContain('window.addEventListener("focus"');
+    expect(guard).not.toContain('window.addEventListener("focus"');
     expect(guard).toContain('document.addEventListener("visibilitychange"');
+    // Explicit user action only — auto-reload caused multi-tab ping-pong.
     expect(guard).toContain("window.location.reload()");
+    expect(guard).toContain("blockForStaleIdentity");
+    expect(guard).toContain("skipAnnounce");
     expect(signOut).toContain("broadcastActiveAuthUser(null)");
     expect(authActions).toContain("export async function getCurrentAuthUserIdAction");
   });
@@ -56,6 +59,8 @@ describe("cross-tab active auth identity sync", () => {
     const counsellorCtx = {
       session: { user: { id: COUNSELLOR_ID, institution_id: "inst-1" }, roles: [], moduleRoles: [] },
       canManageLeadOps: false,
+      canAssignLeads: false,
+      canViewUnassignedLeads: false,
     } as unknown as Ctx;
 
     expect(() => assertLeadAssignmentActorMatchesSession(counsellorCtx, ADMIN_ID)).toThrow(AppError);
@@ -70,6 +75,8 @@ describe("cross-tab active auth identity sync", () => {
     const otherAdminCtx = {
       session: { user: { id: OTHER_ADMIN_ID, institution_id: "inst-1" }, roles: [], moduleRoles: [] },
       canManageLeadOps: true,
+      canAssignLeads: true,
+      canViewUnassignedLeads: true,
     } as unknown as Ctx;
 
     try {

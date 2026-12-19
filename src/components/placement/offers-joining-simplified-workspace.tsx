@@ -95,6 +95,7 @@ import {
   summarizeOffersJoiningCommandCenter,
   type OffersJoiningTaskView,
 } from "@/lib/placement/offers-joining-display";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import {
   buildPlacementWorkflow,
   placementCurrentStage,
@@ -809,7 +810,7 @@ function ManagePlacementModal({
                   </p>
                   {row.offer_letter_uploaded_at ? (
                     <p className="mt-0.5 text-xs text-[#627D98]">
-                      Uploaded {new Date(row.offer_letter_uploaded_at).toLocaleDateString()}
+                      Uploaded {formatDisplayDate(row.offer_letter_uploaded_at)}
                     </p>
                   ) : null}
                 </div>
@@ -907,8 +908,8 @@ function ManagePlacementModal({
                   variant="outline"
                   size="sm"
                   disabled={letterReceivedPending || anyPending}
-                >
-                  {letterReceivedPending ? "Recording…" : "Mark as Received"}
+                 loading={letterReceivedPending} loadingLabel="Recording…">
+                  Mark as Received
                 </Button>
                 <SectionActionFeedback result={letterReceivedState} />
               </form>
@@ -1026,7 +1027,7 @@ function ManagePlacementModal({
                 </ToneBadge>
                 {row.student_decision_at ? (
                   <span className="text-xs text-[#627D98]">
-                    {new Date(row.student_decision_at).toLocaleDateString()}
+                    {formatDisplayDate(row.student_decision_at)}
                   </span>
                 ) : null}
               </div>
@@ -1064,8 +1065,8 @@ function ManagePlacementModal({
             <form data-issm-confirm="save" action={createJoinAction}>
               <input type="hidden" name="driveId" value={row.drive_id} />
               <input type="hidden" name="offerId" value={row.offer_id ?? ""} />
-              <Button type="submit" disabled={createJoinPending}>
-                {createJoinPending ? "Creating…" : "Create joining"}
+              <Button type="submit" disabled={createJoinPending} loading={createJoinPending} loadingLabel="Creating…">
+                Create joining
               </Button>
             </form>
           ) : null}
@@ -1190,15 +1191,15 @@ function ManagePlacementModal({
           Close
         </Button>
         {step === "offer" && isActionable && !row.offer_id ? (
-          <Button type="submit" form="offer-create-form" disabled={createOfferPending || anyPending}>
-            {createOfferPending ? "Saving…" : "Save Draft"}
+          <Button type="submit" form="offer-create-form" disabled={createOfferPending || anyPending} loading={createOfferPending} loadingLabel="Saving…">
+            Save Draft
           </Button>
         ) : null}
         {step === "offer" &&
         (row.offer_status === "DRAFT" || row.offer_status === "READY_TO_PUBLISH") &&
         !isReadOnly ? (
-          <Button type="submit" form="offer-draft-form" disabled={updateDraftPending || anyPending}>
-            {updateDraftPending ? "Saving…" : "Save Draft"}
+          <Button type="submit" form="offer-draft-form" disabled={updateDraftPending || anyPending} loading={updateDraftPending} loadingLabel="Saving…">
+            Save Draft
           </Button>
         ) : null}
         {step === "offer" && workflow.steps.find((item) => item.id === "letter")?.visual !== "blocked" ? (

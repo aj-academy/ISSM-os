@@ -23,7 +23,7 @@ export function VendorForgotForm() {
     <form action={formAction} className="text-left">
       {recoveryError ? (
         <p className="notice mb-3 text-[11px] text-destructive" role="alert">
-          This reset link is invalid or has expired. Request a new password reset below.
+          This password reset link is invalid or has expired. Please request a new link.
         </p>
       ) : null}
       <div className="issm-field">
@@ -38,8 +38,8 @@ export function VendorForgotForm() {
           {state.message}
         </p>
       ) : null}
-      <Button type="submit" className="h-11 w-full" disabled={pending}>
-        {pending ? "Sending..." : "Send reset link"}
+      <Button type="submit" className="h-11 w-full" disabled={pending} loading={pending} loadingLabel="Sending...">
+        Send reset link
       </Button>
       <p className="mt-4 text-center text-[11px]">
         <Link href="/vendor/login" className="font-bold text-[var(--issm-brand-dark)]">

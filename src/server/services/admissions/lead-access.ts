@@ -3,63 +3,70 @@ import "server-only";
 import { AppError } from "@/lib/errors/app-error";
 import type { AdmissionsAccessContext } from "@/server/authz/admissions";
 
+type LeadVisibilityCtx = Pick<
+  AdmissionsAccessContext,
+  "canViewUnassignedLeads" | "session" | "admissionsRole"
+>;
+
 /**
- * Canonical counsellor lead isolation.
+ * Canonical lead portfolio isolation.
  *
- * Lead-ops managers (Admissions Admin / Manager / module admin / GSA) may access
- * all institution-authorized leads — unless the account's active staff membership
- * is COUNSELLOR (forced assignment scope; see requireAdmissionsUser).
- *
- * Non–lead-ops readers may access only leads where `assigned_to_user_id` matches
- * the authenticated session user. Unassigned leads are lead-ops only.
- * Fail closed: missing/unknown assignment never grants access.
+ * - Unassigned leads: Super Admin / Admissions Admin / Admissions Manager
+ *   (`canViewUnassignedLeads`).
+ * - Assigned leads: those portfolio roles institution-wide; everyone else only
+ *   when assignee matches.
+ * - Officers / reviewers do NOT receive institution-wide assigned portfolio browse.
+ * - Imported-by / created-by never grants visibility.
+ * Fail closed: missing/unknown assignment never grants access for non-portfolio roles.
  */
 export function canAccessAssignedLead(
-  ctx: Pick<AdmissionsAccessContext, "canManageLeadOps" | "session" | "admissionsRole">,
+  ctx: LeadVisibilityCtx,
   assignedToUserId: string | null | undefined,
 ): boolean {
-  // Belt-and-suspenders: COUNSELLOR staff role never receives institution-wide lead access.
-  if (ctx.admissionsRole === "COUNSELLOR" || !ctx.canManageLeadOps) {
-    return Boolean(assignedToUserId) && assignedToUserId === ctx.session.user.id;
-  }
-  return true;
+  if (ctx.canViewUnassignedLeads) return true;
+  const assigned = assignedToUserId ?? null;
+  if (assigned == null) return false;
+  return assigned === ctx.session.user.id;
 }
 
 export function assertCanAccessAssignedLead(
-  ctx: Pick<AdmissionsAccessContext, "canManageLeadOps" | "session" | "admissionsRole">,
+  ctx: LeadVisibilityCtx,
   assignedToUserId: string | null | undefined,
   notFoundMessage = "Lead was not found.",
 ): void {
   if (canAccessAssignedLead(ctx, assignedToUserId)) return;
-  // Hide existence of out-of-scope leads from counsellors (no enumeration).
+  // Hide existence of out-of-scope leads (no enumeration).
   throw new AppError("NOT_FOUND", notFoundMessage);
 }
 
-function mustForceCounsellorScope(
-  ctx: Pick<AdmissionsAccessContext, "canManageLeadOps" | "admissionsRole">,
-): boolean {
-  return ctx.admissionsRole === "COUNSELLOR" || !ctx.canManageLeadOps;
+function mustForcePortfolioScope(ctx: LeadVisibilityCtx): boolean {
+  return !ctx.canViewUnassignedLeads;
 }
 
-/** Force counsellor list/search scope onto the current assignee. */
+/** Force non-portfolio list scope onto the current assignee. */
 export function resolveCounsellorListOwnerFilter(
-  ctx: Pick<AdmissionsAccessContext, "canManageLeadOps" | "session" | "admissionsRole">,
+  ctx: LeadVisibilityCtx,
   requestedAssignedToUserId?: string | null,
 ): { forcedOwnerId: string | null; rejectUnassignedQueue: boolean } {
-  if (!mustForceCounsellorScope(ctx)) {
+  if (mustForcePortfolioScope(ctx)) {
     return {
-      forcedOwnerId: requestedAssignedToUserId ?? null,
-      rejectUnassignedQueue: false,
+      forcedOwnerId: ctx.session.user.id,
+      rejectUnassignedQueue: true,
     };
   }
   return {
-    forcedOwnerId: ctx.session.user.id,
-    rejectUnassignedQueue: true,
+    forcedOwnerId: requestedAssignedToUserId ?? null,
+    rejectUnassignedQueue: false,
   };
 }
 
 export function isCounsellorLeadScoped(
-  ctx: Pick<AdmissionsAccessContext, "canManageLeadOps" | "admissionsRole">,
+  ctx: Pick<AdmissionsAccessContext, "canViewUnassignedLeads" | "admissionsRole">,
 ): boolean {
-  return mustForceCounsellorScope(ctx);
+  return !ctx.canViewUnassignedLeads;
+}
+
+/** True when the caller must not see or count unassigned leads. */
+export function mustHideUnassignedLeads(ctx: LeadVisibilityCtx): boolean {
+  return !ctx.canViewUnassignedLeads;
 }

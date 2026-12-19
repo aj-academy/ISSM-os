@@ -422,8 +422,8 @@ function ActivateButton({ id }: { id: string }) {
         type="submit"
         className={PLACEMENT_ROW_ACTION}
         disabled={pending}
-      >
-        {pending ? "Working..." : "Activate"}
+       loading={pending} loadingLabel="Working...">
+        Activate
       </Button>
       {result && !result.ok ? <p className="mt-1 text-xs text-destructive">{result.message}</p> : null}
     </form>

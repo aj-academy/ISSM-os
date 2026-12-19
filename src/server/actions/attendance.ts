@@ -66,72 +66,56 @@ export type AttendanceActionResult =
 
 
 
-const PATHS = [
-
+const FACULTY_PATHS = [
+  "/faculty/attendance",
+  "/faculty/class-students",
+  "/faculty",
   "/academics/faculty/attendance",
-
+  "/academics/faculty/class-students",
   "/academics/faculty",
-
-  "/academics/coordinator/attendance",
-
-  "/academics/coordinator",
-
-  "/academics/admin/attendance",
-
-  "/academics/student/attendance",
-
 ];
 
+const BROAD_PATHS = [
+  ...FACULTY_PATHS,
+  "/coordinator/attendance",
+  "/coordinator",
+  "/academics/coordinator/attendance",
+  "/academics/coordinator",
+  "/academics/admin/attendance",
+  "/student/attendance",
+  "/academics/student/attendance",
+];
 
-
-function revalidateAttendance(sessionId?: string) {
-
-  for (const path of PATHS) revalidatePath(path);
-
+function revalidateAttendance(
+  sessionId?: string,
+  scope: "faculty" | "broad" = "broad",
+) {
+  const paths = scope === "faculty" ? FACULTY_PATHS : BROAD_PATHS;
+  for (const path of paths) revalidatePath(path);
   if (sessionId) {
-
+    revalidatePath(`/faculty/attendance/session/${sessionId}`);
     revalidatePath(`/academics/faculty/attendance/session/${sessionId}`);
-
   }
-
 }
 
-
-
 async function run(
-
   label: string,
-
   work: () => Promise<{ sessionId?: string; requestId?: string } | void>,
-
+  scope: "faculty" | "broad" = "broad",
 ): Promise<AttendanceActionResult> {
-
   try {
-
     const result = await work();
-
     const sessionId = result && "sessionId" in result ? result.sessionId : undefined;
-
     const requestId = result && "requestId" in result ? result.requestId : undefined;
-
-    revalidateAttendance(sessionId);
-
+    revalidateAttendance(sessionId, scope);
     return { ok: true, message: label, sessionId, requestId };
-
   } catch (error) {
-
     const safe = toSafeClientError(error);
-
     if (safe.code === "INTERNAL_ERROR") {
-
       logger.error("Attendance action failed", { label });
-
     }
-
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
-
   }
-
 }
 
 
@@ -164,130 +148,84 @@ export async function openTwiceDailyAttendanceAction(input: {
 
   }
 
-  return run("Attendance session ready.", async () => {
-
-    const session = await openOrCreateTwiceDailySession(parsed.data);
-
-    return { sessionId: session.id };
-
-  });
-
+  return run(
+    "Attendance session ready.",
+    async () => {
+      const session = await openOrCreateTwiceDailySession(parsed.data);
+      return { sessionId: session.id };
+    },
+    "faculty",
+  );
 }
-
-
 
 export async function openPeriodWiseAttendanceAction(input: {
-
   attendanceDate: string;
-
   timetableEntryId: string;
-
   facultyAssignmentId: string;
-
 }): Promise<AttendanceActionResult> {
-
   const parsed = openPeriodWiseSessionSchema.safeParse(input);
-
   if (!parsed.success) {
-
     return {
-
       ok: false,
-
       message: "Invalid period attendance session.",
-
       fieldErrors: zodFieldErrors(parsed.error),
-
     };
-
   }
-
-  return run("Attendance session ready.", async () => {
-
-    const session = await openOrCreatePeriodWiseSession(parsed.data);
-
-    return { sessionId: session.id };
-
-  });
-
+  return run(
+    "Attendance session ready.",
+    async () => {
+      const session = await openOrCreatePeriodWiseSession(parsed.data);
+      return { sessionId: session.id };
+    },
+    "faculty",
+  );
 }
-
-
 
 export async function saveAttendanceDraftAction(input: {
-
   sessionId: string;
-
   marks: Array<{
-
     studentProfileId: string;
-
     studentEnrolmentId: string;
-
     status: "PRESENT" | "ABSENT" | "OD";
-
   }>;
-
 }): Promise<AttendanceActionResult> {
-
   const parsed = saveAttendanceDraftSchema.safeParse(input);
-
   if (!parsed.success) {
-
     return {
-
       ok: false,
-
       message: "Could not save draft.",
-
       fieldErrors: zodFieldErrors(parsed.error),
-
     };
-
   }
-
-  return run("Draft attendance saved.", async () => {
-
-    await saveAttendanceDraftMarks(parsed.data);
-
-    return { sessionId: parsed.data.sessionId };
-
-  });
-
+  return run(
+    "Draft attendance saved.",
+    async () => {
+      await saveAttendanceDraftMarks(parsed.data);
+      return { sessionId: parsed.data.sessionId };
+    },
+    "faculty",
+  );
 }
 
-
-
 export async function submitAttendanceAction(input: {
-
   sessionId: string;
-
 }): Promise<AttendanceActionResult> {
-
   const parsed = submitAttendanceSessionSchema.safeParse(input);
-
   if (!parsed.success) {
-
     return {
-
       ok: false,
-
       message: "Could not submit attendance.",
-
       fieldErrors: zodFieldErrors(parsed.error),
-
     };
-
   }
-
-  return run("Attendance submitted.", async () => {
-
-    await submitAttendanceSessionComplete(parsed.data.sessionId);
-
-    return { sessionId: parsed.data.sessionId };
-
-  });
-
+  return run(
+    "Attendance submitted.",
+    async () => {
+      await submitAttendanceSessionComplete(parsed.data.sessionId);
+      return { sessionId: parsed.data.sessionId };
+    },
+    "broad",
+  );
 }
 
 
@@ -430,14 +368,14 @@ export async function markSessionNotConductedAction(input: {
 
   }
 
-  return run("Class marked as not conducted.", async () => {
-
-    const row = await markPeriodSessionNotConducted(parsed.data);
-
-    return { sessionId: row.id };
-
-  });
-
+  return run(
+    "Class marked as not conducted.",
+    async () => {
+      const row = await markPeriodSessionNotConducted(parsed.data);
+      return { sessionId: row.id };
+    },
+    "faculty",
+  );
 }
 
 

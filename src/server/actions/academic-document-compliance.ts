@@ -81,6 +81,7 @@ export async function upsertAcademicDocumentRequirementAction(formData: FormData
     batchId: emptyUuid(formData.get("batchId")),
     semesterId: emptyUuid(formData.get("semesterId")),
     sectionId: emptyUuid(formData.get("sectionId")),
+    studentProfileId: emptyUuid(formData.get("studentProfileId")),
     dueAt: String(formData.get("dueAt") ?? "") || null,
     allowedMimeTypes,
     maxFileSizeBytes: Number(formData.get("maxFileSizeBytes") || ACADEMIC_DOCUMENTS_MAX_FILE_SIZE_BYTES),

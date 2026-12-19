@@ -530,8 +530,8 @@ export function AdmissionsMetTestEditor({
                     setError(nextMessage);
                     report({ ok: false, message: nextMessage });
                   }}
-                >
-                  {savePending ? "Saving…" : "Save questions"}
+                 loading={savePending} loadingLabel="Saving…">
+                  Save questions
                 </Button>
               </form>
               <form

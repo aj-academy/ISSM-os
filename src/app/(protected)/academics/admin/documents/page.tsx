@@ -1,4 +1,5 @@
 import { ComplianceHub } from "@/components/academic-document-compliance/compliance-hub";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { isLocalDemoPreviewEnabled } from "@/lib/academic/local-demo";
 import {
   parseComplianceHubTab,
@@ -7,6 +8,7 @@ import {
   parseComplianceTrackerQuery,
 } from "@/lib/academic/document-compliance-query";
 import { ACADEMIC_COMPLIANCE_HUB_TABS } from "@/types/academic-document-compliance";
+import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { loadComplianceHubPage } from "@/server/services/academic-document-compliance/workspace";
 
@@ -33,6 +35,15 @@ export default async function AdminDocumentsPage({
     queueQuery: parseComplianceQueueQuery({ ...params, tab: "queue" }),
     showRequirementsTab: true,
   });
+  const deskAuth = await resolveSoftDeskAuthStamp(session, { role: "MODULE_ADMIN" });
 
-  return <ComplianceHub {...data} localDemo={isLocalDemoPreviewEnabled()} />;
+  return (
+    <AcademicsDeskPageChrome title="Documents" backFallbackHref="/academics/admin">
+      <ComplianceHub
+        {...data}
+        localDemo={isLocalDemoPreviewEnabled()}
+        deskAuthKey={deskAuth.authKey}
+      />
+    </AcademicsDeskPageChrome>
+  );
 }

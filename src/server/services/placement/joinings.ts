@@ -20,6 +20,10 @@ import {
 import { requirePlacementOperator } from "@/server/authz/modules";
 import { requireRole } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import {
+  loadCampusRegisteredStudentIds,
+  resolvePlacementSelectedCampusContext,
+} from "@/server/services/placement/campus-scope";
 import type {
   PlacementJoining,
   PlacementJoiningStatus,
@@ -182,14 +186,25 @@ function mapStudentJoining(row: Record<string, unknown>): PlacementStudentJoinin
 }
 
 export async function listPlacementJoiningsForDrive(driveId: string) {
-  await requireJoiningManager();
+  const session = await requireJoiningManager();
   assertUuid(driveId, "Drive was not found.");
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("list_placement_joinings_for_drive", {
-    p_drive_id: driveId,
-  });
+  const [{ data, error }, { campusId }] = await Promise.all([
+    supabase.rpc("list_placement_joinings_for_drive", {
+      p_drive_id: driveId,
+    }),
+    resolvePlacementSelectedCampusContext(session, { supabase }),
+  ]);
   if (error) mapJoiningRpcError(error);
-  return ((data ?? []) as Record<string, unknown>[]).map(mapJoining);
+  const rows = ((data ?? []) as Record<string, unknown>[]).map(mapJoining);
+  if (!campusId || rows.length === 0) return rows;
+  const scope = await loadCampusRegisteredStudentIds(
+    supabase,
+    session.user.institution_id,
+    campusId,
+    driveId,
+  );
+  return rows.filter((row) => scope.studentIds.has(row.student_id));
 }
 
 export async function createPlacementJoining(input: unknown) {

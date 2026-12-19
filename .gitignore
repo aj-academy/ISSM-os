@@ -10,6 +10,8 @@ out
 # env / secrets
 .env
 .env.local
+.env.qa.local
+.env.storage-qa.local
 .env.development.local
 .env.test.local
 .env.production.local
@@ -77,3 +79,9 @@ data/local-demo/
 
 # QA logical snapshots (never commit)
 .qa-snapshots/
+
+scripts/qa/.collegedunia-retry-evidence.json
+
+# Client-specific capability grants (PII) — never commit
+scripts/qa/*.client-grant.local.sql
+scripts/qa/*-client-grant.local.sql

@@ -23,6 +23,10 @@ import {
   loadPlacementJourneyStudentDisplays,
 } from "@/server/services/placement/journey-student-display";
 import {
+  loadCampusScopedIdentityIds,
+  resolvePlacementSelectedCampusContext,
+} from "@/server/services/placement/campus-scope";
+import {
   type PlacementDrive,
   type PlacementEligibilityGeneration,
   type PlacementEligibilityRule,
@@ -151,6 +155,25 @@ export async function listEligibilityMasterOptions() {
   const session = await requireManager();
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
+  const { campusId } = await resolvePlacementSelectedCampusContext(session, { supabase });
+  let batchesReq = supabase
+    .from("batches")
+    .select("id, name, programme_id")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .order("name")
+    .limit(500);
+  let sectionsReq = supabase
+    .from("sections")
+    .select("id, name, batch_id, semester_id")
+    .eq("institution_id", institutionId)
+    .eq("status", "ACTIVE")
+    .order("name")
+    .limit(500);
+  if (campusId) {
+    batchesReq = batchesReq.eq("campus_id", campusId);
+    sectionsReq = sectionsReq.eq("campus_id", campusId);
+  }
   const [programmes, batches, semesters, sections, specializations] = await Promise.all([
     supabase
       .from("programmes")
@@ -159,13 +182,7 @@ export async function listEligibilityMasterOptions() {
       .eq("status", "ACTIVE")
       .order("name")
       .limit(500),
-    supabase
-      .from("batches")
-      .select("id, name, programme_id")
-      .eq("institution_id", institutionId)
-      .eq("status", "ACTIVE")
-      .order("name")
-      .limit(500),
+    batchesReq,
     supabase
       .from("semesters")
       .select("id, name, programme_id, sequence_no")
@@ -173,13 +190,7 @@ export async function listEligibilityMasterOptions() {
       .eq("status", "ACTIVE")
       .order("sequence_no")
       .limit(500),
-    supabase
-      .from("sections")
-      .select("id, name, batch_id, semester_id")
-      .eq("institution_id", institutionId)
-      .eq("status", "ACTIVE")
-      .order("name")
-      .limit(500),
+    sectionsReq,
     supabase
       .from("specializations")
       .select("id, name, code, programme_id")
@@ -343,6 +354,10 @@ export async function listPlacementEligibilityResults(driveId: string, query: El
   }
 
   const from = eligibilityResultOffset(query);
+  const { campusId, campusCode } = await resolvePlacementSelectedCampusContext(session, {
+    requireCode: true,
+    supabase,
+  });
   let request = supabase
     .from("placement_eligibility_snapshots")
     .select("id, student_id, eligible, reason_codes, academic_snapshot", {
@@ -354,6 +369,19 @@ export async function listPlacementEligibilityResults(driveId: string, query: El
     .order(query.orderColumn, { ascending: query.ascending })
     .order("id", { ascending: true })
     .range(from, from + query.pageSize - 1);
+
+  if (campusId && campusCode) {
+    const allowedIds = await loadCampusScopedIdentityIds(
+      supabase,
+      session.user.institution_id,
+      { campusId, campusCode },
+      drive.id,
+    );
+    if (allowedIds.size === 0) {
+      return { items: [] as EligibilityResultRow[], total: 0, labels: {} as Record<string, string> };
+    }
+    request = request.in("student_id", [...allowedIds]);
+  }
 
   if (query.filter === "ELIGIBLE") {
     request = request.eq("eligible", true);

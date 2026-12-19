@@ -33,8 +33,8 @@ describe("admissions fee discussion workspace wiring", () => {
     expect(workspace).toContain("Apply Filters");
     expect(workspace).toContain("All Universities");
     expect(workspace).toContain("University Not Set");
-    // AdmissionsDataTable already wraps children in <table>; do not nest another.
-    expect(workspace).toContain("<AdmissionsDataTable");
+    expect(workspace).toContain("IssmDataTable");
+    expect(workspace).toContain('mode="server"');
     expect(workspace).not.toMatch(/<table[\s>]/);
   });
 
@@ -45,14 +45,16 @@ describe("admissions fee discussion workspace wiring", () => {
     expect(service).toContain("export async function listFeeDiscussions");
     expect(service).toContain("classifyFeeDiscussionQueueStatus");
     expect(service).toContain("loadBusinessJourneySnapshots");
+    expect(service).toContain("listDiscussionWorkspacePersistedPage");
     expect(service).toContain("Does not create tables/RPCs");
     expect(service).not.toMatch(/create table public\./i);
     // List batch select must not pull sensitive financial note/amount columns.
+    const listHelper = read("src/server/services/admissions/discussion-workspace-list.ts");
+    expect(listHelper).toContain("scheduled_at");
     const listBatch = service.slice(
-      service.indexOf('from("admission_fee_discussions")'),
-      service.indexOf("getApplicationFeePanel"),
+      service.indexOf("export async function listFeeDiscussions"),
+      service.indexOf("export async function getApplicationFeePanel"),
     );
-    expect(listBatch).toContain("scheduled_at");
     expect(listBatch).not.toContain("proposed_amount");
     expect(listBatch).not.toContain("agreed_amount");
     expect(listBatch).not.toContain("scholarship_notes");

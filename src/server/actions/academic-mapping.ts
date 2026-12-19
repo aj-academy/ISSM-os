@@ -4,7 +4,12 @@ import { revalidatePath } from "next/cache";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { createInitialEnrolment, progressStudentEnrolment } from "@/server/services/academic-mapping/enrolments";
-import { createFacultyAssignment, endFacultyAssignment } from "@/server/services/academic-mapping/assignments";
+import {
+  createFacultyAssignment,
+  endFacultyAssignment,
+  reactivateFacultyAssignment,
+  updateFacultyAssignment,
+} from "@/server/services/academic-mapping/assignments";
 import { applyPendingImportMapping } from "@/server/services/academic-mapping/pending-mapping";
 import {
   assignFacultyCoordinatorToExistingUser,
@@ -13,21 +18,55 @@ import {
 import { assignCoordinatorScope, updateCoordinatorScope } from "@/server/services/academic-mapping/scopes";
 import {
   inviteAcademicsStaff,
+  removeAcademicsStaffMember,
+  resendAcademicsStaffInvitation,
   setAcademicsStaffStatus,
+  updateAcademicsStaffMember,
 } from "@/server/services/academic-mapping/staff-invite";
 import {
   assignAcademicHouseMentor,
   assignSectionClassTeacher,
+  assignStudentAcademicHouse,
   createAcademicHouse,
   getSectionClassTeacherDetail,
+  listCampusAcademicsFaculty,
+  listCampusStudentsForHouseAssign,
+  listStudentsInAcademicHouse,
+  listStudentsInSection,
   setAcademicHouseStatus,
   updateAcademicHouse,
 } from "@/server/services/academic-mapping/campus-setup";
+import {
+  deleteAcademicHouseRecord,
+  restoreAcademicHouseRecord,
+} from "@/server/services/academic-masters/write";
+import {
+  assignStudentsAcademicHouse,
+  listOwnClassTeacherRosters,
+  listOwnMenteeRosters,
+} from "@/server/services/academic-mapping/house-and-class-rosters";
+import {
+  loadSectionFacultyAllocation,
+  upsertSectionSubjectFaculty,
+} from "@/server/services/academic-mapping/section-faculty-allocation";
 import type { AcademicsStaffScopeInput } from "@/types/academics-staff";
-import type { SectionClassTeacherDetail } from "@/types/academic-campus-setup";
+import type {
+  AcademicHouseStudentRow,
+  CampusFacultyOption,
+  FacultyClassTeacherSectionRoster,
+  FacultyMenteeRoster,
+  HouseAssignableStudentOption,
+  SectionClassTeacherDetail,
+} from "@/types/academic-campus-setup";
+import type { SectionFacultyAllocationContext } from "@/types/section-faculty-allocation";
 
 export type MappingActionResult =
-  | { ok: true; message: string; outcome?: "INVITATION_CREATED" | "ACCESS_ASSIGNED" }
+  | {
+      ok: true;
+      message: string;
+      assignmentId?: string;
+      outcome?: "INVITATION_CREATED" | "ACCESS_ASSIGNED";
+    }
   | { ok: false; message: string; fieldErrors?: Record<string, string> };
 
 function formObject(formData: FormData) {
@@ -62,29 +101,51 @@ export async function progressEnrolmentAction(formData: FormData) {
   );
 }
 
-export async function createAssignmentAction(formData: FormData) {
-  return run(
-    "Faculty assignment created.",
-    [
-      "/academics/admin/mappings",
-      "/academics/coordinator/mappings",
-      "/academics/admin/scheduling",
-      "/academics/coordinator/scheduling",
-    ],
-    () => createFacultyAssignment(formObject(formData), String(formData.get("institutionId") ?? "")),
+const ASSIGNMENT_REVALIDATE_PATHS = [
+  "/academics/admin/academic",
+  "/academics/admin/timetable",
+  "/academics/admin/mappings",
+  "/academics/coordinator/mappings",
+  "/academics/admin/scheduling",
+  "/academics/coordinator/scheduling",
+];
+
+export async function createAssignmentAction(formData: FormData): Promise<MappingActionResult> {
+  try {
+    const created = await createFacultyAssignment(
+      formObject(formData),
+      String(formData.get("institutionId") ?? ""),
+    );
+    for (const path of ASSIGNMENT_REVALIDATE_PATHS) revalidatePath(path);
+    return {
+      ok: true,
+      message: "Faculty assignment created.",
+      assignmentId: created.id,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Academic mapping action failed", { label: "Faculty assignment created." });
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function updateAssignmentAction(formData: FormData) {
+  return run("Faculty assignment updated.", ASSIGNMENT_REVALIDATE_PATHS, () =>
+    updateFacultyAssignment(formObject(formData)),
   );
 }
 
 export async function endAssignmentAction(formData: FormData) {
-  return run(
-    "Faculty assignment ended.",
-    [
-      "/academics/admin/mappings",
-      "/academics/coordinator/mappings",
-      "/academics/admin/scheduling",
-      "/academics/coordinator/scheduling",
-    ],
-    () => endFacultyAssignment(formObject(formData)),
+  return run("Faculty assignment ended.", ASSIGNMENT_REVALIDATE_PATHS, () =>
+    endFacultyAssignment(formObject(formData)),
+  );
+}
+
+export async function reactivateAssignmentAction(formData: FormData) {
+  return run("Faculty assignment reactivated.", ASSIGNMENT_REVALIDATE_PATHS, () =>
+    reactivateFacultyAssignment(formObject(formData)),
   );
 }
 
@@ -149,6 +210,21 @@ export async function inviteAcademicsStaffAction(input: {
     const safe = toSafeClientError(error);
     if (safe.code === "INTERNAL_ERROR") {
       logger.error("Academics staff invite failed");
+      if (safe.fieldErrors?.failureCode === "FACULTY_PROFILE_PROVISION_FAILED") {
+        return {
+          ok: false,
+          message: safe.message,
+          fieldErrors: safe.fieldErrors,
+        };
+      }
+      if (safe.fieldErrors?.authProvisioned === "true") {
+        return {
+          ok: false,
+          message:
+            "The invitation email may already have been sent, but staff access could not be completed. Retry to finish provisioning without creating a duplicate account.",
+          fieldErrors: safe.fieldErrors,
+        };
+      }
       return { ok: false, message: "Unable to create invitation. Please try again." };
     }
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
@@ -160,13 +236,50 @@ export async function setAcademicsStaffStatusAction(input: {
   status: "ACTIVE" | "INACTIVE";
 }): Promise<MappingActionResult> {
   return run(
-    input.status === "ACTIVE" ? "User activated successfully." : "User deactivated successfully.",
-    ["/academics/admin/scopes"],
+    input.status === "ACTIVE"
+      ? "Academics access enabled successfully."
+      : "Academics access disabled successfully.",
+    ["/academics/admin/scopes", "/academics/admin/faculty"],
     () => setAcademicsStaffStatus(input),
   );
 }
 
-const SETUP_PATHS = ["/academics/admin/academic"];
+export async function updateAcademicsStaffMemberAction(input: {
+  userId: string;
+  fullName: string;
+  phone?: string | null;
+}): Promise<MappingActionResult> {
+  return run(
+    "Staff details updated successfully.",
+    ["/academics/admin/scopes", "/academics/admin/faculty"],
+    () => updateAcademicsStaffMember(input),
+  );
+}
+
+export async function removeAcademicsStaffMemberAction(input: {
+  userId: string;
+  reason: string;
+}): Promise<MappingActionResult> {
+  return run(
+    "Academics staff access removed successfully.",
+    ["/academics/admin/scopes", "/academics/admin/faculty"],
+    () => removeAcademicsStaffMember(input),
+  );
+}
+
+export async function resendAcademicsStaffInvitationAction(input: {
+  userId: string;
+}): Promise<MappingActionResult> {
+  return run("Invitation email re-sent.", ["/academics/admin/scopes"], () =>
+    resendAcademicsStaffInvitation(input),
+  );
+}
+
+const SETUP_PATHS = [
+  "/academics/admin/academic",
+  "/academics/admin/houses",
+  "/academics/admin/mentors",
+];
 
 function fieldText(formData: FormData, key: string) {
   const value = formData.get(key);
@@ -216,6 +329,25 @@ export async function setAcademicHouseStatusAction(formData: FormData): Promise<
   );
 }
 
+export async function deleteAcademicHouseAction(formData: FormData): Promise<MappingActionResult> {
+  return run("Record deleted successfully.", SETUP_PATHS, () =>
+    deleteAcademicHouseRecord({
+      id: fieldText(formData, "houseId") || fieldText(formData, "id"),
+      reason: fieldText(formData, "reason") || null,
+      campusId: fieldText(formData, "campusId") || null,
+    }),
+  );
+}
+
+export async function restoreAcademicHouseAction(formData: FormData): Promise<MappingActionResult> {
+  return run("Record restored successfully.", SETUP_PATHS, () =>
+    restoreAcademicHouseRecord({
+      id: fieldText(formData, "houseId") || fieldText(formData, "id"),
+      campusId: fieldText(formData, "campusId") || null,
+    }),
+  );
+}
+
 export async function assignAcademicHouseMentorAction(formData: FormData): Promise<MappingActionResult> {
   return run("House mentor updated.", SETUP_PATHS, () =>
     assignAcademicHouseMentor({
@@ -259,5 +391,178 @@ export async function loadSectionClassTeacherAction(
       logger.error("Class teacher detail failed");
     }
     return { ok: false, message: safe.message };
+  }
+}
+
+/** On-demand faculty options for class-teacher assign (not loaded on sections table nav). */
+export async function loadCampusAcademicsFacultyAction(): Promise<
+  { ok: true; faculty: CampusFacultyOption[] } | { ok: false; message: string }
+> {
+  try {
+    const faculty = await listCampusAcademicsFaculty();
+    return { ok: true, faculty };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Campus academics faculty list failed");
+    }
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function assignStudentAcademicHouseAction(
+  formData: FormData,
+): Promise<MappingActionResult> {
+  return run("Student allocated to house.", [...SETUP_PATHS, "/academics/admin/students"], () =>
+    assignStudentAcademicHouse({
+      studentProfileId: fieldText(formData, "studentProfileId"),
+      houseId: fieldText(formData, "houseId"),
+      reason: fieldText(formData, "reason"),
+      clientCampusId: fieldText(formData, "campusId") || null,
+    }),
+  );
+}
+
+export async function assignStudentsAcademicHouseAction(
+  formData: FormData,
+): Promise<MappingActionResult> {
+  const raw = fieldText(formData, "studentProfileIds");
+  const studentProfileIds = raw
+    .split(/[\s,]+/)
+    .map((id) => id.trim())
+    .filter(Boolean);
+  return run(
+    studentProfileIds.length === 1
+      ? "Student allocated to house."
+      : `${studentProfileIds.length} students allocated to house.`,
+    [...SETUP_PATHS, "/academics/admin/students"],
+    () =>
+      assignStudentsAcademicHouse({
+        studentProfileIds,
+        houseId: fieldText(formData, "houseId"),
+        reason: fieldText(formData, "reason"),
+        clientCampusId: fieldText(formData, "campusId") || null,
+      }),
+  );
+}
+
+export async function loadHouseStudentsAction(
+  houseId: string,
+): Promise<{ ok: true; students: AcademicHouseStudentRow[] } | { ok: false; message: string }> {
+  try {
+    const students = await listStudentsInAcademicHouse(houseId);
+    return { ok: true, students };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function loadSectionStudentsAction(
+  sectionId: string,
+): Promise<{ ok: true; students: AcademicHouseStudentRow[] } | { ok: false; message: string }> {
+  try {
+    const students = await listStudentsInSection(sectionId);
+    return { ok: true, students };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function loadHouseAssignableStudentsAction(
+  search?: string,
+): Promise<
+  { ok: true; students: HouseAssignableStudentOption[] } | { ok: false; message: string }
+> {
+  try {
+    const students = await listCampusStudentsForHouseAssign(search);
+    return { ok: true, students };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function loadOwnClassTeacherRostersAction(): Promise<
+  { ok: true; rows: FacultyClassTeacherSectionRoster[] } | { ok: false; message: string }
+> {
+  try {
+    const rows = await listOwnClassTeacherRosters();
+    return { ok: true, rows };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function loadOwnMenteeRostersAction(): Promise<
+  { ok: true; rows: FacultyMenteeRoster[] } | { ok: false; message: string }
+> {
+  try {
+    const rows = await listOwnMenteeRosters();
+    return { ok: true, rows };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function loadSectionFacultyAllocationAction(input: {
+  sectionId: string;
+  programmeId: string;
+  batchId: string;
+  semesterId: string;
+}): Promise<
+  | { ok: true; data: SectionFacultyAllocationContext }
+  | { ok: false; message: string }
+> {
+  try {
+    const data = await loadSectionFacultyAllocation(input);
+    return { ok: true, data };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Section faculty allocation load failed");
+    }
+    return { ok: false, message: safe.message };
+  }
+}
+
+export async function upsertSectionSubjectFacultyAction(
+  formData: FormData,
+): Promise<MappingActionResult> {
+  try {
+    const result = await upsertSectionSubjectFaculty({
+      sectionId: fieldText(formData, "sectionId"),
+      programmeId: fieldText(formData, "programmeId"),
+      batchId: fieldText(formData, "batchId"),
+      semesterId: fieldText(formData, "semesterId"),
+      subjectId: fieldText(formData, "subjectId"),
+      facultyProfileId: fieldText(formData, "facultyProfileId"),
+      changeReason: fieldText(formData, "changeReason") || null,
+    });
+    for (const path of [
+      ...SETUP_PATHS,
+      "/academics/admin/mappings",
+      "/academics/coordinator/mappings",
+      "/academics/admin/scheduling",
+      "/academics/admin/students",
+    ]) {
+      revalidatePath(path);
+    }
+    return {
+      ok: true,
+      message: result.changed
+        ? "Subject faculty assignment saved for this section."
+        : "Subject faculty assignment unchanged.",
+      assignmentId: result.assignmentId,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Section subject faculty upsert failed");
+    }
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
   }
 }

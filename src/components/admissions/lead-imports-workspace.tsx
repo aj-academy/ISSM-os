@@ -1,9 +1,12 @@
 "use client";
-import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+import { useAcademicToast } from "@/components/academic/academic-toast";
 
-import { useActionState, useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { FileSpreadsheet, Upload } from "lucide-react";
+import { LeadImportDeleteDialog } from "@/components/admissions/lead-import-delete-dialog";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsBackButton,
@@ -12,15 +15,24 @@ import {
   AdmissionsErrorState,
   AdmissionsField,
   AdmissionsPageHeader,
+  AdmissionsProgressLoader,
   AdmissionsSectionCard,
   AdmissionsStatusBadge,
   admissionsControlClassName,
 } from "@/components/admissions/ui";
+import { inspectLeadImportFileLocally } from "@/lib/admissions/lead-import-local-inspect";
 import {
-  inspectLeadImportFileAction,
-  previewLeadImportAction,
-  type AdmissionsLeadImportActionResult,
-} from "@/server/actions/admissions-lead-import";
+  ADMISSIONS_IMPORT_DIRECT_UPLOAD_MAX_BYTES,
+  ADMISSIONS_IMPORT_FILE_MAX_ROWS,
+  admissionsImportFileMaxMbLabel,
+} from "@/lib/imports/import-file-limits";
+import {
+  beginUploadTask,
+  finishUploadTask,
+  updateUploadTask,
+  uploadPercent,
+} from "@/lib/uploads/upload-progress";
+import { uploadWithProgress } from "@/lib/uploads/xhr-form-upload";
 import {
   ADMISSION_IMPORT_TARGET_FIELD_LABELS,
   ADMISSION_IMPORT_TARGET_FIELDS,
@@ -35,6 +47,7 @@ import {
 } from "@/types/admissions";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import type { ImportColumnMapping } from "@/lib/admissions/import-column-mapping";
+import { cn } from "@/lib/utils";
 
 const BASE = "/admissions/imports";
 
@@ -48,13 +61,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 function toneForBatchStatus(status: AdmissionLeadImportBatch["status"]) {
@@ -90,24 +97,74 @@ function batchStatusLabel(status: AdmissionLeadImportBatch["status"]) {
   }
 }
 
+function uploadFileToSignedUrl(
+  signedUrl: string,
+  file: File,
+  taskId: string,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", signedUrl, true);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (event) => {
+      const total = event.lengthComputable && event.total > 0 ? event.total : file.size;
+      const percent = uploadPercent(event.loaded, total);
+      updateUploadTask(taskId, {
+        loaded: event.loaded,
+        total,
+        percent,
+        phase: percent != null && percent >= 100 ? "processing" : "uploading",
+      });
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        updateUploadTask(taskId, {
+          loaded: file.size,
+          total: file.size,
+          percent: 100,
+          phase: "processing",
+          canCancel: false,
+        });
+        resolve();
+      } else {
+        reject(new Error(`Storage upload failed (${xhr.status})`));
+      }
+    };
+    xhr.onerror = () => reject(new Error("Network error during file upload."));
+    xhr.onabort = () => reject(new Error("Upload cancelled."));
+    xhr.send(file);
+  });
+}
+
 export function AdmissionsLeadImportsWorkspace({
   batches,
   staffNamesById,
   staffOptions = [],
   sources,
   canManageLeadOps,
+  canBulkImportLeads = false,
+  canAssignLeads = false,
+  canDeleteHistory,
   configured,
   loadError,
   roleLabel,
+  currentUserName = null,
 }: {
   batches: AdmissionLeadImportBatch[];
   staffNamesById: Record<string, string>;
   staffOptions?: Array<{ id: string; full_name: string; email: string }>;
   sources: readonly AdmissionLeadSource[] | readonly AdmissionLeadSourceOption[];
   canManageLeadOps: boolean;
+  /** Lead Ops or scoped bulk_lead_import capability. */
+  canBulkImportLeads?: boolean;
+  /** FIXED_STAFF / COUNSELLOR_COLUMN — Admin / GSA only. */
+  canAssignLeads?: boolean;
+  canDeleteHistory: boolean;
   configured: boolean;
   loadError?: string;
   roleLabel: string;
+  /** Display name for scoped counsellor importers (forced self-assign). */
+  currentUserName?: string | null;
 }) {
   const sourceOptions = sources.map((source) =>
     typeof source === "string"
@@ -115,39 +172,33 @@ export function AdmissionsLeadImportsWorkspace({
       : { code: source.code, name: source.name },
   );
   const router = useRouter();
+  const toast = useAcademicToast();
+  const [selected, setSelected] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState<string[]>([]);
+  const eligibleIds = canDeleteHistory
+    ? batches.filter((batch) => batch.status !== "IMPORTING").map((batch) => batch.id)
+    : [];
+  const selectedIds = eligibleIds.filter((id) => selected.includes(id));
+  const allSelected = eligibleIds.length > 0 && selectedIds.length === eligibleIds.length;
   const formRef = useRef<HTMLFormElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [headers, setHeaders] = useState<string[]>([]);
   const [mapping, setMapping] = useState<ImportColumnMapping>({});
+  const [localRowCount, setLocalRowCount] = useState(0);
   const [dragActive, setDragActive] = useState(false);
   const [inspectError, setInspectError] = useState<string | null>(null);
   const [inspectPending, startInspect] = useTransition();
+  const [previewPending, setPreviewPending] = useState(false);
+  const [previewPhase, setPreviewPhase] = useState<"idle" | "uploading" | "validating">("idle");
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   // Explicit strategies: UNASSIGNED | FIXED_STAFF | COUNSELLOR_COLUMN
   const [assignmentStrategy, setAssignmentStrategy] =
     useState<AdmissionLeadImportAssignmentStrategy>("UNASSIGNED");
   const [fixedAssigneeUserId, setFixedAssigneeUserId] = useState("");
   const [staffSearch, setStaffSearch] = useState("");
-
-  const [previewResult, previewAction, previewPending] = useActionState(
-    async (_prev: AdmissionsLeadImportActionResult | null, formData: FormData) => {
-      if (file) formData.set("file", file);
-      formData.set("columnMappingJson", JSON.stringify(mapping));
-      const result = await previewLeadImportAction(formData);
-      if (result.ok && result.batchId) {
-        formRef.current?.reset();
-        setFile(null);
-        setHeaders([]);
-        setMapping({});
-        setStep(1);
-        router.push(`${BASE}/${result.batchId}`);
-      }
-      return result;
-    },
-    null,
-  );
-  useActionResultToast(previewResult);
+  const [fixedSource, setFixedSource] = useState("");
 
   const usedTargets = useMemo(() => {
     return new Set(
@@ -167,30 +218,156 @@ export function AdmissionsLeadImportsWorkspace({
   const requiredMapped =
     usedTargets.has("student_name") || usedTargets.has("first_name");
   const mobileMapped = usedTargets.has("mobile");
+  // Capability-only importers (counsellors) never choose assignment — server forces self.
+  const scopedSelfAssignImporter = canBulkImportLeads && !canAssignLeads;
   const assignmentReady =
-    assignmentStrategy !== "FIXED_STAFF" || Boolean(fixedAssigneeUserId);
+    scopedSelfAssignImporter ||
+    assignmentStrategy !== "FIXED_STAFF" ||
+    Boolean(fixedAssigneeUserId);
   const selectedAssigneeName =
     staffOptions.find((staff) => staff.id === fixedAssigneeUserId)?.full_name ?? null;
+  const selfAssignLabel = currentUserName?.trim() || "you";
+  const mappedCount = [...usedTargets].filter((value) => value !== "ignore").length;
 
   function acceptFile(next: File | null) {
     if (!next) return;
     setFile(next);
     setInspectError(null);
-    const formData = new FormData();
-    formData.set("file", next);
+    setPreviewError(null);
+    setLocalRowCount(0);
+    // Local header inspect — no network round-trip; preview uploads once with progress.
     startInspect(async () => {
-      const result = await inspectLeadImportFileAction(formData);
-      if (!result.ok) {
-        setInspectError(result.message);
+      try {
+        const result = await inspectLeadImportFileLocally(next);
+        if (result.headers.length === 0) {
+          setInspectError("No column headers found in this file.");
+          setHeaders([]);
+          setMapping({});
+          setStep(1);
+          return;
+        }
+        setHeaders(result.headers);
+        setMapping(result.suggestedMapping);
+        setLocalRowCount(result.totalRows);
+        setStep(2);
+      } catch (error) {
+        setInspectError(error instanceof Error ? error.message : "Could not read this file.");
         setHeaders([]);
         setMapping({});
+        setLocalRowCount(0);
         setStep(1);
+      }
+    });
+  }
+
+  async function submitPreview(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!file || headers.length === 0 || previewPending || !assignmentReady) return;
+    setPreviewError(null);
+    setPreviewPending(true);
+    setPreviewPhase("uploading");
+    let stagingTaskId: string | null = null;
+    try {
+      let response: Response;
+      if (file.size > ADMISSIONS_IMPORT_DIRECT_UPLOAD_MAX_BYTES) {
+        stagingTaskId = beginUploadTask([{ name: file.name, size: file.size }], null);
+        const initResponse = await fetch("/api/admissions/imports/upload-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fileName: file.name,
+            fileSize: file.size,
+            contentType: file.type || null,
+          }),
+        });
+        const initData = (await initResponse.json()) as {
+          ok: boolean;
+          message?: string;
+          signedUrl?: string;
+          storagePath?: string;
+        };
+        if (!initResponse.ok || !initData.ok || !initData.signedUrl || !initData.storagePath) {
+          const msg = initData.message || "Could not initialize large-file upload.";
+          finishUploadTask(stagingTaskId, "failed", msg);
+          setPreviewError(msg);
+          toast.error(msg);
+          return;
+        }
+
+        await uploadFileToSignedUrl(initData.signedUrl, file, stagingTaskId);
+        setPreviewPhase("validating");
+
+        response = await fetch("/api/admissions/imports/preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            storagePath: initData.storagePath,
+            fileName: file.name,
+            contentType: file.type || null,
+            columnMapping: mapping,
+            // Server forces FIXED_STAFF→self for scoped counsellor importers.
+            assignmentStrategy: scopedSelfAssignImporter ? "FIXED_STAFF" : assignmentStrategy,
+            fixedAssigneeUserId:
+              scopedSelfAssignImporter
+                ? ""
+                : assignmentStrategy === "FIXED_STAFF"
+                  ? fixedAssigneeUserId
+                  : "",
+            fixedSource: fixedSource || null,
+          }),
+        });
+      } else {
+        const formData = new FormData();
+        formData.set("file", file);
+        formData.set("columnMappingJson", JSON.stringify(mapping));
+        formData.set(
+          "assignmentStrategy",
+          scopedSelfAssignImporter ? "FIXED_STAFF" : assignmentStrategy,
+        );
+        formData.set(
+          "fixedAssigneeUserId",
+          scopedSelfAssignImporter
+            ? ""
+            : assignmentStrategy === "FIXED_STAFF"
+              ? fixedAssigneeUserId
+              : "",
+        );
+        if (fixedSource) formData.set("fixedSource", fixedSource);
+
+        response = await uploadWithProgress("/api/admissions/imports/preview", formData);
+        setPreviewPhase("validating");
+      }
+
+      const result = (await response.json()) as {
+        ok: boolean;
+        message: string;
+        batchId?: string;
+      };
+      if (!result.ok || !result.batchId) {
+        const msg = result.message || "Preview failed. Please retry.";
+        if (stagingTaskId) finishUploadTask(stagingTaskId, "failed", msg);
+        setPreviewError(msg);
+        toast.error(msg);
         return;
       }
-      setHeaders(result.headers);
-      setMapping(result.suggestedMapping);
-      setStep(2);
-    });
+      if (stagingTaskId) finishUploadTask(stagingTaskId, "completed");
+      toast.success(result.message);
+      formRef.current?.reset();
+      setFile(null);
+      setHeaders([]);
+      setMapping({});
+      setLocalRowCount(0);
+      setStep(1);
+      router.push(`${BASE}/${result.batchId}`);
+    } catch {
+      const msg = "Upload failed. Check your connection and try again.";
+      if (stagingTaskId) finishUploadTask(stagingTaskId, "failed", msg);
+      setPreviewError(msg);
+      toast.error(msg);
+    } finally {
+      setPreviewPending(false);
+      setPreviewPhase("idle");
+    }
   }
 
   return (
@@ -201,12 +378,12 @@ export function AdmissionsLeadImportsWorkspace({
         leading={<AdmissionsBackButton fallbackHref="/admissions/leads" />}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button asChild size="sm" variant="ghost">
+            <Button asChild size="sm" variant="outline">
               <a href={`${BASE}/template?format=csv`} download>
                 Download Sample CSV
               </a>
             </Button>
-            <Button asChild size="sm" variant="ghost">
+            <Button asChild size="sm" variant="outline">
               <a href={`${BASE}/template?format=xlsx`} download>
                 Download Sample Excel
               </a>
@@ -225,146 +402,208 @@ export function AdmissionsLeadImportsWorkspace({
         <AdmissionsErrorState title="Unable to load import history" description={loadError} />
       ) : null}
 
-      {canManageLeadOps ? (
+      {canBulkImportLeads || canManageLeadOps ? (
         <AdmissionsSectionCard
           title="Import wizard"
           description="Upload → map columns → validate & preview. Confirm and results open on the batch page."
         >
-          <ol className="mb-4 flex flex-wrap gap-2" aria-label="Import steps">
-            {STEPS.map((item) => {
-              const active = step === item.key;
-              const done = step > item.key;
-              return (
-                <li
-                  key={item.key}
-                  className={
-                    active
-                      ? "inline-flex items-center gap-2 rounded-full bg-[var(--issm-brand)] px-3 py-1.5 text-xs font-bold text-white"
-                      : done
-                        ? "inline-flex items-center gap-2 rounded-full bg-[var(--issm-green)]/15 px-3 py-1.5 text-xs font-semibold text-[var(--issm-green)]"
-                        : "inline-flex items-center gap-2 rounded-full border border-[var(--issm-line)] px-3 py-1.5 text-xs font-semibold text-[var(--issm-muted)]"
-                  }
-                >
-                  <span aria-hidden>{item.key}</span>
-                  {item.label}
-                </li>
-              );
-            })}
-          </ol>
+          <nav aria-label="Import steps" className="mb-5">
+            <ol className="m-0 flex list-none flex-col gap-2 p-0 sm:flex-row sm:items-center sm:gap-0">
+              {STEPS.map((item, index) => {
+                const active = step === item.key;
+                const done = step > item.key;
+                return (
+                  <li key={item.key} className="flex min-w-0 flex-1 items-center gap-2">
+                    <div
+                      className={cn(
+                        "flex min-w-0 flex-1 items-center gap-3 rounded-[10px] border px-3 py-2.5",
+                        active &&
+                          "border-[var(--issm-navy)] bg-[var(--issm-navy)] text-white shadow-[var(--issm-shadow)]",
+                        done &&
+                          !active &&
+                          "border-[var(--issm-green)]/30 bg-[var(--issm-success-soft)] text-[var(--issm-green)]",
+                        !active &&
+                          !done &&
+                          "border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-muted)]",
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-bold",
+                          active && "bg-white/15 text-white",
+                          done && !active && "bg-[var(--issm-green)] text-white",
+                          !active && !done && "bg-[var(--issm-surface)] text-[var(--issm-muted)]",
+                        )}
+                        aria-hidden
+                      >
+                        {done && !active ? "✓" : item.key}
+                      </span>
+                      <span className="min-w-0 truncate text-[13px] font-semibold">{item.label}</span>
+                    </div>
+                    {index < STEPS.length - 1 ? (
+                      <span
+                        aria-hidden
+                        className="hidden h-px w-3 shrink-0 bg-[var(--issm-line)] sm:block"
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
 
           {/* STEP 1 — Upload */}
-          <div
-            className={`mb-4 rounded-lg border border-dashed px-4 py-8 text-center text-sm ${
-              dragActive
-                ? "border-[var(--issm-blue)] bg-[var(--issm-blue)]/5"
-                : "border-[var(--issm-line)] bg-[var(--issm-bg)]"
-            }`}
-            onDragEnter={(event) => {
-              event.preventDefault();
-              setDragActive(true);
-            }}
-            onDragOver={(event) => event.preventDefault()}
-            onDragLeave={() => setDragActive(false)}
-            onDrop={(event) => {
-              event.preventDefault();
-              setDragActive(false);
-              const dropped = event.dataTransfer.files?.[0] ?? null;
-              acceptFile(dropped);
-            }}
-          >
-            <p className="m-0 font-semibold text-[var(--issm-ink)]">
-              Drag & drop CSV / XLS / XLSX here
-            </p>
-            <p className="m-0 mt-1 text-[var(--issm-muted)]">
-              Or choose a file. Headers are inspected automatically.
-            </p>
-            <div className="mt-3 flex justify-center">
-              <input
-                ref={fileInputRef}
-                id="file"
-                name="file"
-                type="file"
-                accept=".csv,.xlsx,.xls"
-                className="block w-full max-w-sm text-sm"
-                onChange={(event) => acceptFile(event.target.files?.[0] ?? null)}
-              />
-            </div>
-            {file ? (
-              <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">Selected: {file.name}</p>
-            ) : null}
-            {inspectPending ? (
-              <p className="m-0 mt-2 text-xs text-[var(--issm-muted)]">Reading headers…</p>
-            ) : null}
-            {inspectError ? (
-              <p className="m-0 mt-2 text-xs text-red-700" role="alert">
-                {inspectError}
+          {(step === 1 || headers.length === 0) && (
+            <div
+              className={cn(
+                "rounded-[12px] border border-dashed px-5 py-10 text-center transition",
+                dragActive
+                  ? "border-[var(--issm-blue)] bg-[var(--issm-info-soft)]"
+                  : "border-[var(--issm-line)] bg-[var(--issm-bg)]",
+              )}
+              onDragEnter={(event) => {
+                event.preventDefault();
+                setDragActive(true);
+              }}
+              onDragOver={(event) => event.preventDefault()}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(event) => {
+                event.preventDefault();
+                setDragActive(false);
+                const dropped = event.dataTransfer.files?.[0] ?? null;
+                acceptFile(dropped);
+              }}
+            >
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[var(--issm-surface)] text-[var(--issm-navy)] shadow-sm">
+                <Upload className="h-5 w-5" aria-hidden />
+              </div>
+              <p className="m-0 mt-4 text-[15px] font-semibold text-[var(--issm-ink)]">
+                Drag & drop CSV / XLS / XLSX here
               </p>
-            ) : null}
-          </div>
+              <p className="m-0 mt-1 text-[13px] text-[var(--issm-muted)]">
+                Or choose a file. Headers are inspected on this device — up to{" "}
+                {ADMISSIONS_IMPORT_FILE_MAX_ROWS.toLocaleString()} rows /{" "}
+                {admissionsImportFileMaxMbLabel()} per file.
+              </p>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={inspectPending}
+                >
+                  Choose file
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  id="file"
+                  name="file"
+                  type="file"
+                  accept=".csv,.xlsx,.xls"
+                  className="sr-only"
+                  onChange={(event) => acceptFile(event.target.files?.[0] ?? null)}
+                />
+                <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--issm-muted)]">
+                  <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden />
+                  CSV, XLS, XLSX
+                </span>
+              </div>
+              {file ? (
+                <p className="m-0 mt-4 inline-flex max-w-full items-center gap-2 rounded-full border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-1.5 text-[12px] font-medium text-[var(--issm-ink)]">
+                  Selected: <span className="truncate">{file.name}</span>
+                </p>
+              ) : null}
+              {inspectPending ? (
+                <AdmissionsProgressLoader
+                  label="Reading headers…"
+                  detail="Scanning columns locally — file is not uploaded yet."
+                  className="mt-4 py-4"
+                />
+              ) : null}
+              {inspectError ? (
+                <p className="m-0 mt-3 text-[13px] text-[var(--issm-danger)]" role="alert">
+                  {inspectError}
+                </p>
+              ) : null}
+            </div>
+          )}
 
           {/* STEP 2 — Column mapping */}
-          {headers.length > 0 ? (
-            <div className="mb-4 space-y-3">
-              <h4 className="m-0 text-xs font-semibold uppercase text-[var(--issm-muted)]">
-                Column mapping
-              </h4>
-              <p className="m-0 text-xs text-[var(--issm-muted)]">
-                Mandatory: Name and Mobile Number. All other fields are optional for college uploads.
-              </p>
-              <div className="grid gap-2">
-                <div className="hidden grid-cols-[1fr_auto_1fr] gap-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)] sm:grid">
+          {headers.length > 0 && step === 2 ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h4 className="m-0 text-[13px] font-bold uppercase tracking-wide text-[var(--issm-navy)]">
+                    Column mapping
+                  </h4>
+                  <p className="m-0 mt-1 text-[13px] text-[var(--issm-muted)]">
+                    Mandatory: Name and Mobile Number. All other fields are optional for college uploads.
+                  </p>
+                </div>
+                <p className="m-0 text-[12px] font-semibold text-[var(--issm-muted)]">
+                  {mappedCount} mapped · {headers.length} columns
+                </p>
+              </div>
+
+              <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)]">
+                <div className="hidden grid-cols-[minmax(0,1.1fr)_auto_minmax(0,1.2fr)] gap-3 border-b border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)] sm:grid">
                   <span>File column</span>
                   <span />
                   <span>ISSM field</span>
                 </div>
-                {headers.map((header) => {
-                  const mapped = mapping[header] ?? "ignore";
-                  const requiredHint =
-                    mapped === "student_name" ||
-                    mapped === "first_name" ||
-                    mapped === "mobile";
-                  return (
-                    <div
-                      key={header}
-                      className="grid grid-cols-1 items-center gap-2 text-sm sm:grid-cols-[1fr_auto_1fr]"
-                    >
-                      <span className="truncate font-medium">
-                        {header}
-                        {requiredHint ? (
-                          <span className="ml-1 text-[10px] text-[var(--issm-brand)]">*</span>
-                        ) : null}
-                      </span>
-                      <span className="hidden text-[var(--issm-muted)] sm:inline">→</span>
-                      <select
-                        className={admissionsControlClassName}
-                        value={mapped}
-                        onChange={(event) => {
-                          const next = event.target.value as AdmissionImportTargetField;
-                          setMapping((prev) => ({ ...prev, [header]: next }));
-                        }}
+                <div className="divide-y divide-[var(--issm-line)]">
+                  {headers.map((header) => {
+                    const mapped = mapping[header] ?? "ignore";
+                    const requiredHint =
+                      mapped === "student_name" ||
+                      mapped === "first_name" ||
+                      mapped === "mobile";
+                    return (
+                      <div
+                        key={header}
+                        className="grid grid-cols-1 items-center gap-2 px-3 py-3 text-sm sm:grid-cols-[minmax(0,1.1fr)_auto_minmax(0,1.2fr)] sm:gap-3"
                       >
-                        {ADMISSION_IMPORT_TARGET_FIELDS.map((target) => {
-                          const taken =
-                            target !== "ignore" &&
-                            usedTargets.has(target) &&
-                            mapping[header] !== target;
-                          return (
-                            <option key={target} value={target} disabled={taken}>
-                              {ADMISSION_IMPORT_TARGET_FIELD_LABELS[target]}
-                              {target === "student_name" ||
-                              target === "first_name" ||
-                              target === "mobile"
-                                ? " *"
-                                : ""}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </div>
-                  );
-                })}
+                        <span className="truncate font-medium text-[var(--issm-ink)]">
+                          {header}
+                          {requiredHint ? (
+                            <span className="ml-1 text-[10px] text-[var(--issm-brand)]">*</span>
+                          ) : null}
+                        </span>
+                        <span className="hidden text-[var(--issm-muted)] sm:inline" aria-hidden>
+                          →
+                        </span>
+                        <select
+                          className={admissionsControlClassName}
+                          value={mapped}
+                          onChange={(event) => {
+                            const next = event.target.value as AdmissionImportTargetField;
+                            setMapping((prev) => ({ ...prev, [header]: next }));
+                          }}
+                        >
+                          {ADMISSION_IMPORT_TARGET_FIELDS.map((target) => {
+                            const taken =
+                              target !== "ignore" &&
+                              usedTargets.has(target) &&
+                              mapping[header] !== target;
+                            return (
+                              <option key={target} value={target} disabled={taken}>
+                                {ADMISSION_IMPORT_TARGET_FIELD_LABELS[target]}
+                                {target === "student_name" ||
+                                target === "first_name" ||
+                                target === "mobile"
+                                  ? " *"
+                                  : ""}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-2">
+
+              <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" size="sm" variant="outline" onClick={() => setStep(1)}>
                   Back
                 </Button>
@@ -376,29 +615,45 @@ export function AdmissionsLeadImportsWorkspace({
                 >
                   Continue to validate
                 </Button>
+                {!requiredMapped || !mobileMapped ? (
+                  <p className="m-0 text-[12px] text-[var(--issm-amber)]" role="status">
+                    Map Name and Mobile Number before continuing.
+                  </p>
+                ) : null}
               </div>
-              {!requiredMapped || !mobileMapped ? (
-                <p className="m-0 text-xs text-[var(--issm-amber)]" role="status">
-                  Map Name and Mobile Number before continuing.
-                </p>
-              ) : null}
             </div>
           ) : null}
 
           {/* STEP 3 — Validate & preview (creates batch + opens detail) */}
           {step >= 3 && headers.length > 0 ? (
-            <form data-issm-confirm="save" ref={formRef} action={previewAction} className="space-y-4 border-t border-[var(--issm-line)] pt-4">
-              <p className="m-0 text-sm text-[var(--issm-muted)]">
-                Preview validates the full batch, skips duplicates by default, and opens Confirm / Result on the
-                next screen. Duplicates are not overwritten.
-              </p>
-              <input type="hidden" name="assignmentStrategy" value={assignmentStrategy} />
-              <input
-                type="hidden"
-                name="fixedAssigneeUserId"
-                value={assignmentStrategy === "FIXED_STAFF" ? fixedAssigneeUserId : ""}
-              />
-              <div className="grid gap-3 sm:grid-cols-2">
+            <form
+              data-issm-confirm="save"
+              ref={formRef}
+              onSubmit={(event) => {
+                void submitPreview(event);
+              }}
+              className="space-y-4"
+            >
+              <div className="rounded-[12px] border border-[var(--issm-line)] bg-[var(--issm-bg)] px-4 py-3">
+                <p className="m-0 text-[13px] text-[var(--issm-ink)]">
+                  <span className="font-semibold">{file?.name ?? "Selected file"}</span>
+                  <span className="text-[var(--issm-muted)]">
+                    {" "}
+                    · {headers.length} columns · {mappedCount} mapped
+                    {localRowCount > 0
+                      ? ` · ${localRowCount.toLocaleString()} data row${localRowCount === 1 ? "" : "s"}`
+                      : ""}
+                  </span>
+                </p>
+                <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
+                  One upload with live transfer progress, then server validation. Duplicates are
+                  matched and kept — never overwritten. Limit{" "}
+                  {ADMISSIONS_IMPORT_FILE_MAX_ROWS.toLocaleString()} rows /{" "}
+                  {admissionsImportFileMaxMbLabel()}.
+                </p>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
                 <AdmissionsField
                   id="fixedSource"
                   label="Lead Source"
@@ -408,7 +663,8 @@ export function AdmissionsLeadImportsWorkspace({
                     id="fixedSource"
                     name="fixedSource"
                     className={admissionsControlClassName}
-                    defaultValue=""
+                    value={fixedSource}
+                    onChange={(event) => setFixedSource(event.target.value)}
                   >
                     <option value="">Use source column from file</option>
                     {sourceOptions.map((source) => (
@@ -418,37 +674,58 @@ export function AdmissionsLeadImportsWorkspace({
                     ))}
                   </select>
                 </AdmissionsField>
-                <AdmissionsField
-                  id="assignmentStrategy"
-                  label="Assign imported leads"
-                  help="Only one strategy applies. Affects newly created leads only — never existing owners."
-                >
-                  <fieldset className="m-0 space-y-2 rounded-lg border border-[var(--issm-line)] p-3">
-                    <legend className="sr-only">Assignment strategy</legend>
-                    {ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES.map((strategy) => (
-                      <label
-                        key={strategy}
-                        className="flex cursor-pointer items-start gap-2 text-sm text-[var(--issm-ink)]"
-                      >
-                        <input
-                          type="radio"
-                          name="assignmentStrategyChoice"
-                          className="mt-1"
-                          checked={assignmentStrategy === strategy}
-                          onChange={() => {
-                            setAssignmentStrategy(strategy);
-                            if (strategy !== "FIXED_STAFF") setFixedAssigneeUserId("");
-                          }}
-                        />
-                        <span>{ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS[strategy]}</span>
-                      </label>
-                    ))}
-                  </fieldset>
-                </AdmissionsField>
+                {scopedSelfAssignImporter ? (
+                  <AdmissionsField
+                    id="assignmentStrategy"
+                    label="Assignment"
+                    help="New leads from your import are assigned to you. Admins can still see them."
+                  >
+                    <div className="rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-brand-soft)] px-3 py-3 text-sm text-[var(--issm-ink)]">
+                      Assigned to <strong>{selfAssignLabel}</strong>
+                      <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">
+                        Leave unassigned / reassign options are only available to Admissions Admin and Manager.
+                      </p>
+                    </div>
+                  </AdmissionsField>
+                ) : (
+                  <AdmissionsField
+                    id="assignmentStrategy"
+                    label="Assign imported leads"
+                    help="Only one strategy applies. Affects newly created leads only — never existing owners."
+                  >
+                    <fieldset className="m-0 space-y-2 rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-3">
+                      <legend className="sr-only">Assignment strategy</legend>
+                      {(canAssignLeads
+                        ? ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES
+                        : (["UNASSIGNED"] as const)
+                      ).map((strategy) => (
+                        <label
+                          key={strategy}
+                          className={cn(
+                            "flex cursor-pointer items-start gap-2.5 rounded-[8px] px-2 py-2 text-sm text-[var(--issm-ink)]",
+                            assignmentStrategy === strategy && "bg-[var(--issm-brand-soft)]",
+                          )}
+                        >
+                          <input
+                            type="radio"
+                            name="assignmentStrategyChoice"
+                            className="mt-1"
+                            checked={assignmentStrategy === strategy}
+                            onChange={() => {
+                              setAssignmentStrategy(strategy);
+                              if (strategy !== "FIXED_STAFF") setFixedAssigneeUserId("");
+                            }}
+                          />
+                          <span>{ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGY_LABELS[strategy]}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  </AdmissionsField>
+                )}
               </div>
 
-              {assignmentStrategy === "FIXED_STAFF" ? (
-                <div className="space-y-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
+              {scopedSelfAssignImporter ? null : assignmentStrategy === "FIXED_STAFF" ? (
+                <div className="space-y-2 rounded-[12px] border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3">
                   <AdmissionsField id="staffSearch" label="Assign all valid leads to">
                     <input
                       id="staffSearch"
@@ -459,18 +736,19 @@ export function AdmissionsLeadImportsWorkspace({
                       autoComplete="off"
                     />
                   </AdmissionsField>
-                  <div className="max-h-48 space-y-1 overflow-y-auto">
+                  <div className="max-h-48 space-y-1 overflow-y-auto rounded-[10px] border border-[var(--issm-line)] bg-[var(--issm-surface)] p-1">
                     {filteredStaff.length === 0 ? (
-                      <p className="m-0 px-1 py-2 text-xs text-[var(--issm-muted)]">No matching staff.</p>
+                      <p className="m-0 px-2 py-3 text-xs text-[var(--issm-muted)]">No matching staff.</p>
                     ) : (
                       filteredStaff.map((staff) => (
                         <label
                           key={staff.id}
-                          className={
+                          className={cn(
+                            "flex cursor-pointer items-center gap-2 rounded-[8px] px-2 py-2 text-sm",
                             fixedAssigneeUserId === staff.id
-                              ? "flex cursor-pointer items-center gap-2 rounded-md bg-[var(--issm-brand-soft)] px-2 py-2 text-sm"
-                              : "flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-sm hover:bg-white"
-                          }
+                              ? "bg-[var(--issm-brand-soft)]"
+                              : "hover:bg-[var(--issm-bg)]",
+                          )}
                         >
                           <input
                             type="radio"
@@ -490,7 +768,8 @@ export function AdmissionsLeadImportsWorkspace({
                   </div>
                   {selectedAssigneeName ? (
                     <p className="m-0 text-xs text-[var(--issm-muted)]">
-                      Assignment preview: <strong className="text-[var(--issm-ink)]">{selectedAssigneeName}</strong>
+                      Assignment preview:{" "}
+                      <strong className="text-[var(--issm-ink)]">{selectedAssigneeName}</strong>
                     </p>
                   ) : null}
                 </div>
@@ -503,7 +782,7 @@ export function AdmissionsLeadImportsWorkspace({
                 </p>
               )}
 
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2 border-t border-[var(--issm-line)] pt-4">
                 <Button type="button" size="sm" variant="outline" onClick={() => setStep(2)}>
                   Back
                 </Button>
@@ -512,29 +791,62 @@ export function AdmissionsLeadImportsWorkspace({
                   disabled={
                     previewPending || !file || headers.length === 0 || !assignmentReady
                   }
+                  loading={previewPending}
+                  loadingLabel={
+                    previewPhase === "uploading" ? "Uploading…" : "Validating…"
+                  }
                 >
-                  {previewPending ? "Validating…" : "Validate & Preview Import"}
+                  Validate & Preview Import
                 </Button>
               </div>
-              {previewResult && !previewResult.ok ? (
-                <p className="m-0 text-sm text-red-700" role="alert">
-                  {previewResult.message}
-                </p>
+              {previewPending ? (
+                <AdmissionsProgressLoader
+                  label={
+                    previewPhase === "uploading"
+                      ? "Uploading file…"
+                      : "Validating import…"
+                  }
+                  detail={
+                    previewPhase === "uploading"
+                      ? "Transfer progress appears in the upload dock. Do not close this tab."
+                      : "Checking Name + Mobile, duplicates, and optional mappings on the server."
+                  }
+                  className="py-4"
+                />
               ) : null}
-              {previewResult?.ok ? (
-                <p className="m-0 text-sm text-[var(--issm-green)]">{previewResult.message}</p>
+              {previewError ? (
+                <p className="m-0 text-sm text-[var(--issm-danger)]" role="alert">
+                  {previewError}
+                </p>
               ) : null}
             </form>
           ) : null}
         </AdmissionsSectionCard>
       ) : (
         <AdmissionsEmptyState
-          title="Import requires lead-ops access"
-          description="Only Admissions Admin or Manager can upload bulk lead files."
+          title="Import requires bulk-import access"
+          description="Ask an Admissions Admin to grant bulk lead import, or sign in as Admin / Manager."
         />
       )}
 
-      <AdmissionsSectionCard title="Import history" description="Recent bulk intake batches">
+      <AdmissionsSectionCard
+        id="import-history"
+        title="Import history"
+        description={
+          canManageLeadOps
+            ? "Recent bulk intake batches"
+            : "Your recent uploads (last 50). Open a batch to continue or review results."
+        }
+        actions={eligibleIds.length > 0 ? (
+          <Button
+            type="button" size="sm" variant="destructive"
+            disabled={selectedIds.length === 0}
+            onClick={() => setDeleting(selectedIds)}
+          >
+            Delete Selected{selectedIds.length > 0 ? ` (${selectedIds.length})` : ""}
+          </Button>
+        ) : undefined}
+      >
         {batches.length === 0 ? (
           <AdmissionsEmptyState
             title="No import batches yet"
@@ -544,6 +856,15 @@ export function AdmissionsLeadImportsWorkspace({
           <AdmissionsDataTable>
             <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
               <tr>
+                {canDeleteHistory ? (
+                  <th className="px-2 py-2">
+                    <input
+                      type="checkbox" aria-label="Select all eligible import batches"
+                      disabled={eligibleIds.length === 0} checked={allSelected}
+                      onChange={() => setSelected(allSelected ? [] : eligibleIds)}
+                    />
+                  </th>
+                ) : null}
                 <th className="px-2 py-2 font-semibold">File</th>
                 <th className="px-2 py-2 font-semibold">Uploaded</th>
                 <th className="px-2 py-2 font-semibold">By</th>
@@ -558,15 +879,35 @@ export function AdmissionsLeadImportsWorkspace({
             <tbody>
               {batches.map((batch) => (
                 <tr key={batch.id} className="border-b border-[var(--issm-line)]">
-                  <td className="px-2 py-3">{batch.source_filename}</td>
+                  {canDeleteHistory ? (
+                    <td className="px-2 py-3">
+                      {eligibleIds.includes(batch.id) ? (
+                        <input
+                          type="checkbox" aria-label={`Select ${batch.source_filename}`}
+                          checked={selectedIds.includes(batch.id)}
+                          onChange={(event) => {
+                            const checked = event.target.checked;
+                            setSelected((ids) => checked ? [...ids, batch.id] : ids.filter((id) => id !== batch.id));
+                          }}
+                        />
+                      ) : null}
+                    </td>
+                  ) : null}
+                  <td className="px-2 py-3 font-medium text-[var(--issm-ink)]">
+                    {batch.source_filename}
+                  </td>
                   <td className="px-2 py-3">{formatDateTime(batch.uploaded_at)}</td>
                   <td className="px-2 py-3">
                     {staffNamesById[batch.uploaded_by ?? ""] ?? batch.uploaded_by?.slice(0, 8) ?? "—"}
                   </td>
-                  <td className="px-2 py-3">{batch.total_rows}</td>
-                  <td className="hidden px-2 py-3 md:table-cell">{batch.accepted_rows}</td>
-                  <td className="hidden px-2 py-3 md:table-cell">{batch.duplicate_rows}</td>
-                  <td className="hidden px-2 py-3 lg:table-cell">
+                  <td className="px-2 py-3 tabular-nums">{batch.total_rows}</td>
+                  <td className="hidden px-2 py-3 tabular-nums md:table-cell">
+                    {batch.accepted_rows}
+                  </td>
+                  <td className="hidden px-2 py-3 tabular-nums md:table-cell">
+                    {batch.duplicate_rows}
+                  </td>
+                  <td className="hidden px-2 py-3 tabular-nums lg:table-cell">
                     {batch.invalid_rows + batch.failed_rows}
                   </td>
                   <td className="px-2 py-3">
@@ -576,9 +917,20 @@ export function AdmissionsLeadImportsWorkspace({
                     />
                   </td>
                   <td className="px-2 py-3">
-                    <Button asChild size="sm" variant="outline">
-                      <Link href={`${BASE}/${batch.id}`}>Open</Link>
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button asChild size="sm" variant="outline">
+                        <Link href={`${BASE}/${batch.id}`}>Open</Link>
+                      </Button>
+                      {eligibleIds.includes(batch.id) ? (
+                        <Button
+                          type="button" size="sm" variant="destructive"
+                          aria-label={`Delete ${batch.source_filename}`}
+                          onClick={() => setDeleting([batch.id])}
+                        >
+                          Delete
+                        </Button>
+                      ) : null}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -586,6 +938,17 @@ export function AdmissionsLeadImportsWorkspace({
           </AdmissionsDataTable>
         )}
       </AdmissionsSectionCard>
+      {canDeleteHistory && deleting.length > 0 ? (
+        <LeadImportDeleteDialog
+          batchIds={deleting}
+          onClose={() => setDeleting([])}
+          onDeleted={() => {
+            setSelected((ids) => ids.filter((id) => !deleting.includes(id)));
+            setDeleting([]);
+            router.refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

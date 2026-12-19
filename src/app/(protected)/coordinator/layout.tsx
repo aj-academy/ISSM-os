@@ -15,6 +15,7 @@ export default async function CoordinatorLayout({ children }: { children: ReactN
       roleLabel="Faculty Coordinator"
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
+      authorizedModules={session.authorizedModules}
       suppressPageTitle
     >
       {children}

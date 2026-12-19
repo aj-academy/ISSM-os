@@ -94,7 +94,7 @@ describe("Hotfix: placement + academics data fetch", () => {
 
   it("shows error state without empty state for Team / Staff Access", () => {
     expect(workspace).toContain("data-error-state");
-    expect(workspace).toContain("data-empty-state");
+    expect(workspace).toContain("IssmDataTable");
     expect(workspace).toContain("{!loadError ? (");
     expect(workspace).toContain("No team members yet");
     expect(scopesPage).toContain("members = []");

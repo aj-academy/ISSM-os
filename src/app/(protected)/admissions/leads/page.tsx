@@ -1,12 +1,8 @@
 import { Suspense } from "react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsLeadsWorkspace } from "@/components/admissions/leads-workspace";
-import {
-  LeadQueueSummaryCards,
-  LeadQueueSummaryCardsSkeleton,
-} from "@/components/admissions/lead-queue-cards";
+import { AdmissionsRoutePending } from "@/components/admissions/ui";
 import type { LeadWorkspaceDeskData } from "@/components/admissions/lead-workspace-drawer";
-import { deriveApplicationLifecycleStages } from "@/lib/admissions/lifecycle-stages";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { getServerEnv } from "@/lib/env/server";
 import { isAppError } from "@/lib/errors/app-error";
@@ -15,56 +11,38 @@ import {
   isCommandCenterFilterEmpty,
   parseCommandCenterFilters,
 } from "@/lib/admissions/command-center-filters";
+import { encodeLeadDeskSortParam } from "@/lib/admissions/lead-desk-table";
 import {
   admissionsAssignmentHistoryQuerySchema,
   admissionsLeadsListQuerySchema,
 } from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
-import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import {
-  getApplication,
-  listOpenOfferingsForApplications,
-} from "@/server/services/admissions/applications";
-import { getApplicationDocumentChecklist } from "@/server/services/admissions/application-documents";
-import { getApplicationAssessmentPanel } from "@/server/services/admissions/assessment-attempts";
-import { getEligibilityReview } from "@/server/services/admissions/eligibility-reviews";
-import { getApplicationInterviewPanel } from "@/server/services/admissions/interviews";
-import { getApplicationSelectionPanel } from "@/server/services/admissions/selection";
-import { getApplicationOfferPanel } from "@/server/services/admissions/offers";
-import { getApplicationConfirmationPanel } from "@/server/services/admissions/admission-confirmations";
-import { getApplicationHandoverPanel } from "@/server/services/admissions/student-handover";
-import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
-import { listCallsForLead } from "@/server/services/admissions/lead-calls";
-import {
-  listCrmEvents,
-} from "@/server/services/admissions/crm-events";
-import {
-  countLeadQueues,
-  getLead,
-  listAssignableLeadStaff,
-  listLeadFollowups,
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
 import {
   getAssignmentHistoryFilterOptions,
-  listAssignmentEvents,
   listAssignmentHistoryPage,
 } from "@/server/services/admissions/lead-assignment";
+import { loadLeadWorkspaceDeskData } from "@/server/services/admissions/lead-workspace-desk";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
-import {
-  listLeadSourceAttributionExtrasForLeads,
-  listLeadSources,
-} from "@/server/services/admissions/lead-sources";
+import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 import type { LeadQueueCounts } from "@/components/admissions/leads-workspace";
-import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import type { LeadListSourceExtras } from "@/lib/admissions/lead-list-presentation";
 
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+type DrillOpts = {
+  leadIds: string[];
+  suppressSource?: boolean;
+  suppressStatus?: boolean;
+  suppressProgramme?: boolean;
+  suppressCreated?: boolean;
+} | null;
 
 function first(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
@@ -74,98 +52,43 @@ function toLoadFailureMessage(error: unknown, fallback: string) {
   return isAppError(error) ? error.safeMessage : fallback;
 }
 
-async function loadDeskData(leadId: string, canManageLeadOps: boolean): Promise<LeadWorkspaceDeskData | null> {
-  try {
-    const lead = await getLead(leadId);
-    const [followups, calls, crmEvents, assignmentEvents] = await Promise.all([
-      listLeadFollowups(leadId),
-      listCallsForLead({ leadId }),
-      listCrmEvents(leadId),
-      listAssignmentEvents(leadId).catch(() => []),
-    ]);
-    let communicationJobs: LeadWorkspaceDeskData["communicationJobs"] = [];
-    if (canManageLeadOps) {
-      try {
-        communicationJobs = await listCommunicationJobs({ leadId, limit: 20 });
-      } catch {
-        communicationJobs = [];
-      }
-    }
-
-    let applicationStages: LeadWorkspaceDeskData["applicationStages"] = null;
-    let applicationNumber: string | null = null;
-    let applicationStatus: string | null = null;
-
-    if (lead.converted_application_id) {
-      try {
-        const applicationId = lead.converted_application_id;
-        const [
-          application,
-          documentChecklist,
-          eligibilityDetail,
-          assessmentPanel,
-          interviewPanel,
-          selectionPanel,
-          offerPanel,
-          confirmationPanel,
-          handoverPanel,
-        ] = await Promise.all([
-          getApplication(applicationId),
-          getApplicationDocumentChecklist(applicationId),
-          getEligibilityReview(applicationId),
-          getApplicationAssessmentPanel(applicationId),
-          getApplicationInterviewPanel(applicationId),
-          getApplicationSelectionPanel(applicationId),
-          getApplicationOfferPanel(applicationId),
-          getApplicationConfirmationPanel(applicationId),
-          getApplicationHandoverPanel(applicationId),
-        ]);
-        applicationNumber = application.application_number;
-        applicationStatus = application.status;
-        applicationStages = deriveApplicationLifecycleStages({
-          application,
-          documentCompleteness: documentChecklist.completeness,
-          eligibilityDetail,
-          assessmentPanel,
-          interviewPanel,
-          selectionPanel,
-          offerPanel,
-          confirmationPanel,
-          handoverPanel,
-        });
-      } catch {
-        applicationStages = null;
-      }
-    }
-
-    return {
-      lead,
-      followups,
-      calls,
-      crmEvents,
-      assignmentEvents,
-      communicationJobs,
-      applicationStages,
-      applicationNumber,
-      applicationStatus,
-    };
-  } catch {
-    return null;
-  }
-}
-
 export default async function AdmissionsLeadsPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
   const ctx = await guardAdmissionsStaffRoute();
+  return (
+    <>
+      <ShellPageChrome pageTitle="Leads" />
+      <Suspense
+        fallback={
+          <AdmissionsRoutePending label="Opening Lead Desk…" />
+        }
+      >
+        <AdmissionsLeadsWorkspaceLoader searchParams={searchParams} ctx={ctx} />
+      </Suspense>
+    </>
+  );
+}
+
+async function AdmissionsLeadsWorkspaceLoader({
+  searchParams,
+  ctx,
+}: {
+  searchParams: SearchParams;
+  ctx: Awaited<ReturnType<typeof guardAdmissionsStaffRoute>>;
+}) {
   const configured = isPublicSupabaseConfigured();
+  const timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
   const params = await searchParams;
+  const assignmentHistoryFilter =
+    first(params.assignmentEventType) === "LEAD_REASSIGNED" ? "LEAD_REASSIGNED" : "ALL";
   const query = admissionsLeadsListQuerySchema.parse({
     page: first(params.page),
     pageSize: first(params.pageSize),
     search: first(params.search),
+    sort: first(params.sort),
     status: first(params.status),
     source: first(params.source),
     closingSource: first(params.closingSource),
@@ -175,7 +98,12 @@ export default async function AdmissionsLeadsPage({
     queue: first(params.queue),
     journey: first(params.journey),
     campaign: first(params.campaign),
-    createdPreset: first(params.createdPreset),
+    // Managers default to Last 30 Days (indexed created_at window). Assignees see
+    // their full portfolio — dashboard “My leads” is all-time, so a 30-day default
+    // hid older assigned rows while the KPI still counted them.
+    createdPreset:
+      first(params.createdPreset) ??
+      (ctx.canManageLeadOps ? "LAST_30_DAYS" : "ALL"),
     createdFrom: first(params.createdFrom),
     createdTo: first(params.createdTo),
     activityPreset: first(params.activityPreset),
@@ -184,9 +112,18 @@ export default async function AdmissionsLeadsPage({
     followUpPreset: first(params.followUpPreset),
     followUpFrom: first(params.followUpFrom),
     followUpTo: first(params.followUpTo),
+    createdByUserId: first(params.createdByUserId),
+    vendor: first(params.vendor),
+    creationMethod: first(params.creationMethod),
+    importPreset: first(params.importPreset),
+    importFrom: first(params.importFrom),
+    importTo: first(params.importTo),
+    importBatchId: first(params.importBatchId),
+    ids: first(params.ids),
   });
   if (!ctx.canManageLeadOps) {
     const queue = (query.queue ?? "").trim();
+    // Counsellors/Officers may open HISTORY (scoped to their currently assigned leads by RLS/RPC).
     if (!queue || queue === "ALL" || queue === "UNASSIGNED" || queue === "ASSIGNED") {
       query.queue = "MY";
     }
@@ -195,7 +132,9 @@ export default async function AdmissionsLeadsPage({
     page: first(params.page),
     pageSize: first(params.pageSize),
     search: first(params.search),
-    reassignmentStatus: first(params.reassignmentStatus),
+    reassignmentStatus:
+      first(params.reassignmentStatus) ??
+      (assignmentHistoryFilter === "LEAD_REASSIGNED" ? "REASSIGNED" : undefined),
     previousAssigneeId: first(params.previousAssigneeId),
     newAssigneeId: first(params.newAssigneeId),
     reassignedById: first(params.reassignedById),
@@ -210,12 +149,13 @@ export default async function AdmissionsLeadsPage({
   const deskId = (first(params.desk) ?? "").trim();
 
   let loadError: string | undefined;
-  let leads = { rows: [] as Awaited<ReturnType<typeof listLeads>>["rows"], total: 0, page: 1, pageSize: query.pageSize };
-  let staffOptions: Awaited<ReturnType<typeof listAssignableLeadStaff>> = [];
-  let programmes: Array<{ id: string; code: string; name: string }> = [];
-  let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
-  let duplicateLeads: Awaited<ReturnType<typeof searchLeadDuplicates>>["leads"] = [];
-  let duplicateApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] = [];
+  let leads: Awaited<ReturnType<typeof listLeads>> = {
+    rows: [],
+    total: 0,
+    page: 1,
+    pageSize: query.pageSize,
+    totalExact: false,
+  };
   let deskData: LeadWorkspaceDeskData | null = null;
   let deskLoadFailed = false;
   const queueCounts: LeadQueueCounts = {
@@ -228,11 +168,6 @@ export default async function AdmissionsLeadsPage({
     QUALIFIED: 0,
     CONVERTED: 0,
   };
-  let queueCountsUnavailable = false;
-  let secondaryError: string | undefined;
-  let activeSources: AdmissionLeadSourceOption[] = [];
-  let sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
-  let timeZone: string | null = null;
   let assignmentHistoryPage: Awaited<ReturnType<typeof listAssignmentHistoryPage>> = {
     rows: [],
     total: 0,
@@ -246,21 +181,11 @@ export default async function AdmissionsLeadsPage({
     sources: [],
     programmes: [],
   };
-  let drillOpts: {
-    leadIds: string[];
-    suppressSource?: boolean;
-    suppressStatus?: boolean;
-    suppressProgramme?: boolean;
-    suppressCreated?: boolean;
-  } | null = null;
-
-  if (configured) {
-    try {
-      timeZone = await getInstitutionTimezone(ctx.session.user.institution_id);
-    } catch {
-      timeZone = null;
-    }
-  }
+  let drillOpts: DrillOpts = null;
+  let duplicateLeads: Awaited<ReturnType<typeof searchLeadDuplicates>>["leads"] = [];
+  let duplicateApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] =
+    [];
+  let restrictedDuplicateCount = 0;
 
   if (configured) {
     try {
@@ -279,142 +204,139 @@ export default async function AdmissionsLeadsPage({
           }
         : null;
 
-      // List rows first without blocking on secondary queue counts.
-      // Primary list rows stream to the browser immediately, while queue counts
-      // resolve independently inside a Suspense boundary without competing for
-      // initial connection slots.
-      if (query.queue === "HISTORY") {
-        try {
-          const [historyRes, optionsRes] = await Promise.all([
-            listAssignmentHistoryPage(historyQuery),
-            getAssignmentHistoryFilterOptions().catch(() => ({
-              previousAssignees: [],
-              newAssignees: [],
-              reassignedBy: [],
-              sources: [],
-              programmes: [],
-            })),
-          ]);
-          assignmentHistoryPage = historyRes;
-          assignmentHistoryFilterOptions = optionsRes;
-        } catch (error) {
-          loadError = toLoadFailureMessage(error, "Reassignment history could not be loaded.");
-        }
-      } else {
-        try {
-          leads = await listLeads(query, drillOpts);
-        } catch (error) {
-          loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
-          queueCountsUnavailable = true;
-        }
+      const focusLeadIds = query.focusLeadIds ?? [];
+      if (!drillOpts && focusLeadIds.length > 0) {
+        drillOpts = {
+          leadIds: focusLeadIds,
+          suppressCreated: true,
+        };
       }
 
-      const supabase = await createAuthenticatedServerClient();
-      // Secondary loads settle independently so a staff/source failure cannot wipe the list
-      // or coerce failed KPI counts into genuine zeros (main Production hardening).
-      const secondaryResults = await Promise.allSettled([
-        listAssignableLeadStaff(),
-        query.queue === "HISTORY"
-          ? Promise.resolve([])
-          : listOpenOfferingsForApplications(),
-        supabase
-          .from("programmes")
-          .select("id, code, name")
-          .eq("institution_id", ctx.session.user.institution_id)
-          .eq("status", "ACTIVE")
-          .order("code"),
-        draftMobile || draftEmail
-          ? searchLeadDuplicates({ mobile: draftMobile || undefined, email: draftEmail || null })
-          : Promise.resolve({ leads: [], applicants: [] }),
-        deskId ? loadDeskData(deskId, ctx.canManageLeadOps) : Promise.resolve(null),
-        listLeadSources({ activeOnly: true }),
-      ]);
+      // First open returns the shell. The client loads page 1. History, a deep-linked
+      // desk, and the duplicate check still run here because the client does not.
+      const openedFromDashboard = Boolean(
+        first(params.createdPreset) ||
+          first(params.queue) ||
+          first(params.search) ||
+          first(params.ids),
+      );
+      const deferListToClient =
+        query.queue === "HISTORY" ||
+        (!openedFromDashboard &&
+          !deskId &&
+          !draftMobile &&
+          !draftEmail &&
+          !drillOpts);
+      const page1Promise = deferListToClient
+        ? Promise.resolve(leads)
+        : listLeads(
+            {
+              ...query,
+              page: query.page,
+              skipAttribution: true,
+              skipCount: true,
+            },
+            drillOpts,
+          );
 
-      const [staffResult, offeringsResult, programmeResult, duplicatesResult, deskResult, sourcesResult] =
-        secondaryResults;
-
-      if (staffResult.status === "fulfilled") {
-        staffOptions = staffResult.value;
-      } else {
-        secondaryError = toLoadFailureMessage(
-          staffResult.reason,
-          "Team filter options could not be loaded.",
+      const criticalJobs: Array<Promise<unknown>> = [page1Promise];
+      if (deskId) {
+        // Deep-link only — client open/close uses /api/admissions/leads/desk (fast path).
+        criticalJobs.push(
+          loadLeadWorkspaceDeskData(deskId, {
+            canManageLeadOps: ctx.canManageLeadOps,
+            includeApplicationLifecycle: false,
+          }),
+        );
+      }
+      if (query.queue === "HISTORY") {
+        criticalJobs.push(listAssignmentHistoryPage(historyQuery));
+        criticalJobs.push(
+          getAssignmentHistoryFilterOptions().catch(() => ({
+            previousAssignees: [],
+            newAssignees: [],
+            reassignedBy: [],
+            sources: [],
+            programmes: [],
+          })),
+        );
+      }
+      if (draftMobile || draftEmail) {
+        criticalJobs.push(
+          searchLeadDuplicates({
+            mobile: draftMobile || undefined,
+            email: draftEmail || null,
+          }),
         );
       }
 
-      if (offeringsResult.status === "fulfilled") {
-        openOfferings = offeringsResult.value;
-      }
+      const outcomes = await Promise.allSettled(criticalJobs);
+      let outcomeIndex = 0;
 
-      if (programmeResult.status === "fulfilled") {
-        if (programmeResult.value.error) {
-          secondaryError = secondaryError ?? "Some filter options could not be loaded.";
-        } else {
-          programmes = (programmeResult.value.data ?? []) as typeof programmes;
-        }
+      const leadsOutcome = outcomes[outcomeIndex++] as PromiseSettledResult<
+        Awaited<ReturnType<typeof listLeads>>
+      >;
+
+      if (leadsOutcome.status === "fulfilled") {
+        leads = leadsOutcome.value;
       } else {
-        secondaryError = secondaryError ?? "Some filter options could not be loaded.";
-      }
-
-      if (duplicatesResult.status === "fulfilled") {
-        duplicateLeads = duplicatesResult.value.leads;
-        duplicateApplicants = duplicatesResult.value.applicants;
-      }
-
-      if (deskResult.status === "fulfilled") {
-        deskData = deskResult.value;
-        deskLoadFailed = Boolean(deskId) && deskResult.value === null;
-      } else if (deskId) {
-        deskLoadFailed = true;
-      }
-
-      if (sourcesResult.status === "fulfilled") {
-        activeSources = sourcesResult.value;
-      }
-
-      if (!loadError && leads.rows.length > 0) {
-        sourceExtrasByLeadId = await listLeadSourceAttributionExtrasForLeads(
-          leads.rows.map((row: { id: string }) => row.id),
-        ).catch(() => ({}));
-      }
-
-      if (query.queue === "HISTORY" && ctx.canManageLeadOps) {
-        // Merge institution staff / active sources / programmes with actual DB history options
-        // so managers can filter even before new sources/staff appear in history rows.
-        const mergeStaff = (
-          primary: Array<{ id: string; full_name: string }>,
-          extra: Array<{ id: string; full_name: string }>,
-        ) => {
-          const map = new Map<string, { id: string; full_name: string }>();
-          for (const item of [...primary, ...extra]) {
-            if (!map.has(item.id)) map.set(item.id, item);
-          }
-          return [...map.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
+        leads = {
+          rows: [],
+          total: 0,
+          page: query.page,
+          pageSize: query.pageSize,
+          totalExact: false,
         };
-        const staffSimple = staffOptions.map((s) => ({ id: s.id, full_name: s.full_name }));
-        const sourceMap = new Map<string, { code: string; name: string }>();
-        for (const src of assignmentHistoryFilterOptions.sources) {
-          sourceMap.set(src.code.toUpperCase(), src);
+        loadError = toLoadFailureMessage(
+          leadsOutcome.reason,
+          "Leads could not be loaded.",
+        );
+      }
+
+      if (deskId) {
+        const deskOutcome = outcomes[outcomeIndex++] as PromiseSettledResult<
+          LeadWorkspaceDeskData | null
+        >;
+        if (deskOutcome.status === "fulfilled") {
+          deskData = deskOutcome.value;
+          deskLoadFailed = deskOutcome.value === null;
+        } else {
+          deskLoadFailed = true;
         }
-        for (const src of activeSources) {
-          const key = src.code.toUpperCase();
-          if (!sourceMap.has(key)) sourceMap.set(key, { code: src.code, name: src.name });
+      }
+
+      if (query.queue === "HISTORY") {
+        const historyOutcome = outcomes[outcomeIndex++] as PromiseSettledResult<
+          Awaited<ReturnType<typeof listAssignmentHistoryPage>>
+        >;
+        const optionsOutcome = outcomes[outcomeIndex++] as PromiseSettledResult<
+          Awaited<ReturnType<typeof getAssignmentHistoryFilterOptions>>
+        >;
+        if (historyOutcome.status === "fulfilled") {
+          assignmentHistoryPage = historyOutcome.value;
+        } else {
+          loadError = toLoadFailureMessage(
+            historyOutcome.reason,
+            "Reassignment history could not be loaded.",
+          );
         }
-        const progMap = new Map<string, { id: string; code: string; name: string }>();
-        for (const p of [...assignmentHistoryFilterOptions.programmes, ...programmes]) {
-          if (!progMap.has(p.id)) progMap.set(p.id, p);
+        if (optionsOutcome.status === "fulfilled") {
+          assignmentHistoryFilterOptions = optionsOutcome.value;
         }
-        assignmentHistoryFilterOptions = {
-          previousAssignees: mergeStaff(assignmentHistoryFilterOptions.previousAssignees, staffSimple),
-          newAssignees: mergeStaff(assignmentHistoryFilterOptions.newAssignees, staffSimple),
-          reassignedBy: mergeStaff(assignmentHistoryFilterOptions.reassignedBy, staffSimple),
-          sources: [...sourceMap.values()].sort((a, b) => a.name.localeCompare(b.name)),
-          programmes: [...progMap.values()].sort((a, b) => a.code.localeCompare(b.code)),
-        };
+      }
+
+      if (draftMobile || draftEmail) {
+        const dupOutcome = outcomes[outcomeIndex++] as PromiseSettledResult<
+          Awaited<ReturnType<typeof searchLeadDuplicates>>
+        >;
+        if (dupOutcome.status === "fulfilled") {
+          duplicateLeads = dupOutcome.value.leads;
+          duplicateApplicants = dupOutcome.value.applicants;
+          restrictedDuplicateCount = dupOutcome.value.restrictedDuplicateCount ?? 0;
+        }
       }
     } catch (error) {
       loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
-      queueCountsUnavailable = true;
       if (deskId) deskLoadFailed = true;
     }
   } else if (deskId) {
@@ -432,146 +354,101 @@ export default async function AdmissionsLeadsPage({
     ? emailFrom
     : "Institution admissions sender";
 
-  return (
-    <>
-      <ShellPageChrome pageTitle="Leads" />
-
-      <AdmissionsLeadsWorkspace
-        leads={leads.rows}
-        total={leads.total}
-        page={leads.page}
-        pageSize={leads.pageSize}
-        filters={{
-          search: query.search,
-          status: query.status,
-          source: query.source,
-          closingSource: query.closingSource,
-          assignedToUserId: query.assignedToUserId,
-          programmeId: query.programmeId,
-          followUpDue: query.followUpDue,
-          queue: query.queue,
-          journey: query.journey,
-          campaign: query.campaign,
-          createdPreset: query.createdPreset,
-          createdFrom: query.createdFrom,
-          createdTo: query.createdTo,
-          activityPreset: query.activityPreset,
-          activityFrom: query.activityFrom,
-          activityTo: query.activityTo,
-          followUpPreset: query.followUpPreset,
-          followUpFrom: query.followUpFrom,
-          followUpTo: query.followUpTo,
-        }}
-        queueCounts={queueCounts}
-        queueCountsUnavailable={queueCountsUnavailable}
-        queueSummarySlot={
-          <Suspense
-            fallback={<LeadQueueSummaryCardsSkeleton activeQueue={query.queue} />}
-          >
-            <LeadQueueSummaryCardsStreamed
-              drillOpts={drillOpts}
-              filterQuery={query}
-              activeQueue={query.queue}
-              searchParams={params}
-              canManageLeadOps={ctx.canManageLeadOps}
-            />
-          </Suspense>
-        }
-        staffOptions={staffOptions}
-        programmes={programmes}
-        openOfferings={openOfferings.map((o) => ({ id: o.id, label: o.label }))}
-        duplicateLeads={duplicateLeads}
-        duplicateApplicants={duplicateApplicants}
-        institutionId={ctx.session.user.institution_id}
-        currentUserId={ctx.session.user.id}
-        canManageLeads={ctx.canManageLeads}
-        canManageLeadOps={ctx.canManageLeadOps}
-        activeSources={activeSources}
-        sourceExtrasByLeadId={sourceExtrasByLeadId}
-        configured={configured}
-        loadError={loadError}
-        secondaryError={secondaryError}
-        roleLabel={roleLabel}
-        initialMode={createMode ? "create" : "list"}
-        deskData={deskData}
-        deskId={deskId}
-        deskLoadFailed={deskLoadFailed}
-        timeZone={timeZone}
-        canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
-        canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
-        canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
-        institutionSenderLabel={institutionSenderLabel}
-        whatsAppProviderConfigured={false}
-        assignmentHistory={assignmentHistoryPage.rows}
-        assignmentHistoryTotal={assignmentHistoryPage.total}
-        assignmentHistoryPage={assignmentHistoryPage.page}
-        assignmentHistoryPageSize={assignmentHistoryPage.pageSize}
-        assignmentHistoryFilters={{
-          search: historyQuery.search,
-          reassignmentStatus: historyQuery.reassignmentStatus,
-          previousAssigneeId: historyQuery.previousAssigneeId,
-          newAssigneeId: historyQuery.newAssigneeId,
-          reassignedById: historyQuery.reassignedById,
-          historyDateFrom: historyQuery.historyDateFrom,
-          historyDateTo: historyQuery.historyDateTo,
-          historySource: historyQuery.historySource,
-          historyProgrammeId: historyQuery.historyProgrammeId,
-        }}
-        assignmentHistoryFilterOptions={assignmentHistoryFilterOptions}
-      />
-    
-    </>
-  );
-}
-
-async function LeadQueueSummaryCardsStreamed({
-  drillOpts,
-  filterQuery,
-  activeQueue,
-  searchParams,
-  canManageLeadOps,
-}: {
-  drillOpts: {
-    leadIds: string[];
-    suppressSource?: boolean;
-    suppressStatus?: boolean;
-    suppressProgramme?: boolean;
-    suppressCreated?: boolean;
-  } | null;
-  filterQuery: ReturnType<typeof admissionsLeadsListQuerySchema.parse>;
-  activeQueue?: string;
-  searchParams: Record<string, string | string[] | undefined>;
-  canManageLeadOps: boolean;
-}) {
-  let queueCounts: LeadQueueCounts = {
-    ALL: 0,
-    MY: 0,
-    UNASSIGNED: 0,
-    ASSIGNED: 0,
-    NEEDS_FOLLOW_UP: 0,
-    OVERDUE: 0,
-    QUALIFIED: 0,
-    CONVERTED: 0,
+  const sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
+  const filterProps = {
+    search: query.search,
+    sort: encodeLeadDeskSortParam(query.sort),
+    status: query.status,
+    source: query.source,
+    closingSource: query.closingSource,
+    assignedToUserId: query.assignedToUserId,
+    programmeId: query.programmeId,
+    followUpDue: query.followUpDue,
+    queue: query.queue,
+    journey: query.journey,
+    campaign: query.campaign,
+    createdPreset: query.createdPreset,
+    createdFrom: query.createdFrom,
+    createdTo: query.createdTo,
+    activityPreset: query.activityPreset,
+    activityFrom: query.activityFrom,
+    activityTo: query.activityTo,
+    followUpPreset: query.followUpPreset,
+    followUpFrom: query.followUpFrom,
+    followUpTo: query.followUpTo,
+    createdByUserId: query.createdByUserId,
+    vendor: query.vendor,
+    creationMethod: query.creationMethod,
+    importPreset: query.importPreset,
+    importFrom: query.importFrom,
+    importTo: query.importTo,
+    importBatchId: query.importBatchId,
+    ids: (query.focusLeadIds ?? []).join(","),
   };
-  let queueCountsUnavailable = false;
-
-  // Counts settle independently so a KPI failure cannot wipe rows or
-  // coerce into genuine zeros. Uses the exact same active filters as listLeads.
-  const [countsOutcome] = await Promise.allSettled([countLeadQueues(drillOpts, filterQuery)]);
-  if (countsOutcome.status === "fulfilled") {
-    queueCounts = countsOutcome.value;
-  } else {
-    // Keep the list when only KPIs fail — never paint failed counts as real zeros.
-    queueCountsUnavailable = true;
-  }
 
   return (
-    <LeadQueueSummaryCards
+    <AdmissionsLeadsWorkspace
+      leads={leads.rows}
+      total={leads.total}
+      listTotalExact={false}
+      page={leads.page}
+      pageSize={leads.pageSize}
+      filters={filterProps}
       queueCounts={queueCounts}
-      queueCountsUnavailable={queueCountsUnavailable}
-      activeQueue={activeQueue}
-      searchParams={searchParams}
-      canManageLeadOps={canManageLeadOps}
+      // Start unavailable so badges don't flash fake zeros before desk-bootstrap.
+      queueCountsUnavailable={true}
+      // Page 1 SSR lightweight; page 2 + exact counts/KPIs/catalogues warm on the client.
+      deferredSlot={null}
+      bootstrapClient
+      createMode={createMode}
+      staffOptions={[]}
+      programmes={[]}
+      openOfferings={[]}
+      duplicateLeads={duplicateLeads}
+      duplicateApplicants={duplicateApplicants}
+      restrictedDuplicateCount={restrictedDuplicateCount}
+      draftMobile={draftMobile}
+      draftEmail={draftEmail}
+      institutionId={ctx.session.user.institution_id}
+      currentUserId={ctx.session.user.id}
+      canManageLeads={ctx.canManageLeads}
+      canManageLeadOps={ctx.canManageLeadOps}
+      canBulkImportLeads={ctx.canBulkImportLeads}
+      canAssignLeads={ctx.canAssignLeads}
+      canManageLeadSources={ctx.canManageLeadSources}
+      canViewUnassignedLeads={ctx.canViewUnassignedLeads}
+      activeSources={[]}
+      sourceExtrasByLeadId={sourceExtrasByLeadId}
+      configured={configured}
+      loadError={loadError}
+      roleLabel={roleLabel}
+      initialMode={createMode ? "create" : "list"}
+      deskData={deskData}
+      deskId={deskId}
+      deskLoadFailed={deskLoadFailed}
+      timeZone={timeZone}
+      canSendStudentRecordEmail={ctx.studentCommunication.canSendStudentRecordEmail}
+      canScheduleStudentRecordEmail={ctx.studentCommunication.canScheduleStudentRecordEmail}
+      canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
+      institutionSenderLabel={institutionSenderLabel}
+      whatsAppProviderConfigured={false}
+      assignmentHistory={assignmentHistoryPage.rows}
+      assignmentHistoryFilter={assignmentHistoryFilter}
+      assignmentHistoryTotal={assignmentHistoryPage.total}
+      assignmentHistoryPage={assignmentHistoryPage.page}
+      assignmentHistoryPageSize={assignmentHistoryPage.pageSize}
+      assignmentHistoryFilters={{
+        search: historyQuery.search,
+        reassignmentStatus: historyQuery.reassignmentStatus,
+        previousAssigneeId: historyQuery.previousAssigneeId,
+        newAssigneeId: historyQuery.newAssigneeId,
+        reassignedById: historyQuery.reassignedById,
+        historyDateFrom: historyQuery.historyDateFrom,
+        historyDateTo: historyQuery.historyDateTo,
+        historySource: historyQuery.historySource,
+        historyProgrammeId: historyQuery.historyProgrammeId,
+      }}
+      assignmentHistoryFilterOptions={assignmentHistoryFilterOptions}
     />
   );
 }

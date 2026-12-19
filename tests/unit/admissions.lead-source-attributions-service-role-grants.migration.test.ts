@@ -139,10 +139,7 @@ describe("intake source attribution wiring for Collegedunia / partners", () => {
       path.resolve(root, "src/server/services/admissions/intake/engine.ts"),
       "utf8",
     );
-    const dupBlockStart = engine.indexOf("isDuplicate: true");
-    expect(dupBlockStart).toBeGreaterThan(-1);
-    const window = engine.slice(Math.max(0, dupBlockStart - 400), dupBlockStart + 200);
-    expect(window).toContain("attributeIntakeSource");
+    expect(engine).toMatch(/attributeIntakeSource\([\s\S]*?isDuplicate:\s*true/);
     expect(engine).toContain("recordDuplicateSubmission");
   });
 });
@@ -167,10 +164,10 @@ describe("duplicate inbox service-role privilege necessity and tenant isolation"
     expect(inbox).toMatch(
       /createAuthenticatedServerClient\(\);[\s\S]*?\.from\("admission_lead_duplicate_submissions"\)[\s\S]*?\.update\(/,
     );
-    // Import path also inserts via service role without update.
-    expect(importChunks).toMatch(
-      /admission_lead_duplicate_submissions"\)\.insert\(/,
-    );
+    // Import path records duplicates via the shared helper (service-role insert + recorded_by).
+    expect(importChunks).toContain("recordDuplicateSubmission");
+    expect(importChunks).toContain('duplicateType: "IMPORT"');
+    expect(importChunks).toContain("actorUserId: batch.uploaded_by");
   });
 
   it("scopes service-role and authenticated duplicate inbox queries by institution_id", () => {

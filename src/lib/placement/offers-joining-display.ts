@@ -1,3 +1,4 @@
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import type {
   PlacementDriveOutcomeRosterRow,
   PlacementJoiningStatus,
@@ -265,13 +266,7 @@ export function formatOfferedPackage(value: number | string | null | undefined):
 export function formatOffersJoiningDate(value: string | null | undefined): string {
   if (!value) return OFFERS_JOINING_EMPTY_STATUS;
   const day = value.slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return value;
-  const ms = Date.parse(`${day}T00:00:00Z`);
-  if (Number.isNaN(ms)) return value;
-  return new Intl.DateTimeFormat("en-IN", {
-    dateStyle: "medium",
-    timeZone: "UTC",
-  }).format(new Date(ms));
+  return formatDisplayDate(day, { fallback: value });
 }
 
 export function displayJoiningDate(row: {

@@ -189,7 +189,7 @@ describe("campus foundation security", () => {
         rowCampusId: alagappa.id,
         grantedCampusIds: [alagappa.id, malaysian.id],
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       campusAccessAllowed({
         isGlobalSuperAdmin: false,
@@ -260,8 +260,9 @@ describe("campus foundation security", () => {
     expect(dashboardView).toContain("loadStudentCampusIndicator");
     expect(dashboardView).toContain("loadStaffCampusIndicator");
     expect(staffIndicator).toContain("isGlobalSuperAdminRole");
-    expect(staffIndicator).toContain("resolveActorCampusId");
-    expect(staffIndicator).not.toContain("CAMPUS_COOKIE");
+    expect(staffIndicator).toContain("loadAuthorizedCampusIdsForActor");
+    expect(staffIndicator).toContain("allowStaffSelector");
+    expect(staffIndicator).toContain("CAMPUS_COOKIE");
     expect(staffIndicator).not.toContain("student_profiles");
     expect(studentIndicator).toContain("student_profiles");
     expect(studentIndicator).toContain("current_campus_id");
@@ -282,7 +283,13 @@ describe("campus foundation security", () => {
     expect(functionBody(selector, "export function CampusViewingBadge")).not.toContain(
       "setCampusViewAction",
     );
-    expect(read("src/server/actions/campus-view.ts")).toContain("requireGlobalSuperAdmin");
+    expect(read("src/server/actions/campus-view.ts")).toContain("requireActiveUser");
+    expect(read("src/server/actions/campus-view.ts")).toContain(
+      "Campus switching is only available for multi-campus staff.",
+    );
+    expect(read("src/server/actions/campus-view.ts")).toContain(
+      "That campus is not in your authorized campus set.",
+    );
     const admissionsLayout = read("src/app/(protected)/admissions/layout.tsx");
     const admissionsFrame = read("src/components/layout/admissions-chrome.tsx");
     // Admissions is institution-wide: do not load campus Viewing chrome.
@@ -297,7 +304,9 @@ describe("campus foundation security", () => {
     expect(admissionsUi).not.toMatch(/Supabase Auth SMTP/i);
     expect(placementUi).toContain("Campus is assigned automatically from your campus.");
     expect(inviteUi).toContain("Campus");
-    expect(adminsUi).toContain("This changes the USER'S ACCESS. It does NOT transfer students or historical records.");
+    expect(adminsUi).toContain(
+      "Select every campus this user may access. This changes USER ACCESS only. It does NOT transfer students or historical records.",
+    );
     expect(adminsUi).toContain("Campus Not Assigned");
   });
 

@@ -2,6 +2,7 @@
  * Canonical institution-timezone date bounds for Admissions filters/reports.
  * Converts local civil day edges to UTC ISO for timestamptz queries.
  */
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import { civilTodayInTimeZone, addCivilDays } from "@/lib/timetable/day-of-week";
 import {
   civilDateTimeToUtcIso,
@@ -39,14 +40,7 @@ function civilDayEndUtc(civilDate: string, zone: string): string {
 }
 
 function formatCivilLabel(civilDate: string): string {
-  const [y, m, d] = civilDate.split("-").map(Number);
-  const utc = new Date(Date.UTC(y, m - 1, d));
-  return utc.toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  return formatDisplayDate(civilDate, { fallback: civilDate });
 }
 
 function civilToday(zone: string, now: Date): string {
@@ -173,6 +167,20 @@ export function resolveInstitutionDateRange(input: {
       fromIso: civilDayStartUtc(firstPrev, zone),
       toIso: civilDayEndUtc(lastPrev, zone),
       label: `${formatCivilLabel(firstPrev)} – ${formatCivilLabel(lastPrev)}`,
+      timeZone: zone,
+      usedFallbackUtc,
+    };
+  }
+
+  if (preset === "LAST_2_MONTHS" || preset === "LAST_3_MONTHS") {
+    const monthsBack = preset === "LAST_2_MONTHS" ? 1 : 2;
+    const [y, m] = today.split("-").map(Number);
+    const startUtc = new Date(Date.UTC(y, m - 1 - monthsBack, 1));
+    const from = `${startUtc.getUTCFullYear()}-${String(startUtc.getUTCMonth() + 1).padStart(2, "0")}-01`;
+    return {
+      fromIso: civilDayStartUtc(from, zone),
+      toIso: civilDayEndUtc(today, zone),
+      label: `${formatCivilLabel(from)} – ${formatCivilLabel(today)}`,
       timeZone: zone,
       usedFallbackUtc,
     };

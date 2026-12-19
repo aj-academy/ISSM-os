@@ -27,6 +27,19 @@ vi.mock("@/server/db/authenticated-client", () => ({
 }));
 vi.mock("@/server/db/service-role-client", () => ({
   createServiceRoleClient: () => h.client,
+  isServiceRoleConfigured: () => true,
+}));
+vi.mock("@/server/services/admissions/lead-read-access", () => ({
+  loadServiceLeadReadAccess: async (_institutionId: string, actorUserId: string) => ({
+    supabase: h.client,
+    authenticated: h.client,
+    empty: false,
+    assignedToUserId: h.ctx?.canManageLeadOps ? null : actorUserId,
+    scopeIds: [],
+    includeUnscoped: true,
+  }),
+  applyLeadReadAccess: (q: { eq: (col: string, val: unknown) => unknown }, access: { assignedToUserId?: string | null }) =>
+    access?.assignedToUserId ? q.eq("assigned_to_user_id", access.assignedToUserId) : q,
 }));
 vi.mock("@/lib/env/public", async (orig) => ({
   ...(await orig<typeof import("@/lib/env/public")>()),
@@ -70,6 +83,8 @@ function makeCtx(userId: string, admissionsRole: string, canManageLeadOps: boole
     },
     canManageLeadOps,
     canManageLeads: true,
+    canAssignLeads: canManageLeadOps,
+    canViewUnassignedLeads: canManageLeadOps,
     admissionsRole,
   };
 }
@@ -154,7 +169,7 @@ describe("Lead Desk count & pagination parity", () => {
     h.ctx = makeCtx(ADMIN, "ADMISSIONS_ADMIN", true);
     const { listLeads, countLeadQueues } = await import("@/server/services/admissions/leads");
 
-    const counts = await countLeadQueues(null, { source: "SHIKSHA" });
+    const counts = await countLeadQueues(null, { filters: { source: "SHIKSHA" } });
     const seenIds = new Set<string>();
     const pageSize = 10;
     const totalPages = Math.max(1, Math.ceil(counts.ALL / pageSize));
@@ -176,10 +191,10 @@ describe("Lead Desk count & pagination parity", () => {
     h.ctx = makeCtx(MANAGER, "ADMISSIONS_MANAGER", true);
     const { listLeads } = await import("@/server/services/admissions/leads");
 
-    const res = await listLeads({ page: 99, pageSize: 25 });
+    const res = await listLeads({ page: 99, pageSize: 20 });
     expect(res.total).toBe(65);
-    expect(res.page).toBe(3); // ceil(65 / 25) = 3
-    expect(res.rows).toHaveLength(15);
+    expect(res.page).toBe(4); // ceil(65 / 20) = 4
+    expect(res.rows).toHaveLength(5);
   });
 
   it("enforces strict counsellor isolation across summary counts and all pages", async () => {
@@ -396,7 +411,8 @@ describe("Migration & UI contracts", () => {
 
     const leadsService = readFileSync("src/server/services/admissions/leads.ts", "utf8");
     expect(leadsService).toContain("admissions_count_lead_queues_filtered");
-    expect(leadsService).toContain("admissions_staff_active_lead_counts");
+    expect(leadsService).toContain("count_admission_lead_queues_scoped");
+    expect(leadsService).toContain("countActiveAssignedLeadsByUsers");
   });
 
   it("wires LeadAssignmentChain into both Lead Profile and Lead Workspace Drawer", () => {

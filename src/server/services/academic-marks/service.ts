@@ -17,6 +17,9 @@ import {
   type AcademicMarksWorkflowStatusOrNone,
 } from "@/types/academic-marks";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { requireActiveUser } from "@/server/authz/require-user";
+import { loadSuperAdminCampusView, resolveActorCampusIdForSession } from "@/server/services/campuses/access";
+import { isGlobalSuperAdminRole } from "@/types/roles";
 import { toMarksDraftRpcEntries } from "@/lib/validation/academic-marks";
 import type { SaveAcademicAssessmentMarksDraftInput } from "@/lib/validation/academic-marks";
 
@@ -74,9 +77,26 @@ const ASSESSMENT_MARKS_SELECT = `
   programmes(name, code),
   batches(name, code),
   semesters(name),
-  sections!inner(name, code),
+  sections!inner(name, code, campus_id),
   subjects(name, code)
 `;
+
+async function resolveMarksCampusScopeId(): Promise<{ campusId: string | null; blocked: boolean }> {
+  const session = await requireActiveUser();
+  if (isGlobalSuperAdminRole(session.roles)) {
+    const campusId = (await loadSuperAdminCampusView())?.selected?.id ?? null;
+    return { campusId, blocked: false };
+  }
+  if ((session.activeCampusIds?.length ?? 0) > 1) {
+    try {
+      const campusId = await resolveActorCampusIdForSession(session);
+      return { campusId, blocked: false };
+    } catch {
+      return { campusId: null, blocked: true };
+    }
+  }
+  return { campusId: null, blocked: false };
+}
 
 function embedOne(value: Embedded | Embedded[] | undefined): Embedded {
   if (Array.isArray(value)) return value[0] ?? null;
@@ -148,13 +168,19 @@ async function loadCompletedAssessment(assessmentId: string): Promise<Assessment
 }
 
 export async function listEligibleMarksAssessments(): Promise<MarksEligibleAssessmentRow[]> {
+  const { campusId, blocked } = await resolveMarksCampusScopeId();
+  if (blocked) return [];
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("academic_assessments")
     .select(ASSESSMENT_MARKS_SELECT)
     .eq("status", "COMPLETED")
     .order("starts_at", { ascending: false })
     .limit(200);
+  if (campusId) {
+    query = query.eq("sections.campus_id", campusId);
+  }
+  const { data, error } = await query;
 
   if (error) {
     throw new AppError("INTERNAL_ERROR", "Marks assessments could not be loaded.");
@@ -311,7 +337,21 @@ export async function submitMarks(
   });
   if (error) return mutationFail(error);
   const id = (data as { id?: string } | null)?.id ?? assessmentId;
-  return { ok: true, data: await getMarksWorkspaceAssessment(id) };
+  const workspace = await getMarksWorkspaceAssessment(id);
+  try {
+    const { maybeNotifyMarksSubmitted } = await import(
+      "@/server/services/notifications/marks-notify"
+    );
+    await maybeNotifyMarksSubmitted({
+      assessmentId: id,
+      assessmentTitle: workspace.title,
+      subjectLabel: workspace.subjectLabel,
+      sectionLabel: workspace.sectionLabel,
+    });
+  } catch {
+    // Notification failures must not roll back submission.
+  }
+  return { ok: true, data: workspace };
 }
 
 export async function lockMarks(
@@ -323,7 +363,20 @@ export async function lockMarks(
   });
   if (error) return mutationFail(error);
   const id = (data as { id?: string } | null)?.id ?? assessmentId;
-  return { ok: true, data: await getMarksWorkspaceAssessment(id) };
+  const workspace = await getMarksWorkspaceAssessment(id);
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "MARKS_LOCKED",
+      sourceEntityId: id,
+      metadata: { assessmentTitle: workspace.title },
+    });
+  } catch {
+    // Notification failures must not roll back locking.
+  }
+  return { ok: true, data: workspace };
 }
 
 export async function publishMarks(
@@ -335,7 +388,21 @@ export async function publishMarks(
   });
   if (error) return mutationFail(error);
   const id = (data as { id?: string } | null)?.id ?? assessmentId;
-  return { ok: true, data: await getMarksWorkspaceAssessment(id) };
+  const workspace = await getMarksWorkspaceAssessment(id);
+  try {
+    const { maybeNotifyMarksPublished } = await import(
+      "@/server/services/notifications/marks-notify"
+    );
+    await maybeNotifyMarksPublished({
+      assessmentId: id,
+      assessmentTitle: workspace.title,
+      subjectLabel: workspace.subjectLabel,
+      sectionLabel: workspace.sectionLabel,
+    });
+  } catch {
+    // Notification failures must not roll back publication.
+  }
+  return { ok: true, data: workspace };
 }
 
 export async function requestMarksCorrection(
@@ -348,7 +415,20 @@ export async function requestMarksCorrection(
     p_reason: reason,
   });
   if (error) return mutationFail(error);
-  return { ok: true, data: data as AcademicAssessmentMarkCorrectionRequest };
+  const req = data as AcademicAssessmentMarkCorrectionRequest;
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "MARKS_CORRECTION_REQUESTED",
+      sourceEntityId: req.id,
+      metadata: { assessmentId },
+    });
+  } catch {
+    // Notification failures must not roll back correction request.
+  }
+  return { ok: true, data: req };
 }
 
 export async function reviewMarksCorrection(
@@ -363,7 +443,20 @@ export async function reviewMarksCorrection(
     p_review_note: reviewNote ?? null,
   });
   if (error) return mutationFail(error);
-  return { ok: true, data: data as AcademicAssessmentMarkCorrectionRequest };
+  const req = data as AcademicAssessmentMarkCorrectionRequest;
+  try {
+    const { maybeNotifyAcademicUsers } = await import(
+      "@/server/services/notifications/academics-notify"
+    );
+    await maybeNotifyAcademicUsers({
+      eventKey: "MARKS_CORRECTION_DECIDED",
+      sourceEntityId: req.id,
+      metadata: { decision },
+    });
+  } catch {
+    // Notification failures must not roll back correction review.
+  }
+  return { ok: true, data: req };
 }
 
 export type StudentPublishedResult = {
@@ -412,7 +505,7 @@ export async function listStudentPublishedResults(): Promise<StudentPublishedRes
 
   const out: StudentPublishedResult[] = [];
   for (const row of data ?? []) {
-    const assessmentRaw = row.academic_assessments as
+    const assessmentRaw = row.academic_assessments as unknown as
       | AssessmentMarksRow
       | AssessmentMarksRow[]
       | null;
@@ -494,6 +587,8 @@ export async function listMarksReportSheetRows(options?: {
   assessmentId?: string;
   publishedOnly?: boolean;
 }): Promise<import("@/lib/academic/marks-reports").MarksReportSheetRow[]> {
+  const { campusId, blocked } = await resolveMarksCampusScopeId();
+  if (blocked) return [];
   const supabase = await createAuthenticatedServerClient();
   let query = supabase
     .from("academic_assessment_marks")
@@ -510,8 +605,9 @@ export async function listMarksReportSheetRows(options?: {
         assessment_type,
         maximum_marks,
         results_published_at,
+        programmes(name, code),
         subjects(name, code),
-        sections!inner(name, code)
+        sections!inner(name, code, campus_id)
       )
     `,
     )
@@ -519,6 +615,9 @@ export async function listMarksReportSheetRows(options?: {
 
   if (options?.assessmentId) {
     query = query.eq("assessment_id", options.assessmentId);
+  }
+  if (campusId) {
+    query = query.eq("academic_assessments.sections.campus_id", campusId);
   }
 
   const { data, error } = await query;
@@ -528,7 +627,7 @@ export async function listMarksReportSheetRows(options?: {
 
   const rows: import("@/lib/academic/marks-reports").MarksReportSheetRow[] = [];
   for (const row of data ?? []) {
-    const assessmentRaw = row.academic_assessments as
+    const assessmentRaw = row.academic_assessments as unknown as
       | AssessmentMarksRow
       | AssessmentMarksRow[]
       | null;
@@ -541,10 +640,13 @@ export async function listMarksReportSheetRows(options?: {
       | null;
     const profile = Array.isArray(profileRaw) ? profileRaw[0] : profileRaw;
     const status = String(row.entry_status);
+    const programme = embedOne(assessment.programmes);
     rows.push({
       assessmentId: String(assessment.id),
       assessmentTitle: String(assessment.title),
       assessmentType: String(assessment.assessment_type),
+      programmeLabel: labelOf(assessment.programmes),
+      programmeCode: String(programme?.code ?? "").trim(),
       subjectLabel: labelOf(assessment.subjects),
       sectionLabel: labelOf(assessment.sections),
       studentProfileId: String(row.student_profile_id),

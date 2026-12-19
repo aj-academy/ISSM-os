@@ -6,7 +6,7 @@ import {
 } from "@/lib/data-protection/deletion-requests";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
-import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { guardAdmissionsDeletionRequestsRoute } from "@/server/authz/admissions";
 import { loadStaffAdmissionsDeletionRequestsWorkspace } from "@/server/services/data-protection/deletion-requests";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +44,7 @@ export default async function AdmissionsDeletionRequestsPage({
 }: {
   searchParams: SearchParams;
 }) {
-  const ctx = await guardAdmissionsStaffRoute();
+  const ctx = await guardAdmissionsDeletionRequestsRoute();
   const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
   const groupsPage = Math.max(1, Number(first(params.gpage) ?? "1") || 1);
@@ -62,8 +62,8 @@ export default async function AdmissionsDeletionRequestsPage({
 
   if (!configured) {
     loadError = "Database is not configured.";
-  } else if (!ctx.canManageLeads) {
-    loadError = "Deletion review requests are available to Admissions leads writers only.";
+  } else if (!ctx.canAccessDeletionRequests) {
+    loadError = "Deletion requests are available to Super Admin only.";
   } else {
     try {
       const loaded = await loadStaffAdmissionsDeletionRequestsWorkspace({

@@ -25,8 +25,12 @@ import {
 } from "@/server/services/admissions/communications/rules";
 import {
   createCommunicationTemplate,
+  duplicateCommunicationTemplate,
+  setCommunicationTemplateActive,
   updateCommunicationTemplate,
 } from "@/server/services/admissions/communications/templates";
+import { ensureDefaultWhatsAppTemplates } from "@/server/services/admissions/communications/default-whatsapp-templates";
+import { syncWhatsAppTemplateMetaStatuses } from "@/server/services/admissions/communications/whatsapp-template-meta-sync";
 import { resumeStaleImportBatch } from "@/server/services/admissions/communications/import-recovery";
 import type {
   AdmissionCommunicationChannel,
@@ -69,10 +73,15 @@ export async function installDefaultAdmissionsTemplatesAction(
 ): Promise<AdmissionsCommunicationsActionResult> {
   try {
     const institutionId = String(formData.get("institutionId") ?? "");
+    // Templates first (rules depend on them); reminder + event rules in parallel.
     const result = await ensureDefaultAdmissionsTemplates(institutionId);
-    const rules = await ensureDefaultAdmissionsReminderRules(institutionId);
-    const automation = await ensureDefaultAdmissionsAutomationRules(institutionId);
-    revalidateAutomationPaths();
+    const [rules, automation] = await Promise.all([
+      ensureDefaultAdmissionsReminderRules(institutionId),
+      ensureDefaultAdmissionsAutomationRules(institutionId),
+    ]);
+    revalidatePath(`${BASE}/templates`);
+    revalidatePath(`${BASE}/rules`);
+    revalidatePath(BASE);
     const templateMessage =
       result.created.length > 0
         ? `Installed ${result.created.length} default template(s). ${result.existing.length} already existed.`
@@ -112,6 +121,28 @@ export async function saveCommunicationTemplateAction(
     const whatsappTemplateName = String(formData.get("whatsappTemplateName") ?? "");
     const whatsappLanguage = String(formData.get("whatsappLanguage") ?? "en");
     const active = String(formData.get("active") ?? "true") === "true";
+    const productCategory = String(formData.get("productCategory") ?? "").trim() || null;
+    const metaCategory = String(formData.get("metaCategory") ?? "").trim() || null;
+    const metaStatus = String(formData.get("metaStatus") ?? "").trim() || null;
+    const usageNotes = String(formData.get("usageNotes") ?? "");
+    const audienceNotes = String(formData.get("audienceNotes") ?? "");
+    const primaryLanguage = String(formData.get("primaryLanguage") ?? "en");
+    const variableMapRaw = String(formData.get("variableMap") ?? "").trim();
+    let variableMap: Record<string, string> | undefined;
+    if (variableMapRaw) {
+      try {
+        const parsed = JSON.parse(variableMapRaw) as unknown;
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return { ok: false, message: "Variable map must be a JSON object." };
+        }
+        variableMap = {};
+        for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+          if (typeof value === "string" && value.trim()) variableMap[key] = value.trim();
+        }
+      } catch {
+        return { ok: false, message: "Variable map must be valid JSON." };
+      }
+    }
 
     if (templateId) {
       await updateCommunicationTemplate({
@@ -123,6 +154,13 @@ export async function saveCommunicationTemplateAction(
         whatsappTemplateName,
         whatsappLanguage,
         active,
+        productCategory,
+        metaCategory,
+        metaStatus,
+        usageNotes,
+        audienceNotes,
+        primaryLanguage,
+        variableMap,
       });
     } else {
       await createCommunicationTemplate({
@@ -134,10 +172,95 @@ export async function saveCommunicationTemplateAction(
         whatsappTemplateName,
         whatsappLanguage,
         active,
+        productCategory,
+        metaCategory,
+        metaStatus: metaStatus ?? "DRAFT",
+        usageNotes,
+        audienceNotes,
+        primaryLanguage,
+        variableMap,
       });
     }
-    revalidateAutomationPaths();
+    revalidatePath(`${BASE}/templates`);
+    revalidatePath(BASE);
     return { ok: true, message: "Template saved." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function setCommunicationTemplateActiveAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const templateId = String(formData.get("templateId") ?? "").trim();
+    const active = String(formData.get("active") ?? "false") === "true";
+    if (!templateId) {
+      return { ok: false, message: "Template is required." };
+    }
+    await setCommunicationTemplateActive({ templateId, active });
+    revalidatePath(`${BASE}/templates`);
+    revalidatePath(BASE);
+    return {
+      ok: true,
+      message: active ? "Template enabled." : "Template disabled.",
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function installDefaultWhatsAppTemplatesAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const institutionId = String(formData.get("institutionId") ?? "");
+    const result = await ensureDefaultWhatsAppTemplates(institutionId);
+    revalidatePath(`${BASE}/templates`);
+    revalidatePath(BASE);
+    const createdMessage =
+      result.created.length > 0
+        ? `Prepared ${result.created.length} WhatsApp template(s).`
+        : "No new WhatsApp templates were needed.";
+    const existingMessage = `${result.existing.length} existing WhatsApp template code(s) preserved.`;
+    const skippedMessage =
+      result.skippedInvalid.length > 0
+        ? ` ${result.skippedInvalid.length} skipped due to invalid variables.`
+        : "";
+    return {
+      ok: true,
+      message: `${createdMessage} ${existingMessage}${skippedMessage} Templates stay Draft/inactive until Meta approval. Live send remains off.`,
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function duplicateCommunicationTemplateAction(
+  formData: FormData,
+): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const templateId = String(formData.get("templateId") ?? "").trim();
+    if (!templateId) return { ok: false, message: "Template is required." };
+    await duplicateCommunicationTemplate(templateId);
+    revalidatePath(`${BASE}/templates`);
+    revalidatePath(BASE);
+    return { ok: true, message: "Template duplicated as a Draft copy." };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
+  }
+}
+
+export async function syncWhatsAppTemplateMetaStatusesAction(): Promise<AdmissionsCommunicationsActionResult> {
+  try {
+    const result = await syncWhatsAppTemplateMetaStatuses();
+    revalidatePath(`${BASE}/templates`);
+    revalidatePath(BASE);
+    return { ok: true, message: result.message };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };

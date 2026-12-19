@@ -1,10 +1,16 @@
 "use client";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { AdmissionsSectionCard } from "@/components/admissions/ui";
+import {
+  AdmissionsField,
+  AdmissionsSectionCard,
+  admissionsControlClassName,
+  admissionsTextareaClassName,
+} from "@/components/admissions/ui";
 import {
   makeSelectionDecisionAction,
   type AdmissionsSelectionOfferActionResult,
@@ -20,13 +26,7 @@ function formatDateTime(value: string | null) {
   if (!value) return "—";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDisplayDateTime(date);
 }
 
 const DECISION_OPTIONS = ["SELECTED", "WAITLISTED", "REJECTED", "HOLD"] as const;
@@ -36,13 +36,16 @@ export function ApplicationSelectionPanel({
   institutionId,
   panel,
   canManage,
+  onRefresh,
 }: {
   applicationId: string;
   institutionId: string;
   panel: AdmissionApplicationSelectionPanel;
   canManage: boolean;
+  onRefresh?: () => void;
 }) {
   const router = useRouter();
+  const refresh = onRefresh ?? (() => router.refresh());
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { readiness, decision, events, interviewRecommendation } = panel;
@@ -56,7 +59,7 @@ export function ApplicationSelectionPanel({
     if (result.ok) {
       setError(null);
       setMessage(result.message);
-      router.refresh();
+      refresh();
     } else {
       setMessage(null);
       setError(result.message);
@@ -168,13 +171,12 @@ export function ApplicationSelectionPanel({
           >
             <input type="hidden" name="institutionId" value={institutionId} />
             <input type="hidden" name="applicationId" value={applicationId} />
-            <label className="block text-xs font-semibold uppercase">
-              Decision
+            <AdmissionsField label="Decision">
               <select
                 name="decision"
                 required
                 defaultValue={currentDecision === "PENDING" ? "SELECTED" : currentDecision}
-                className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                className={admissionsControlClassName}
               >
                 {DECISION_OPTIONS.map((value) => (
                   <option key={value} value={value}>
@@ -182,28 +184,26 @@ export function ApplicationSelectionPanel({
                   </option>
                 ))}
               </select>
-            </label>
-            <label className="block text-xs font-semibold uppercase">
-              Reason
+            </AdmissionsField>
+            <AdmissionsField label="Reason">
               <input
                 name="decisionReason"
                 defaultValue={decision?.decision_reason ?? ""}
-                className="mt-1 h-10 w-full rounded border border-[var(--issm-border)] bg-white px-3 text-sm"
+                className={admissionsControlClassName}
                 placeholder="Required for Rejected / Hold"
               />
-            </label>
-            <label className="block text-xs font-semibold uppercase">
-              Remarks
+            </AdmissionsField>
+            <AdmissionsField label="Remarks">
               <textarea
                 name="remarks"
                 defaultValue={decision?.remarks ?? ""}
                 rows={3}
-                className="mt-1 w-full rounded border border-[var(--issm-border)] bg-white px-3 py-2 text-sm"
+                className={admissionsTextareaClassName}
                 placeholder="Required when overriding interview recommendation"
               />
-            </label>
-            <Button type="submit" disabled={decidePending}>
-              {decidePending ? "Saving…" : "Record decision"}
+            </AdmissionsField>
+            <Button type="submit" disabled={decidePending} loading={decidePending} loadingLabel="Saving…">
+              Record decision
             </Button>
           </form>
         ) : null}

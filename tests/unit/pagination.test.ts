@@ -11,11 +11,11 @@ describe("MASTER-12 pagination", () => {
     });
   });
 
-  it("caps pageSize at 100 and never returns a whole-table fetch size", () => {
+  it("caps pageSize at 200 and never returns a whole-table fetch size", () => {
     const query = parseListQuery({ page: "2", pageSize: "999", search: " TEST ", status: "ALL" });
-    expect(query.pageSize).toBe(100);
+    expect(query.pageSize).toBe(200);
     expect(query.page).toBe(2);
     expect(query.search).toBe("TEST");
-    expect(listOffset(query)).toBe(100);
+    expect(listOffset(query)).toBe(200);
   });
 });

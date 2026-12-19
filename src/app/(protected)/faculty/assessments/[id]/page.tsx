@@ -1,5 +1,8 @@
 import { AssessmentDetailView } from "@/components/academic-assessments/assessment-views";
+import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
 import { facultyAccessNotice, facultyAssignmentsOf } from "@/lib/academic/assessment-faculty";
+import { facultyAssessmentsSubnav } from "@/lib/academics/role-desk-nav";
+import { academicsPath } from "@/lib/modules/paths";
 import {
   FACULTY_ASSESSMENTS_PATH,
   parseAssessmentDialogAction,
@@ -26,8 +29,12 @@ export default async function FacultyAssessmentDetailPage({
   const { access, ...data } = await loadFacultyAssessmentDetailPage(session, id);
 
   return (
-    <>
-
+    <AcademicsDeskPageChrome
+      title="Assessment"
+      backFallbackHref={academicsPath("/academics/faculty")}
+      subnavItems={facultyAssessmentsSubnav()}
+      subnavAriaLabel="Assessments"
+    >
       <AssessmentDetailView
         role="FACULTY"
         basePath={FACULTY_ASSESSMENTS_PATH}
@@ -41,7 +48,6 @@ export default async function FacultyAssessmentDetailPage({
         handlers={facultyAssessmentActionHandlers}
         {...data}
       />
-    
-    </>
+    </AcademicsDeskPageChrome>
   );
 }

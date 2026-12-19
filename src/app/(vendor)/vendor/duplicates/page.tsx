@@ -2,6 +2,8 @@ import Link from "next/link";
 import { VendorDateFilter } from "@/components/vendor-portal/date-filter";
 import { vendorDuplicateReasonLabel } from "@/lib/admissions/vendor-portal-status";
 import { listVendorPortalDuplicates } from "@/server/services/admissions/vendor-portal/list-leads";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+
 
 export default async function VendorDuplicatesPage({
   searchParams,
@@ -76,7 +78,7 @@ export default async function VendorDuplicatesPage({
             ) : (
               data.items.map((row) => (
                 <tr key={row.id} className="border-b border-[#f0f4f8]">
-                  <td className="px-3 py-3">{new Date(row.submittedAt).toLocaleString()}</td>
+                  <td className="px-3 py-3">{formatDisplayDateTime(row.submittedAt)}</td>
                   <td className="px-3 py-3">{row.candidateName}</td>
                   <td className="px-3 py-3">{row.maskedMobile ?? "—"}</td>
                   <td className="px-3 py-3">{row.programmeLabel ?? "—"}</td>

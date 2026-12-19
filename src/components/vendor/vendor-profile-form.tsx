@@ -1,4 +1,5 @@
 "use client";
+import { IssmPendingLabel } from "@/components/ux/issm-loader";
 
 import { useState, useTransition } from "react";
 import { updateVendorSelfProfileAction } from "@/server/actions/vendor-portal-profile";
@@ -95,7 +96,7 @@ export function VendorProfileForm({
         disabled={pending}
         className="rounded-md bg-[var(--issm-navy)] px-3 py-2 text-xs font-semibold text-white"
       >
-        {pending ? "Saving…" : "Save profile"}
+        <IssmPendingLabel pending={pending} label="Saving…">Save profile</IssmPendingLabel>
       </button>
     </form>
   );

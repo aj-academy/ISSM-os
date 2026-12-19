@@ -17,10 +17,9 @@ describe("selected students workspace foundation", () => {
     expect(page).toContain("listSelectedStudents");
     expect(page).toContain("AdmissionsSelectedStudentsWorkspace");
 
-    expect(workspace).toContain("AdmissionsDataTable");
-    expect(workspace).toContain("<thead");
-    expect(workspace).toContain("<tbody");
-    expect(workspace).not.toMatch(/AdmissionsDataTable[\s\S]*?<table/);
+    expect(workspace).toContain("IssmDataTable");
+    expect(workspace).toContain('mode="server"');
+    expect(workspace).not.toMatch(/IssmDataTable[\s\S]*?<table/);
     expect(workspace).toContain("?tab=selection");
     expect(workspace).toContain("Filters");
     expect(workspace).toContain("Apply Filters");
@@ -80,7 +79,9 @@ describe("selected students workspace foundation", () => {
   it("keeps selection list service on selection decisions with offer dedupe", () => {
     const service = read("src/server/services/admissions/selection.ts");
     expect(service).toContain("export async function listSelectedStudents");
-    expect(service).toContain('.eq("decision", "SELECTED")');
+    expect(
+      read("src/server/services/admissions/selected-students-list.ts"),
+    ).toContain('.eq("decision", "SELECTED")');
     expect(service).toContain("resolveAuthoritativeOffer");
     expect(service).toContain("isAdmissionOfferLogicallyExpired");
     expect(service).toContain("classifySelectedStudentScope");
