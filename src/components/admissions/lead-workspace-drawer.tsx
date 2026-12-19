@@ -410,6 +410,51 @@ export function AdmissionsLeadWorkspaceDrawer({
                   </p>
                 </div>
               ) : null}
+              {assignmentEvents.length > 0 ? (
+                <section
+                  className="rounded-lg border border-[var(--issm-line)] bg-white px-3 py-3"
+                  aria-label="Assignment history"
+                  data-testid="drawer-assignment-history"
+                >
+                  <h3 className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
+                    Assignment History
+                  </h3>
+                  <ol className="m-0 mt-2 list-none space-y-2 p-0">
+                    {assignmentEvents.map((event) => {
+                      const action =
+                        event.event_type === "LEAD_REASSIGNED"
+                          ? "Reassigned"
+                          : event.event_type === "LEAD_ASSIGNED"
+                            ? "Assigned"
+                            : "Assignment recorded";
+                      const previousOwner =
+                        event.previous_owner_name ??
+                        (event.previous_owner_user_id ? "Another counsellor" : "Unassigned");
+                      const newOwner =
+                        event.new_owner_name ??
+                        (event.new_owner_user_id ? "Another counsellor" : "Unassigned");
+                      const note = event.reason ?? event.admin_remarks;
+                      return (
+                        <li
+                          key={event.id}
+                          className="border-t border-[var(--issm-line)] pt-2 text-xs"
+                        >
+                          <p className="m-0 font-medium text-[var(--issm-ink)]">
+                            {action} · {formatDateTime(event.performed_at)}
+                          </p>
+                          <p className="m-0 mt-0.5 text-[var(--issm-muted)]">
+                            {previousOwner} → {newOwner}
+                            {event.performed_by_name ? " · By " + event.performed_by_name : ""}
+                          </p>
+                          {note ? (
+                            <p className="m-0 mt-0.5 text-[var(--issm-muted)]">Reason: {note}</p>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </section>
+              ) : null}
               {journeyItems.length === 0 ? (
                 <AdmissionsEmptyState
                   title="No journey events yet"
