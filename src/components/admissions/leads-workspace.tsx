@@ -2381,16 +2381,16 @@ function AdmissionsLeadsWorkspaceView({
           <div className="flex flex-wrap items-center gap-2 border-b border-[var(--issm-line)] pb-3">
             <span className="text-xs font-medium text-[var(--issm-muted)]">Show:</span>
             <Button asChild size="sm" variant={assignmentHistoryFilter === "ALL" ? "default" : "outline"}>
-              <a href="/admissions/leads?queue=HISTORY">All assignments</a>
+              <Link href="/admissions/leads?queue=HISTORY">All assignments</Link>
             </Button>
             <Button
               asChild
               size="sm"
               variant={assignmentHistoryFilter === "LEAD_REASSIGNED" ? "default" : "outline"}
             >
-              <a href="/admissions/leads?queue=HISTORY&assignmentEventType=LEAD_REASSIGNED">
+              <Link href="/admissions/leads?queue=HISTORY&assignmentEventType=LEAD_REASSIGNED">
                 Reassignments only
-              </a>
+              </Link>
             </Button>
           </div>
           {!assignmentHistory || assignmentHistory.length === 0 ? (
