@@ -9,7 +9,7 @@ function cellText(value: unknown): string {
 }
 
 function wrapText(value: string, maxChars: number): string[] {
-  const text = value || "—";
+  const text = value || "-";
   const words = text.split(/\s+/);
   const lines: string[] = [];
   let line = "";
@@ -27,7 +27,7 @@ function wrapText(value: string, maxChars: number): string[] {
     }
   }
   if (line) lines.push(line);
-  return lines.length ? lines : ["—"];
+  return lines.length ? lines : ["-"];
 }
 
 /**
@@ -57,7 +57,7 @@ export async function buildAdmissionsReportPdf(input: {
   let y = pageHeight - margin;
 
   function drawFooter() {
-    page.drawText(`ISSM Admissions · ${input.report.title}`, {
+    page.drawText(`ISSM College OS - Admissions | ${input.report.title}`, {
       x: margin,
       y: 16,
       size: 7,

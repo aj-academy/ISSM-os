@@ -31,9 +31,9 @@ export default function GlobalError({
               padding: 32,
             }}
           >
-            <h1 style={{ margin: 0, fontSize: 24 }}>This page could not be loaded</h1>
+            <h1 style={{ margin: 0, fontSize: 24 }}>Unable to load page</h1>
             <p style={{ marginTop: 12, color: "#687386", lineHeight: 1.5 }}>
-              Retry to load the application again. This is not an access denial.
+              The application encountered a loading error. Please retry. Your account access was not affected.
             </p>
             {reference ? (
               <p style={{ marginTop: 8, color: "#687386", fontSize: 12 }}>Reference {reference}</p>

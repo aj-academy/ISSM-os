@@ -1036,7 +1036,7 @@ export function TimetableManagerWorkspace({
               role="status"
             >
               <p className="m-0">
-                No subject–faculty teaching assignments exist for this section yet. Assign faculty
+                No subject-faculty teaching assignments exist for this section yet. Assign faculty
                 here or click an empty cell to create an assignment with a period.
               </p>
               {canManageAssignments ? (
@@ -1274,7 +1274,7 @@ export function TimetableManagerWorkspace({
             >
               <div>
                 <h3 className="text-[15px] font-semibold text-[var(--issm-ink)]">
-                  Staff Workload &amp; Class History — {staffHistory.summary.staffName}
+                  Staff Workload &amp; Class History - {staffHistory.summary.staffName}
                 </h3>
                 <p className="text-[12px] text-[var(--issm-muted)]">
                   {isCivilDate(selectedDate)

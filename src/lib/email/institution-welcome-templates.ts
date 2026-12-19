@@ -38,7 +38,7 @@ export function renderUserWelcomeEmail(input: UserWelcomeEmailInput) {
   const loginUrl = input.loginUrl;
 
   const activationCopy = input.activationInviteSent
-    ? `<p style="margin:0 0 16px 0;">A separate secure invitation email has been sent so you can set your password and activate your account. That message contains your activation link — we never send passwords by email.</p>`
+    ? `<p style="margin:0 0 16px 0;">A separate secure invitation email has been sent so you can set your password and activate your account. That message contains your activation link - we never send passwords by email.</p>`
     : `<p style="margin:0 0 16px 0;">Your account already exists. Sign in with your existing credentials using the button below.</p>`;
 
   const bodyHtml = [
@@ -69,7 +69,7 @@ export function renderUserWelcomeEmail(input: UserWelcomeEmailInput) {
     bodyHtml,
     institutionName: institution,
     supportEmail: input.supportEmail,
-    previewText: `Welcome to ${institution} — ${input.moduleLabel} access`,
+    previewText: `Welcome to ${institution} - ${input.moduleLabel} access`,
   });
   return {
     subject: `${institution}: Welcome to ${input.moduleLabel}`,
@@ -122,7 +122,7 @@ ${detailRows
 
   const authCopy = input.authAccountReady
     ? `<p style="margin:0 0 16px 0;">Your student portal login is ready. Check your inbox for a separate secure activation email to set your password. Passwords are never sent by email.</p>`
-    : `<p style="margin:0 0 16px 0;">Your student academic profile has been recorded. Portal login instructions will follow separately once your account is activated — this message does not grant login access by itself.</p>`;
+    : `<p style="margin:0 0 16px 0;">Your student academic profile has been recorded. Portal login instructions will follow separately once your account is activated - this message does not grant login access by itself.</p>`;
 
   const portalBlock =
     input.portalUrl && input.authAccountReady
@@ -157,7 +157,7 @@ ${detailRows
     bodyHtml,
     institutionName: institution,
     supportEmail: input.supportEmail,
-    previewText: `Student onboarding — ${institution}`,
+    previewText: `Student onboarding - ${institution}`,
   });
   return {
     subject: `${institution}: Student onboarding`,

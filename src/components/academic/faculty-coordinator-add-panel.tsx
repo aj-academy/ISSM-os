@@ -82,7 +82,7 @@ export function FacultyCoordinatorAddPanel({ candidates }: { candidates: Candida
       {open ? (
         <AcademicsLargeModal
           title="Add Faculty Coordinator"
-          subtitle="Academics Admin team management — role is fixed"
+          subtitle="Academics Admin team management - role is fixed"
           onClose={close}
           error={error}
           footer={

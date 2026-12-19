@@ -134,7 +134,7 @@ export function templateContainsForbiddenContent(content: string) {
 }
 
 function formatWhen(context: TimetableTemplateContext) {
-  const parts = [context.date, context.startTime && context.endTime ? `${context.startTime}–${context.endTime}` : null]
+  const parts = [context.date, context.startTime && context.endTime ? `${context.startTime}-${context.endTime}` : null]
     .filter(Boolean)
     .join(" ");
   return parts ? ` on ${parts}` : "";

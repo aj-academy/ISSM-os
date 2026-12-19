@@ -15,8 +15,21 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "ISSM College OS",
-  description: "Academic Operations for ISSM College",
+  applicationName: "ISSM-OS",
+  title: {
+    default: "ISSM College OS",
+    template: "%s | ISSM College OS",
+  },
+  description:
+    "Admissions, Academics, Placements, and Institution Management Platform for ISSM.",
+  openGraph: {
+    title: "ISSM College OS",
+    description:
+      "Admissions, Academics, Placements, and Institution Management Platform for ISSM.",
+    siteName: "ISSM College OS",
+    type: "website",
+    locale: "en_IN",
+  },
   icons: {
     icon: [
       { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },

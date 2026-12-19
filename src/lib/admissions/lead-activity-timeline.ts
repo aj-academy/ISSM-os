@@ -233,7 +233,7 @@ export function buildLeadActivityEntries({
         const title =
           event.event_type === "WHATSAPP_OPENED"
             ? whatsappStatus === "WHATSAPP_SENT_MANUAL"
-              ? "WhatsApp sent — manually confirmed"
+              ? "WhatsApp sent - manually confirmed"
               : whatsappStatus === "WHATSAPP_COMPOSED"
                 ? "WhatsApp message composed"
                 : "WhatsApp opened"

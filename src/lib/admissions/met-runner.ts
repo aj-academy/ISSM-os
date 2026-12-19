@@ -204,7 +204,7 @@ export function formatMetPublishedTestLabel(test: MetPublishedTestOption) {
     test.delivery_mode === "HTML"
       ? "HTML exam"
       : `${test.question_count} Q`;
-  const review = test.has_short_text ? " · ⚠ manual review" : "";
+  const review = test.has_short_text ? " · manual review" : "";
   return `${test.title} (${test.code}) · ${test.duration_minutes} min · ${questions}${review}`;
 }
 

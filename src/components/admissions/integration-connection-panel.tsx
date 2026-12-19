@@ -639,7 +639,7 @@ export function IntegrationConnectionPanel({
               {provider === "COLLEGEDUNIA" || provider === "SHIKSHA" ? (
                 <span className="w-full text-xs text-[var(--issm-muted)]">
                   Key generation does not enable the connection. Enable only after QA validation.
-                  Dedicated key — never reuse another partner&apos;s credentials.
+                  Dedicated key - never reuse another partner&apos;s credentials.
                 </span>
               ) : null}
             </form>

@@ -84,7 +84,7 @@ describe("admissions notifications sidebar section & wiring", () => {
   it("enforces authz, institution/data_class isolation, and uses ANNOUNCEMENT_PUBLISHED", () => {
     const service = read("src/server/services/admissions/notifications.ts");
     const route = read("src/app/api/admissions/notifications/route.ts");
-    const ui = read("src/components/notifications/admissions-notifications-history.tsx");
+    const ui = read("src/components/notifications/admissions-notifications-manager.tsx");
 
     expect(service).toContain("requireAdmissionsUser");
     expect(service).toContain("canCreateAdmissionsNotification");

@@ -18,8 +18,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   allowedDevOrigins: ["127.0.0.1"],
   // Isolated runtimes:
-  // - Owner acceptance :3016 → ISSM_NEXT_DIST_DIR=.next-owner + `next start` (no HMR)
-  // - QA Cursor/dev :3018 → ISSM_NEXT_DIST_DIR=.next-qa + `next dev`
+  // - Owner acceptance :3016 -> ISSM_NEXT_DIST_DIR=.next-owner + `next start` (no HMR)
+  // - QA dev :3018 -> ISSM_NEXT_DIST_DIR=.next-qa + `next dev`
   ...(isolatedDistDir ? { distDir: isolatedDistDir } : {}),
   // Inline non-secret deployment surface + expected project ref for client isolation checks.
   // Values are project refs / env names only — never tokens.
