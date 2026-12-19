@@ -18,11 +18,13 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const rawLimit = Number(url.searchParams.get("limit") ?? "500");
   const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 1000) : 500;
+  const eventType =
+    url.searchParams.get("eventType") === "LEAD_REASSIGNED" ? "LEAD_REASSIGNED" : undefined;
 
   try {
     const ctx = await requireAdmissionsLeadOpsManager();
     const [events, timeZone] = await Promise.all([
-      listRecentAssignmentHistory(limit),
+      listRecentAssignmentHistory(limit, eventType),
       getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
     ]);
     const csv = buildAssignmentHistoryCsv(events, timeZone);
