@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "ISSM College OS",
     short_name: "ISSM OS",
-    description: "Academic Operations for ISSM College",
+    description: "Admissions, Academics, Placements, and Institution Management for ISSM",
     id: "/",
     start_url: "/",
     scope: "/",

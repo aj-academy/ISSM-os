@@ -467,7 +467,7 @@ export function AcademicsTeamWorkspace({
 
       {viewMember ? (
         <AcademicsLargeModal
-          title={`View — ${viewMember.fullName}`}
+          title={`View - ${viewMember.fullName}`}
           subtitle={ACADEMICS_STAFF_ROLE_LABELS[viewMember.role]}
           onClose={() => setViewMember(null)}
           footer={
@@ -546,7 +546,7 @@ export function AcademicsTeamWorkspace({
 
       {editMember ? (
         <AcademicsLargeModal
-          title={`Edit — ${editMember.fullName}`}
+          title={`Edit - ${editMember.fullName}`}
           subtitle={ACADEMICS_STAFF_ROLE_LABELS[editMember.role]}
           onClose={closeEditModal}
           error={editError}
@@ -676,7 +676,7 @@ export function AcademicsTeamWorkspace({
 
       {deleteTarget ? (
         <AcademicsLargeModal
-          title={`Remove Academics access — ${deleteTarget.fullName}`}
+          title={`Remove Academics access - ${deleteTarget.fullName}`}
           subtitle={deleteTarget.email}
           onClose={closeDeleteModal}
           error={deleteError}
