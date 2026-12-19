@@ -365,6 +365,7 @@ function AdmissionsLeadsWorkspaceView({
   institutionSenderLabel = "Institution admissions sender",
   whatsAppProviderConfigured: _whatsAppProviderConfigured = false,
   assignmentHistory = [],
+  assignmentHistoryFilter = "ALL",
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -443,6 +444,7 @@ function AdmissionsLeadsWorkspaceView({
   institutionSenderLabel?: string;
   whatsAppProviderConfigured?: boolean;
   assignmentHistory?: AdmissionLeadAssignmentEvent[];
+  assignmentHistoryFilter?: "ALL" | "LEAD_REASSIGNED";
 }) {
   const deferred = useLeadDeskDeferredSync();
   const queueSync = useLeadDeskQueueCountsSync();
@@ -2361,7 +2363,14 @@ function AdmissionsLeadsWorkspaceView({
           actions={
             canManageLeadOps ? (
               <Button asChild size="sm" variant="outline">
-                <a href="/admissions/leads/assignment-history/export" download>
+                <a
+                  href={
+                    assignmentHistoryFilter === "LEAD_REASSIGNED"
+                      ? "/admissions/leads/assignment-history/export?eventType=LEAD_REASSIGNED"
+                      : "/admissions/leads/assignment-history/export"
+                  }
+                  download
+                >
                   <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden />
                   Export CSV
                 </a>
@@ -2369,6 +2378,21 @@ function AdmissionsLeadsWorkspaceView({
             ) : null
           }
         >
+          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--issm-line)] pb-3">
+            <span className="text-xs font-medium text-[var(--issm-muted)]">Show:</span>
+            <Button asChild size="sm" variant={assignmentHistoryFilter === "ALL" ? "default" : "outline"}>
+              <a href="/admissions/leads?queue=HISTORY">All assignments</a>
+            </Button>
+            <Button
+              asChild
+              size="sm"
+              variant={assignmentHistoryFilter === "LEAD_REASSIGNED" ? "default" : "outline"}
+            >
+              <a href="/admissions/leads?queue=HISTORY&assignmentEventType=LEAD_REASSIGNED">
+                Reassignments only
+              </a>
+            </Button>
+          </div>
           {!assignmentHistory || assignmentHistory.length === 0 ? (
             <AdmissionsEmptyState
               title="No assignment history found"
