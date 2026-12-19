@@ -197,6 +197,7 @@ export function academicFeedbackMessage(
     lower.includes("archived successfully") ||
     lower.includes("another campus") ||
     lower.includes("campus scope") ||
+    lower.includes("select a campus") ||
     lower.includes("active student") ||
     lower.includes("active faculty") ||
     lower.includes("active mentor") ||

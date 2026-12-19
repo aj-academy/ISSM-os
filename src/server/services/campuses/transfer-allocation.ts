@@ -7,6 +7,10 @@ import { createAuthenticatedServerClient } from "@/server/db/authenticated-clien
 import {
   sessionMayCompleteCampusTransfer,
 } from "@/server/services/campuses/transfer";
+import {
+  excludeHiddenIds,
+  loadCampusHiddenAcademicSetupIds,
+} from "@/server/services/academic-masters/campus-visibility";
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -148,11 +152,19 @@ export async function getCampusTransferSetup(transferId: string): Promise<Campus
   const studentRow = Array.isArray(student) ? student[0] : student;
   const fromCampus = transfer.from_campus as { name?: string } | { name?: string }[] | null;
   const toCampus = transfer.to_campus as { name?: string } | { name?: string }[] | null;
+  const hidden = await loadCampusHiddenAcademicSetupIds(campusId);
+  const visibleYears = excludeHiddenIds(
+    (years.data ?? []).map((row) => ({ ...row, id: String(row.id) })),
+    hidden.ACADEMIC_YEAR,
+  );
   const programmeBatches = (batches.data ?? []).filter(
     (batch) => !programmeId || String(batch.programme_id) === programmeId,
   );
-  const programmeSemesters = (semesters.data ?? []).filter(
-    (semester) => !programmeId || String(semester.programme_id) === programmeId,
+  const programmeSemesters = excludeHiddenIds(
+    (semesters.data ?? [])
+      .filter((semester) => !programmeId || String(semester.programme_id) === programmeId)
+      .map((row) => ({ ...row, id: String(row.id) })),
+    hidden.SEMESTER,
   );
 
   return {
@@ -165,7 +177,7 @@ export async function getCampusTransferSetup(transferId: string): Promise<Campus
     programmeName,
     awardingUniversityName,
     effectiveOn: String(transfer.effective_on),
-    academicYears: (years.data ?? []).map((year) => ({ id: String(year.id), name: String(year.name) })),
+    academicYears: visibleYears.map((year) => ({ id: String(year.id), name: String(year.name) })),
     batches: programmeBatches.map((batch) => ({
       id: String(batch.id),
       academicYearId: batch.academic_year_id ? String(batch.academic_year_id) : null,

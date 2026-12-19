@@ -10,8 +10,21 @@ import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-sof
 import { requireActiveUser, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { loadSuperAdminCampusView, resolveActorCampusIdForSession } from "@/server/services/campuses/access";
+import {
+  applyHiddenIdExclusion,
+  excludeHiddenIds,
+  loadCampusHiddenAcademicSetupIds,
+} from "@/server/services/academic-masters/campus-visibility";
 import { isGlobalSuperAdminRole } from "@/types/roles";
 import type { AcademicTab, MasterOption } from "@/types/academic-masters";
+
+const SHARED_TAB_ENTITY: Partial<Record<AcademicTab, keyof Awaited<ReturnType<typeof loadCampusHiddenAcademicSetupIds>>>> = {
+  programmes: "PROGRAMME",
+  "academic-years": "ACADEMIC_YEAR",
+  semesters: "SEMESTER",
+  subjects: "SUBJECT",
+  specializations: "SPECIALIZATION",
+};
 
 async function resolveMasterCampusFilterId(session: SessionUser): Promise<string | null> {
   if (isGlobalSuperAdminRole(session.roles)) {
@@ -74,7 +87,10 @@ export async function listAcademicMasters<T>(
   const from = listOffset(query);
   const to = from + query.pageSize - 1;
   const campusScopedTab = tab === "batches" || tab === "sections";
-  const masterCampusId = campusScopedTab ? await resolveMasterCampusFilterId(session) : null;
+  const masterCampusId = await resolveMasterCampusFilterId(session);
+  const hidden = await loadCampusHiddenAcademicSetupIds(masterCampusId);
+  const sharedEntity = SHARED_TAB_ENTITY[tab];
+  const hiddenIds = sharedEntity ? hidden[sharedEntity] : [];
 
   let request = supabase
     .from(table)
@@ -84,9 +100,10 @@ export async function listAcademicMasters<T>(
     .order("updated_at", { ascending: false })
     .range(from, to);
 
-  if (masterCampusId) {
+  if (campusScopedTab && masterCampusId) {
     request = request.eq("campus_id", masterCampusId);
   }
+  request = applyHiddenIdExclusion(request, hiddenIds);
   if (query.status !== "ALL") {
     request = request.eq("status", query.status);
   }
@@ -109,7 +126,8 @@ export async function listAcademicMasters<T>(
           .select("id", { count: "exact", head: true })
           .eq("institution_id", session.user.institution_id)
           .is("deleted_at", null);
-        if (masterCampusId) recount = recount.eq("campus_id", masterCampusId);
+        if (campusScopedTab && masterCampusId) recount = recount.eq("campus_id", masterCampusId);
+        recount = applyHiddenIdExclusion(recount, hiddenIds);
         if (query.status !== "ALL") recount = recount.eq("status", query.status);
         const { count: headCount } = await recount;
         totalOut = headCount ?? 0;
@@ -180,6 +198,8 @@ export async function listMasterOptions(
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
   const includeSectionEnrolmentCounts = flags.includeSectionEnrolmentCounts === true;
+  const campusId = await resolveMasterCampusFilterId(session);
+  const hidden = await loadCampusHiddenAcademicSetupIds(campusId);
 
   const [
     programmes,
@@ -269,31 +289,42 @@ export async function listMasterOptions(
   );
 
   return {
-    programmes: (programmes.data ?? []).map((row) => ({
-      id: row.id,
-      label: `${row.code} — ${row.name}`,
-      code: row.code,
-    })),
-    academicYears: (years.data ?? []).map((row) => ({
-      id: row.id,
-      label: `${row.code} — ${row.name}`,
-      code: row.code,
-      startsOn: row.starts_on,
-      endsOn: row.ends_on,
-    })),
-    batches: (batches.data ?? []).map((row) => ({
-      id: row.id,
-      label: row.name,
-      code: row.code,
-      programmeId: row.programme_id,
-      academicYearId: row.academic_year_id ?? null,
-    })),
-    semesters: (semesters.data ?? []).map((row) => ({
-      id: row.id,
-      label: row.name,
-      programmeId: row.programme_id,
-      sequenceNo: row.sequence_no,
-    })),
+    programmes: excludeHiddenIds(
+      (programmes.data ?? []).map((row) => ({
+        id: row.id,
+        label: `${row.code} — ${row.name}`,
+        code: row.code,
+      })),
+      hidden.PROGRAMME,
+    ),
+    academicYears: excludeHiddenIds(
+      (years.data ?? []).map((row) => ({
+        id: row.id,
+        label: `${row.code} — ${row.name}`,
+        code: row.code,
+        startsOn: row.starts_on,
+        endsOn: row.ends_on,
+      })),
+      hidden.ACADEMIC_YEAR,
+    ),
+    batches: (batches.data ?? [])
+      .filter((row) => !hidden.PROGRAMME.includes(row.programme_id))
+      .map((row) => ({
+        id: row.id,
+        label: row.name,
+        code: row.code,
+        programmeId: row.programme_id,
+        academicYearId: row.academic_year_id ?? null,
+      })),
+    semesters: excludeHiddenIds(
+      (semesters.data ?? []).map((row) => ({
+        id: row.id,
+        label: row.name,
+        programmeId: row.programme_id,
+        sequenceNo: row.sequence_no,
+      })),
+      hidden.SEMESTER,
+    ).filter((row) => !hidden.PROGRAMME.includes(row.programmeId)),
     sections: (sections.data ?? []).map((row) => ({
       id: row.id,
       label: row.name,
@@ -301,11 +332,14 @@ export async function listMasterOptions(
       semesterId: row.semester_id,
       studentCount: studentCountBySection.get(row.id) ?? 0,
     })),
-    specializations: (specializations.data ?? []).map((row) => ({
-      id: row.id,
-      label: row.name,
-      programmeId: row.programme_id,
-    })),
+    specializations: excludeHiddenIds(
+      (specializations.data ?? []).map((row) => ({
+        id: row.id,
+        label: row.name,
+        programmeId: row.programme_id,
+      })),
+      hidden.SPECIALIZATION,
+    ).filter((row) => !hidden.PROGRAMME.includes(row.programmeId)),
     syllabusSubjectIds: [...syllabusBySubject],
   };
 }
@@ -352,7 +386,8 @@ export async function listSetupDisplayOptions(
   const needSpecializations = tab === "specializations";
   // Sections labels only need this-campus cohorts — avoid a second scopeSetupMasterOptions hop.
   const campusScopedBatches = tab === "sections";
-  const actorCampusId = campusScopedBatches ? await resolveMasterCampusFilterId(session) : null;
+  const actorCampusId = await resolveMasterCampusFilterId(session);
+  const hidden = await loadCampusHiddenAcademicSetupIds(actorCampusId);
 
   const [programmes, years, batches, semesters, specializations, syllabusRows] = await Promise.all([
     needProgrammes
@@ -385,7 +420,7 @@ export async function listSetupDisplayOptions(
             .is("deleted_at", null)
             .order("name")
             .limit(200);
-          if (actorCampusId) request = request.eq("campus_id", actorCampusId);
+          if (campusScopedBatches && actorCampusId) request = request.eq("campus_id", actorCampusId);
           return request;
         })()
       : Promise.resolve({ data: [], error: null }),
@@ -436,46 +471,60 @@ export async function listSetupDisplayOptions(
   return {
     programmes: programmes.error
       ? []
-      : (programmes.data ?? []).map((row) => ({
-          id: row.id as string,
-          label: `${row.code} — ${row.name}`,
-          code: row.code as string,
-        })),
+      : excludeHiddenIds(
+          (programmes.data ?? []).map((row) => ({
+            id: row.id as string,
+            label: `${row.code} — ${row.name}`,
+            code: row.code as string,
+          })),
+          hidden.PROGRAMME,
+        ),
     academicYears: years.error
       ? []
-      : (years.data ?? []).map((row) => ({
-          id: row.id as string,
-          label: `${row.code} — ${row.name}`,
-          code: row.code as string,
-          startsOn: row.starts_on as string,
-          endsOn: row.ends_on as string,
-        })),
+      : excludeHiddenIds(
+          (years.data ?? []).map((row) => ({
+            id: row.id as string,
+            label: `${row.code} — ${row.name}`,
+            code: row.code as string,
+            startsOn: row.starts_on as string,
+            endsOn: row.ends_on as string,
+          })),
+          hidden.ACADEMIC_YEAR,
+        ),
     batches: batches.error
       ? []
-      : (batches.data ?? []).map((row) => ({
-          id: row.id as string,
-          label: row.name as string,
-          code: (row.code as string | null) ?? null,
-          programmeId: row.programme_id as string,
-          academicYearId: (row.academic_year_id as string | null) ?? null,
-        })),
+      : (batches.data ?? [])
+          .filter((row) => !hidden.PROGRAMME.includes(String(row.programme_id)))
+          .map((row) => ({
+            id: row.id as string,
+            label: row.name as string,
+            code: (row.code as string | null) ?? null,
+            programmeId: row.programme_id as string,
+            academicYearId: (row.academic_year_id as string | null) ?? null,
+          })),
     semesters: semesters.error
       ? []
-      : (semesters.data ?? []).map((row) => ({
-          id: row.id as string,
-          label: row.name as string,
-          programmeId: row.programme_id as string,
-          sequenceNo: row.sequence_no as number,
-        })),
+      : excludeHiddenIds(
+          (semesters.data ?? []).map((row) => ({
+            id: row.id as string,
+            label: row.name as string,
+            programmeId: row.programme_id as string,
+            sequenceNo: row.sequence_no as number,
+          })),
+          hidden.SEMESTER,
+        ).filter((row) => !hidden.PROGRAMME.includes(row.programmeId)),
     sections: [],
     specializations: specializations.error
       ? []
-      : (specializations.data ?? []).map((row) => ({
-          id: row.id as string,
-          label: row.name as string,
-          code: row.code as string | undefined,
-          programmeId: row.programme_id as string,
-        })),
+      : excludeHiddenIds(
+          (specializations.data ?? []).map((row) => ({
+            id: row.id as string,
+            label: row.name as string,
+            code: row.code as string | undefined,
+            programmeId: row.programme_id as string,
+          })),
+          hidden.SPECIALIZATION,
+        ).filter((row) => !hidden.PROGRAMME.includes(row.programmeId)),
     syllabusSubjectIds: syllabusRows.error
       ? []
       : (syllabusRows.data ?? []).map((row) => row.subject_id as string),

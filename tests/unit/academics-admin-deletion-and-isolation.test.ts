@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { excludeHiddenIds } from "@/lib/academic/campus-setup-visibility";
 import { academicFeedbackMessage } from "@/components/academic/academic-toast";
 import { AppError } from "@/lib/errors/app-error";
 import { mapMasterWriteError } from "@/server/services/academic-masters/db";
@@ -269,6 +270,14 @@ describe("Academic Setup & House error mapping (no generic swallowing)", () => {
     }
 
     try {
+      mapMasterWriteError({ message: "SETUP_DELETE_CAMPUS_FORBIDDEN" });
+      expect.unreachable("Expected FORBIDDEN error");
+    } catch (err) {
+      expect((err as AppError).code).toBe("FORBIDDEN");
+      expect((err as AppError).safeMessage).toMatch(/another campus/i);
+    }
+
+    try {
       mapMasterWriteError({ message: "SETUP_DELETE_INSTITUTION_SCOPE_FORBIDDEN" });
       expect.unreachable("Expected FORBIDDEN error");
     } catch (err) {
@@ -294,35 +303,115 @@ describe("Academic Setup & House error mapping (no generic swallowing)", () => {
   });
 });
 
-describe("Single-campus Academics Admin institution-master soft-delete", () => {
+describe("Campus-wise Academics Admin Academic Setup delete and restore", () => {
   const sql = readFileSync(SINGLE_CAMPUS_DELETE_MIGRATION_PATH, "utf8");
   const prior = readFileSync(MASTERS_WRITE_MIGRATION_PATH, "utf8");
   const allowlist = readFileSync(ALLOWLIST_PATH, "utf8");
+  const writeService = readFileSync(
+    resolve(process.cwd(), "src/server/services/academic-masters/write.ts"),
+    "utf8",
+  );
+  const listService = readFileSync(
+    resolve(process.cwd(), "src/server/services/academic-masters/list.ts"),
+    "utf8",
+  );
+  const mappingOptions = readFileSync(
+    resolve(process.cwd(), "src/server/services/academic-mapping/options.ts"),
+    "utf8",
+  );
+  const importJobs = readFileSync(resolve(process.cwd(), "src/server/services/imports/jobs.ts"), "utf8");
+  const workspace = readFileSync(WORKSPACE_PATH, "utf8");
 
-  it("lets an Academics Admin in one campus soft-delete and restore institution masters", () => {
+  it("requires the selected campus and GSA-assigned membership on every delete and restore", () => {
+    expect(sql).toContain("create table if not exists public.academic_setup_campus_removals");
+    expect(sql).toContain("assert_academic_setup_target_campus");
+    expect(sql).toContain("current_app_user_has_campus_access(p_campus_id)");
+    expect(sql).toContain("p_campus_id uuid");
+    expect(sql).toContain("raise exception 'SETUP_DELETE_CAMPUS_REQUIRED'");
+    expect(sql).toContain("raise exception 'SETUP_RESTORE_CAMPUS_REQUIRED'");
     expect(sql).toContain(
-      "create or replace function public.current_app_user_can_manage_institution_academic_masters()",
+      "grant execute on function public.soft_delete_academic_setup_record(text, uuid, uuid, text) to authenticated",
     );
-    expect(sql).toContain("if not public.is_academic_admin() then");
-    expect(sql).toContain("return true;");
-    expect(sql).not.toContain("current_app_user_has_campus_access");
-    expect(sql).not.toMatch(/grant\s+delete\s+on\s+table/i);
+    expect(sql).toContain(
+      "grant execute on function public.restore_academic_setup_record(text, uuid, uuid) to authenticated",
+    );
     expect(allowlist).toContain(
       "20261218200000_academic_setup_single_campus_admin_soft_delete.sql",
     );
+    expect(writeService).toContain("p_campus_id: campus.id");
+    expect(workspace).toContain("Select a campus before deleting this Academic Setup record.");
   });
 
-  it("keeps campus isolation and dependency blocks in the already-applied delete RPC", () => {
+  it("lets an Alagappa-only admin delete Alagappa setup and blocks Malaysian setup", () => {
+    expect(sql).toContain("if v_campus_id is distinct from v_campus");
+    expect(sql).toContain("raise exception 'SETUP_DELETE_CAMPUS_FORBIDDEN'");
+    expect(sql).toContain("and b.campus_id = v_campus");
+    expect(sql).toContain("where programme_id = p_id and campus_id = v_campus and deleted_at is null");
+  });
+
+  it("lets a Malaysian-only admin delete Malaysian setup with the same campus match", () => {
+    expect(sql).toContain("public.operational_row_campus_visible(v_campus_id)");
+    expect(sql).toContain("where id = p_id and institution_id = v_institution_id and campus_id = v_campus and deleted_at is null");
+  });
+
+  it("lets a dual-campus admin delete only the selected campus and never infers both campuses", () => {
+    expect(sql).toContain("v_campus := public.assert_academic_setup_target_campus(p_campus_id);");
+    expect(sql).not.toMatch(/for v_campus in\s+select/i);
+    expect(writeService).toContain("resolveSetupCampus(readClientCampusId(input))");
+    expect(workspace).toContain('formData.set("campusId", campusId)');
+  });
+
+  it("hides a shared programme for one campus without globally soft-deleting it", () => {
+    expect(sql).toContain("hide_academic_setup_master_for_campus('PROGRAMME', p_id, v_campus, v_reason)");
+    expect(sql).toContain("'shared', true");
+    expect(sql).not.toMatch(/update public\.programmes[\s\S]*set deleted_at = now()/);
+    expect(sql).toContain("academic_setup_campus_removals");
+    expect(writeService).toContain("isSharedMasterHiddenOnCampus");
+    expect(writeService).toContain(
+      "The shared Academic Setup record must stay available to other campuses.",
+    );
+  });
+
+  it("restores only the original campus hide or campus-owned row", () => {
+    expect(sql).toContain("where campus_id = v_campus and entity = v_entity and entity_id = p_id and deleted_at is not null");
+    expect(sql).toContain("where id = p_id and campus_id = v_campus and deleted_at is not null");
+    expect(writeService).toContain('.eq("campus_id", campus.id)');
+    expect(writeService).toContain("academic_setup_campus_removals");
+  });
+
+  it("keeps dependency protection, faculty denial, and REAL/TEST campus visibility", () => {
+    expect(sql).toContain("raise exception 'SETUP_DELETE_HAS_ENROLMENTS'");
+    expect(sql).toContain("raise exception 'SETUP_DELETE_HAS_ATTENDANCE'");
+    expect(sql).toContain("raise exception 'SETUP_DELETE_HAS_ASSESSMENTS'");
+    expect(sql).toContain("raise exception 'SETUP_DELETE_HAS_ADMISSIONS'");
+    expect(sql).toContain("if not public.is_academic_admin() then");
+    expect(sql).toContain("raise exception 'SETUP_DELETE_FORBIDDEN'");
+    expect(sql).toContain("public.operational_row_campus_visible(v_campus_id)");
     expect(prior).toContain("public.operational_row_campus_visible(v_campus_id)");
-    expect(prior).toContain("raise exception 'SETUP_DELETE_CAMPUS_FORBIDDEN'");
-    expect(prior).toContain("raise exception 'SETUP_DELETE_HAS_ENROLMENTS'");
-    expect(prior).toContain("raise exception 'SETUP_DELETE_HAS_ATTENDANCE'");
-    expect(prior).toContain("raise exception 'SETUP_DELETE_HAS_ASSESSMENTS'");
-    expect(prior).toContain("raise exception 'SETUP_DELETE_HAS_ADMISSIONS'");
-    expect(prior).toContain("raise exception 'SETUP_DELETE_FORBIDDEN'");
-    expect(prior).toContain("raise exception 'SETUP_RESTORE_CAMPUS_FORBIDDEN'");
-    expect(prior).toContain("raise exception 'SETUP_RESTORE_CONFLICT'");
-    expect(prior).not.toMatch(/grant\s+delete\s+on\s+table/i);
+    expect(sql).not.toMatch(/grant\s+delete\s+on\s+table/i);
+  });
+
+  it("filters active lists, dropdowns, and bulk import lookups by campus hide", () => {
+    expect(listService).toContain("loadCampusHiddenAcademicSetupIds");
+    expect(listService).toContain("applyHiddenIdExclusion");
+    expect(mappingOptions).toContain("loadCampusHiddenAcademicSetupIds");
+    expect(importJobs).toContain("loadCampusHiddenAcademicSetupIds");
+  });
+
+  it("keeps a shared programme visible on Malaysian after Alagappa hides it", () => {
+    const programmes = [
+      { id: "mba-shared", name: "MBA" },
+      { id: "bba-shared", name: "BBA" },
+    ];
+    expect(excludeHiddenIds(programmes, ["mba-shared"]).map((row) => row.id)).toEqual(["bba-shared"]);
+    expect(excludeHiddenIds(programmes, []).map((row) => row.id)).toEqual(["mba-shared", "bba-shared"]);
+  });
+
+  it("does not modify the already-applied 20261218180000 migration", () => {
+    expect(prior).toContain("SETUP_DELETE_INSTITUTION_SCOPE_FORBIDDEN");
+    expect(prior).toContain(
+      "grant execute on function public.soft_delete_academic_setup_record(text, uuid, text) to authenticated",
+    );
   });
 });
 

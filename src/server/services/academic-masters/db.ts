@@ -41,6 +41,9 @@ export function mapMasterWriteError(error: { code?: string; message?: string }) 
   if (message.includes("SETUP_DELETE_CAMPUS_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "This record belongs to another campus.");
   }
+  if (message.includes("SETUP_DELETE_CAMPUS_REQUIRED")) {
+    throw new AppError("VALIDATION_ERROR", "Select a campus before deleting this Academic Setup record.");
+  }
   if (message.includes("SETUP_RESTORE_INSTITUTION_SCOPE_FORBIDDEN")) {
     throw new AppError(
       "FORBIDDEN",
@@ -55,6 +58,9 @@ export function mapMasterWriteError(error: { code?: string; message?: string }) 
   }
   if (message.includes("SETUP_RESTORE_CAMPUS_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "This record belongs to another campus.");
+  }
+  if (message.includes("SETUP_RESTORE_CAMPUS_REQUIRED")) {
+    throw new AppError("VALIDATION_ERROR", "Select a campus before restoring this Academic Setup record.");
   }
   if (message.includes("SETUP_RESTORE_CONFLICT")) {
     throw new AppError(

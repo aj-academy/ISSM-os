@@ -26,6 +26,10 @@ import { resolveActorCampusId } from "@/server/services/campuses/access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { ensureVerifiedTestScopeMemberships } from "@/server/identity/ensure-test-scope-membership";
 import type { MasterOptionsPayload } from "@/server/services/academic-masters/list";
+import {
+  excludeHiddenIds,
+  loadCampusHiddenAcademicSetupIds,
+} from "@/server/services/academic-masters/campus-visibility";
 
 type DbError = { code?: string; message?: string };
 
@@ -117,6 +121,9 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
   if (message.includes("SETUP_DELETE_CAMPUS_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "This record belongs to another campus.");
   }
+  if (message.includes("SETUP_DELETE_CAMPUS_REQUIRED")) {
+    throw new AppError("VALIDATION_ERROR", "Select a campus before deleting this Academic Setup record.");
+  }
   if (message.includes("SETUP_RESTORE_INSTITUTION_SCOPE_FORBIDDEN")) {
     throw new AppError(
       "FORBIDDEN",
@@ -131,6 +138,9 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
   }
   if (message.includes("SETUP_RESTORE_CAMPUS_FORBIDDEN")) {
     throw new AppError("FORBIDDEN", "This record belongs to another campus.");
+  }
+  if (message.includes("SETUP_RESTORE_CAMPUS_REQUIRED")) {
+    throw new AppError("VALIDATION_ERROR", "Select a campus before restoring this Academic Setup record.");
   }
   if (message.includes("SETUP_RESTORE_CONFLICT")) {
     throw new AppError(
@@ -1063,10 +1073,21 @@ export async function scopeSetupMasterOptions(
   }
   const batchIds = new Set((batches.data ?? []).map((row) => row.id as string));
   const sectionIds = new Set((sections.data ?? []).map((row) => row.id as string));
+  const hidden = await loadCampusHiddenAcademicSetupIds(campus.id);
   return {
     ...options,
-    batches: options.batches.filter((batch) => batchIds.has(batch.id)),
+    programmes: excludeHiddenIds(options.programmes, hidden.PROGRAMME),
+    academicYears: excludeHiddenIds(options.academicYears, hidden.ACADEMIC_YEAR),
+    batches: options.batches.filter(
+      (batch) => batchIds.has(batch.id) && !hidden.PROGRAMME.includes(batch.programmeId),
+    ),
+    semesters: excludeHiddenIds(options.semesters, hidden.SEMESTER).filter(
+      (semester) => !hidden.PROGRAMME.includes(semester.programmeId),
+    ),
     sections: options.sections.filter((section) => sectionIds.has(section.id)),
+    specializations: excludeHiddenIds(options.specializations, hidden.SPECIALIZATION).filter(
+      (specialization) => !hidden.PROGRAMME.includes(specialization.programmeId),
+    ),
   };
 }
 

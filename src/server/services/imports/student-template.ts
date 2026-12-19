@@ -5,6 +5,10 @@ import { STUDENT_IMPORT_HEADERS } from "@/lib/imports/student-template-headers";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
+import {
+  excludeHiddenIds,
+  loadCampusHiddenAcademicSetupIds,
+} from "@/server/services/academic-masters/campus-visibility";
 
 export { STUDENT_IMPORT_HEADERS };
 
@@ -102,35 +106,57 @@ async function loadDynamicTemplateSetup(): Promise<DynamicTemplateSetup> {
         .order("name"),
     ]);
 
+  const hidden = await loadCampusHiddenAcademicSetupIds(actorCampusId);
+  const visibleYears = excludeHiddenIds(
+    (yearsRes.data ?? []).map((y) => ({ ...y, id: String(y.id) })),
+    hidden.ACADEMIC_YEAR,
+  );
+  const visibleProgrammes = excludeHiddenIds(
+    (progsRes.data ?? []).map((p) => ({ ...p, id: String(p.id) })),
+    hidden.PROGRAMME,
+  );
+  const visibleProgrammeIds = new Set(visibleProgrammes.map((p) => p.id));
+  const visibleBatches = (batchesRes.data ?? []).filter((b) =>
+    visibleProgrammeIds.has(String(b.programme_id)),
+  );
+  const visibleSemesters = excludeHiddenIds(
+    (semsRes.data ?? []).map((s) => ({ ...s, id: String(s.id) })),
+    hidden.SEMESTER,
+  ).filter((s) => visibleProgrammeIds.has(String(s.programme_id)));
+  const visibleSpecializations = excludeHiddenIds(
+    (specsRes.data ?? []).map((sp) => ({ ...sp, id: String(sp.id) })),
+    hidden.SPECIALIZATION,
+  ).filter((sp) => visibleProgrammeIds.has(String(sp.programme_id)));
+
   const campusById = new Map<string, string>(
     (campusesRes.data ?? []).map((c) => [String(c.id), String(c.code)]),
   );
   const yearById = new Map<string, string>(
-    (yearsRes.data ?? []).map((y) => [String(y.id), String(y.code)]),
+    visibleYears.map((y) => [String(y.id), String(y.code)]),
   );
   const progById = new Map<string, string>(
-    (progsRes.data ?? []).map((p) => [String(p.id), String(p.code)]),
+    visibleProgrammes.map((p) => [String(p.id), String(p.code)]),
   );
   const batchById = new Map<string, string>(
-    (batchesRes.data ?? []).map((b) => [String(b.id), String(b.name)]),
+    visibleBatches.map((b) => [String(b.id), String(b.name)]),
   );
   const semById = new Map<string, string>(
-    (semsRes.data ?? []).map((s) => [String(s.id), String(s.name)]),
+    visibleSemesters.map((s) => [String(s.id), String(s.name)]),
   );
 
   return {
     campusCodes: (campusesRes.data ?? []).map((c) => String(c.code)),
-    academicYears: (yearsRes.data ?? []).map((y) => String(y.code)),
-    programmes: (progsRes.data ?? []).map((p) => ({
+    academicYears: visibleYears.map((y) => String(y.code)),
+    programmes: visibleProgrammes.map((p) => ({
       code: String(p.code),
       name: String(p.name),
     })),
-    batches: (batchesRes.data ?? []).map((b) => ({
+    batches: visibleBatches.map((b) => ({
       name: String(b.name),
       programmeCode: progById.get(String(b.programme_id)) ?? "",
       academicYearCode: yearById.get(String(b.academic_year_id)) ?? "",
     })),
-    semesters: (semsRes.data ?? []).map((s) => ({
+    semesters: visibleSemesters.map((s) => ({
       name: String(s.name),
       programmeCode: progById.get(String(s.programme_id)) ?? "",
     })),
@@ -140,7 +166,7 @@ async function loadDynamicTemplateSetup(): Promise<DynamicTemplateSetup> {
       semesterName: semById.get(String(s.semester_id)) ?? "",
       campusCode: campusById.get(String(s.campus_id)) ?? "",
     })),
-    specializations: (specsRes.data ?? []).map((sp) => ({
+    specializations: visibleSpecializations.map((sp) => ({
       name: String(sp.name),
       programmeCode: progById.get(String(sp.programme_id)) ?? "",
     })),
