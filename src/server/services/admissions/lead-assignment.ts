@@ -922,22 +922,25 @@ export async function listAssignmentEvents(leadId: string): Promise<AdmissionLea
 
 export async function listRecentAssignmentHistory(
   limit = 100,
+  eventType?: "LEAD_ASSIGNED" | "LEAD_REASSIGNED",
 ): Promise<AdmissionLeadAssignmentEvent[]> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  const historyQuery = supabase
     .from("admission_lead_assignment_events")
     .select(
-      `id, institution_id, lead_id, operation_batch_id, performed_at, reason, admin_remarks, performed_by, previous_owner_user_id, new_owner_user_id,
+      `id, institution_id, lead_id, operation_batch_id, event_type, performed_at, reason, admin_remarks, performed_by, previous_owner_user_id, new_owner_user_id,
       performer:users!admission_lead_assignment_events_performed_by_fkey ( full_name ),
       previous_owner:users!admission_lead_assignment_events_previous_owner_user_id_fkey ( full_name ),
       new_owner:users!admission_lead_assignment_events_new_owner_user_id_fkey ( full_name ),
       lead:admission_leads!admission_lead_assignment_events_lead_fkey ( lead_number, first_name, last_name )`,
     )
     .eq("institution_id", ctx.session.user.institution_id)
-    .order("performed_at", { ascending: false })
-    .limit(limit);
+    .order("performed_at", { ascending: false });
+  const { data, error } = eventType
+    ? await historyQuery.eq("event_type", eventType).limit(limit)
+    : await historyQuery.limit(limit);
   if (error) {
     logger.error("Failed to load assignment history", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
