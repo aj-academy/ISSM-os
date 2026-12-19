@@ -427,8 +427,12 @@ export function AdmissionsLeadWorkspaceDrawer({
                           : event.event_type === "LEAD_ASSIGNED"
                             ? "Assigned"
                             : "Assignment recorded";
-                      const previousOwner = event.previous_owner_name ?? "Unassigned";
-                      const newOwner = event.new_owner_name ?? "Unassigned";
+                      const previousOwner =
+                        event.previous_owner_name ??
+                        (event.previous_owner_user_id ? "Another counsellor" : "Unassigned");
+                      const newOwner =
+                        event.new_owner_name ??
+                        (event.new_owner_user_id ? "Another counsellor" : "Unassigned");
                       const note = event.reason ?? event.admin_remarks;
                       return (
                         <li
