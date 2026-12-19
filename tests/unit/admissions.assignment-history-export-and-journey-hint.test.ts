@@ -171,7 +171,7 @@ describe("previous counsellor hint in Lead Journey", () => {
     expect(drawer).toContain("drawer-journey-previous-counsellor-hint");
     const desk = read("src/server/services/admissions/lead-workspace-desk.ts");
     expect(leadsPage).toContain("loadLeadWorkspaceDeskData(deskId");
-    expect(leadsPage).toContain("listRecentAssignmentHistory");
+    expect(leadsPage).toContain("listAssignmentHistoryPage");
     expect(desk).toContain("listAssignmentEvents(leadId)");
   });
 });

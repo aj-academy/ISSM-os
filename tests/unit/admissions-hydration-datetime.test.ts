@@ -50,7 +50,8 @@ describe("admissions hydration datetime", () => {
 
   it("keeps lead, application, intake, and lead desk display off browser-local clocks", () => {
     const files = [
-      "src/components/admissions/leads-workspace.tsx",
+      "src/components/admissions/lead-desk-data-table.tsx",
+      "src/components/admissions/lead-reassignment-history-panel.tsx",
       "src/components/admissions/lead-workspace-drawer.tsx",
       "src/components/admissions/applications-workspace.tsx",
       "src/components/admissions/intake-history-workspace.tsx",
@@ -64,6 +65,11 @@ describe("admissions hydration datetime", () => {
       expect(source, file).not.toMatch(/\.getHours\(\)/);
       expect(source, file).not.toMatch(/\.getDate\(\)/);
     }
+    const workspace = read("src/components/admissions/leads-workspace.tsx");
+    expect(workspace).toContain("timeZone");
+    expect(workspace).not.toMatch(/toLocale(?:Date|Time)String\(/);
+    expect(workspace).not.toMatch(/\.getHours\(\)/);
+    expect(workspace).not.toMatch(/\.getDate\(\)/);
   });
 
   it("loads the institution timezone for the four admissions surfaces", () => {

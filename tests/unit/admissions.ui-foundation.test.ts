@@ -424,8 +424,10 @@ describe("admissions UI foundation — lists and detail", () => {
   it("renders lead table with schema-backed columns and filters", () => {
     const workspace = read("src/components/admissions/leads-workspace.tsx");
     const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
+    const historyPanel = read("src/components/admissions/lead-reassignment-history-panel.tsx");
     expect(workspace).toContain("LeadDeskDataTable");
-    expect(workspace).toContain("AdmissionsDataTable");
+    expect(workspace).toContain("LeadReassignmentHistoryPanel");
+    expect(historyPanel).toContain("AdmissionsDataTable");
     expect(deskTable).toContain("IssmDataTable");
     expect(deskTable).toContain("AdmissionsStatusBadge");
     expect(deskTable).toContain('label: "Lead"');
