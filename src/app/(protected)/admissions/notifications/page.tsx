@@ -1,6 +1,11 @@
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AdmissionsNotificationsHistory } from "@/components/notifications/admissions-notifications-history";
+import { canCreateAdmissionsNotification } from "@/lib/admissions/admissions-notifications";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import {
+  listAdmissionsNotificationRecipients,
+  listSentAdmissionsNotifications,
+} from "@/server/services/admissions/notifications";
 import { isNotificationsEnabledForCurrentUser } from "@/server/services/notifications/v1-inbox";
 
 export const dynamic = "force-dynamic";
@@ -10,18 +15,34 @@ export default async function AdmissionsNotificationsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await guardAdmissionsStaffRoute();
+  const ctx = await guardAdmissionsStaffRoute();
   const params = await searchParams;
   const notice = typeof params.notice === "string" ? params.notice : null;
-  const enabled = await isNotificationsEnabledForCurrentUser();
+  const canCreate = canCreateAdmissionsNotification(ctx.admissionsRole);
+
+  const [enabled, recipients, sentNotifications] = await Promise.all([
+    isNotificationsEnabledForCurrentUser(),
+    canCreate ? listAdmissionsNotificationRecipients().catch(() => []) : Promise.resolve([]),
+    canCreate ? listSentAdmissionsNotifications(30).catch(() => []) : Promise.resolve([]),
+  ]);
 
   return (
     <>
       <ShellPageChrome
         pageTitle="Notifications"
-        pageSubtitle="Admissions alerts, follow-ups, and updates"
+        pageSubtitle={
+          canCreate
+            ? "Check Admissions alerts and send team notifications"
+            : "Admissions alerts, follow-ups, and updates"
+        }
       />
-      <AdmissionsNotificationsHistory enabled={enabled} initialNotice={notice} />
+      <AdmissionsNotificationsHistory
+        enabled={enabled}
+        initialNotice={notice}
+        canCreate={canCreate}
+        initialRecipients={recipients}
+        initialSent={sentNotifications}
+      />
     </>
   );
 }

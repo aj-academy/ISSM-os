@@ -10,6 +10,7 @@ import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
 
 export const ADMISSIONS_NAV_GROUP_ORDER = [
   "Overview",
+  "Notifications",
   "CRM",
   "Admissions Process",
   "Operations",

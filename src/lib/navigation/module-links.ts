@@ -475,6 +475,19 @@ export function getAdmissionsNavLinks(
     showReports,
   );
 
+  // —— Notifications ——
+  push(
+    links,
+    {
+      href: "/admissions/notifications",
+      label: "Notifications",
+      key: "notifications",
+      icon: "Bell",
+      group: "Notifications",
+    },
+    true,
+  );
+
   // —— Management ——
   push(
     links,
