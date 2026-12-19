@@ -75,7 +75,10 @@ describe("admissions leads UI contracts", () => {
     expect(leadsActions).toContain("bulkDeleteLeadsAction");
     expect(workspace).toContain("leadListJourney");
     expect(workspace).toContain("formatLeadListSource");
-    expect(workspace).toContain("stickyHeader");
+    expect(workspace).toContain("LeadReassignmentHistoryPanel");
+    expect(read("src/components/admissions/lead-reassignment-history-panel.tsx")).toContain(
+      "stickyHeader",
+    );
     expect(workspace).toContain("No leads match these filters");
     expect(workspace).toContain("No leads yet");
     expect(workspace).toContain("Failed loads must never paint as a successful zero-record empty state");
@@ -132,6 +135,8 @@ describe("admissions leads UI contracts", () => {
     expect(leadsService).toContain('count: "exact"');
     expect(leadsService).toContain("totalExact");
     expect(leadsService).toContain("has-more heuristic");
+    expect(leadsService).toContain("PGRST103");
+    expect(leadsService).toContain("admissions_count_lead_queues_filtered");
     expect(leadsService).toContain("Two waves instead of seven concurrent exact counts");
     expect(leadsService).toContain("includeWorkloadCounts");
     expect(leadsService).toContain("isPostgresStatementTimeout");

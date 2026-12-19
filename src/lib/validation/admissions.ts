@@ -1130,6 +1130,65 @@ export const admissionsLeadsListQuerySchema = z
     };
   });
 
+export const admissionsAssignmentHistoryQuerySchema = z
+  .object({
+    page: z.unknown().optional(),
+    pageSize: z.unknown().optional(),
+    search: z.unknown().optional(),
+    reassignmentStatus: z.unknown().optional(),
+    previousAssigneeId: z.unknown().optional(),
+    newAssigneeId: z.unknown().optional(),
+    reassignedById: z.unknown().optional(),
+    historyDateFrom: z.unknown().optional(),
+    historyDateTo: z.unknown().optional(),
+    historySource: z.unknown().optional(),
+    historyProgrammeId: z.unknown().optional(),
+  })
+  .transform((input) => {
+    const page = toPositiveInt(input.page, DEFAULT_PAGE);
+    const pageSize = Math.min(MAX_PAGE_SIZE, toPositiveInt(input.pageSize, DEFAULT_PAGE_SIZE));
+    const search =
+      typeof input.search === "string" ? input.search.trim().slice(0, MAX_SEARCH) : "";
+    const statusRaw =
+      typeof input.reassignmentStatus === "string"
+        ? input.reassignmentStatus.trim().toUpperCase()
+        : "ALL";
+    const reassignmentStatus = (
+      ["ALL", "REASSIGNED", "INITIAL_ASSIGNED", "UNASSIGNED"] as const
+    ).includes(statusRaw as "ALL")
+      ? (statusRaw as "ALL" | "REASSIGNED" | "INITIAL_ASSIGNED" | "UNASSIGNED")
+      : "ALL";
+    const parseUuidOrEmpty = (value: unknown) =>
+      typeof value === "string" && z.string().uuid().safeParse(value.trim()).success
+        ? value.trim()
+        : "";
+    const rawSource =
+      typeof input.historySource === "string" ? input.historySource.trim() : "";
+    const historySource =
+      !rawSource || rawSource.toUpperCase() === "ALL"
+        ? "ALL"
+        : rawSource
+            .toUpperCase()
+            .replace(/[^A-Z0-9]+/g, "_")
+            .replace(/^_|_$/g, "") || "ALL";
+    const parseDate = (value: unknown) =>
+      typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim()) ? value.trim() : "";
+
+    return {
+      page,
+      pageSize,
+      search,
+      reassignmentStatus,
+      previousAssigneeId: parseUuidOrEmpty(input.previousAssigneeId),
+      newAssigneeId: parseUuidOrEmpty(input.newAssigneeId),
+      reassignedById: parseUuidOrEmpty(input.reassignedById),
+      historyDateFrom: parseDate(input.historyDateFrom),
+      historyDateTo: parseDate(input.historyDateTo),
+      historySource,
+      historyProgrammeId: parseUuidOrEmpty(input.historyProgrammeId),
+    };
+  });
+
 export const admissionsLeadAssignmentSettingsUpdateSchema = z
   .object({
     mode: z.enum(ADMISSION_LEAD_ASSIGNMENT_MODES),

@@ -13,7 +13,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Copy, Download, Pencil } from "lucide-react";
+import { Check, Copy, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { LeadDeskDataTable } from "@/components/admissions/lead-desk-data-table";
 import { LeadDeskRowActions } from "@/components/admissions/lead-desk-row-actions";
@@ -35,7 +35,6 @@ import { ChangePrimarySourceEditor } from "@/components/admissions/change-primar
 import type { AdmissionDateRangePreset } from "@/lib/admissions/date-range-presets";
 import {
   AdmissionsBackButton,
-  AdmissionsDataTable,
   AdmissionsEmptyState,
   AdmissionsErrorState,
   AdmissionsFilterTrigger,
@@ -73,6 +72,10 @@ import {
   type LeadAssignTarget,
 } from "@/components/admissions/lead-assign-dialog";
 import {
+  LeadReassignmentHistoryPanel,
+  type ReassignmentHistoryFilterState,
+} from "@/components/admissions/lead-reassignment-history-panel";
+import {
   LeadCommunicationComposerShell,
   type WhatsAppComposerActionPayload,
   type WhatsAppComposerActionResult,
@@ -96,7 +99,6 @@ import { loginHrefWithReturn, MODULE_LOGIN } from "@/lib/modules/paths";
 import { logLeadChannelInitiationAction } from "@/server/actions/admissions-leads";
 import type { AdmissionLeadSourceOption } from "@/lib/admissions/lead-source-catalogue";
 import { ADMISSION_DATE_RANGE_PRESET_LABELS } from "@/lib/admissions/date-range-presets";
-import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
 import { followUpDisplayLabel } from "@/lib/admissions/follow-up-display";
 import {
   LEAD_CREATION_METHOD_LABELS,
@@ -118,6 +120,7 @@ import {
   type AdmissionLead,
   type AdmissionLeadAssignmentEvent,
   type AdmissionLeadListItem,
+  type AssignmentHistoryFilterOptions,
 } from "@/types/admissions";
 import { cn } from "@/lib/utils";
 
@@ -365,7 +368,28 @@ function AdmissionsLeadsWorkspaceView({
   institutionSenderLabel = "Institution admissions sender",
   whatsAppProviderConfigured: _whatsAppProviderConfigured = false,
   assignmentHistory = [],
-  assignmentHistoryFilter = "ALL",
+  assignmentHistoryTotal = 0,
+  assignmentHistoryPage = 1,
+  assignmentHistoryPageSize = 25,
+  assignmentHistoryFilters = {
+    search: "",
+    reassignmentStatus: "ALL",
+    previousAssigneeId: "",
+    newAssigneeId: "",
+    reassignedById: "",
+    historyDateFrom: "",
+    historyDateTo: "",
+    historySource: "ALL",
+    historyProgrammeId: "",
+  },
+  assignmentHistoryFilterOptions = {
+    previousAssignees: [],
+    newAssignees: [],
+    reassignedBy: [],
+    sources: [],
+    programmes: [],
+  },
+  assignmentHistoryFilter: _assignmentHistoryFilter = "ALL",
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -444,6 +468,11 @@ function AdmissionsLeadsWorkspaceView({
   institutionSenderLabel?: string;
   whatsAppProviderConfigured?: boolean;
   assignmentHistory?: AdmissionLeadAssignmentEvent[];
+  assignmentHistoryTotal?: number;
+  assignmentHistoryPage?: number;
+  assignmentHistoryPageSize?: number;
+  assignmentHistoryFilters?: ReassignmentHistoryFilterState;
+  assignmentHistoryFilterOptions?: AssignmentHistoryFilterOptions;
   assignmentHistoryFilter?: "ALL" | "LEAD_REASSIGNED";
 }) {
   const deferred = useLeadDeskDeferredSync();
@@ -1722,23 +1751,21 @@ function AdmissionsLeadsWorkspaceView({
     }
     entries.push({ key: "MY", label: "My Leads", count: countOf("MY") });
     entries.push({
-        key: "NEEDS_FOLLOW_UP",
-        label: "Needs Follow-up",
+      key: "NEEDS_FOLLOW_UP",
+      label: "Needs Follow-up",
       count: countOf("NEEDS_FOLLOW_UP"),
     });
     entries.push({
-        key: "OVERDUE",
-        label: "Overdue",
+      key: "OVERDUE",
+      label: "Overdue",
       count: countOf("OVERDUE"),
     });
     entries.push({
-        key: "CONVERTED",
-        label: "Converted",
+      key: "CONVERTED",
+      label: "Converted",
       count: countOf("CONVERTED"),
     });
-    if (canManageLeadOps) {
-      entries.push({ key: "HISTORY", label: "Assignment History" });
-    }
+    entries.push({ key: "HISTORY", label: "Reassignment History" });
     return entries;
   }, [
     canManageLeadOps,
@@ -2358,125 +2385,16 @@ function AdmissionsLeadsWorkspaceView({
       ) : null}
 
       {appliedFilters.queue === "HISTORY" ? (
-        <AdmissionsSectionCard
-          title="Assignment History"
-          actions={
-            canManageLeadOps ? (
-              <Button asChild size="sm" variant="outline">
-                <a
-                  href={
-                    assignmentHistoryFilter === "LEAD_REASSIGNED"
-                      ? "/admissions/leads/assignment-history/export?eventType=LEAD_REASSIGNED"
-                      : "/admissions/leads/assignment-history/export"
-                  }
-                  download
-                >
-                  <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                  Export CSV
-                </a>
-              </Button>
-            ) : null
-          }
-        >
-          <div className="flex flex-wrap items-center gap-2 border-b border-[var(--issm-line)] pb-3">
-            <span className="text-xs font-medium text-[var(--issm-muted)]">Show:</span>
-            <Button asChild size="sm" variant={assignmentHistoryFilter === "ALL" ? "default" : "outline"}>
-              <Link href="/admissions/leads?queue=HISTORY">All assignments</Link>
-            </Button>
-            <Button
-              asChild
-              size="sm"
-              variant={assignmentHistoryFilter === "LEAD_REASSIGNED" ? "default" : "outline"}
-            >
-              <Link href="/admissions/leads?queue=HISTORY&assignmentEventType=LEAD_REASSIGNED">
-                Reassignments only
-              </Link>
-            </Button>
-          </div>
-          {!assignmentHistory || assignmentHistory.length === 0 ? (
-            <AdmissionsEmptyState
-              title="No assignment history found"
-              description="Lead assignments and reassignments will appear here."
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <AdmissionsDataTable stickyHeader>
-                <thead>
-                  <tr>
-                    <th>Timestamp</th>
-                    <th>Lead Reference</th>
-                    <th>Action</th>
-                    <th>Previous Owner</th>
-                    <th>New Owner</th>
-                    <th>Operator Reason</th>
-                    <th>Remarks</th>
-                    <th>Actor</th>
-                    <th>Batch ID</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {assignmentHistory.map((item) => {
-                    const isReassignment = Boolean(item.previous_owner_user_id);
-                    return (
-                      <tr key={item.id}>
-                        <td className="whitespace-nowrap text-[11px] text-[var(--issm-muted)]">
-                          {formatAdmissionDateTime(item.performed_at, timeZone)}
-                        </td>
-                        <td>
-                          <span className="block font-semibold text-[var(--issm-ink)]">
-                            {item.lead_name ?? item.lead_id.slice(0, 8)}
-                          </span>
-                          {item.lead_number ? (
-                            <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
-                              {item.lead_number}
-                            </span>
-                          ) : null}
-                        </td>
-                        <td>
-                          <span
-                            className={cn(
-                              "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                              isReassignment
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-blue-100 text-blue-800",
-                            )}
-                          >
-                            {isReassignment ? "Reassignment" : "Initial Assignment"}
-                          </span>
-                        </td>
-                        <td className="text-[11px]">
-                          {item.previous_owner_name ??
-                            (item.previous_owner_user_id
-                              ? item.previous_owner_user_id.slice(0, 8)
-                              : "—")}
-                        </td>
-                        <td className="text-[11px] font-medium">
-                          {item.new_owner_name ??
-                            (item.new_owner_user_id
-                              ? item.new_owner_user_id.slice(0, 8)
-                              : "Unassigned")}
-                        </td>
-                        <td className="max-w-[12rem] truncate text-[11px]" title={item.reason ?? ""}>
-                          {item.reason ?? "—"}
-                        </td>
-                        <td className="max-w-[10rem] truncate text-[11px] text-[var(--issm-muted)]" title={item.admin_remarks ?? ""}>
-                          {item.admin_remarks ?? "—"}
-                        </td>
-                        <td className="text-[11px] text-[var(--issm-muted)]">
-                          {item.performed_by_name ??
-                            (item.performed_by ? item.performed_by.slice(0, 8) : "System")}
-                        </td>
-                        <td className="font-mono text-[10px] text-[var(--issm-muted)]">
-                          {item.operation_batch_id ? item.operation_batch_id.slice(0, 8) : "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </AdmissionsDataTable>
-            </div>
-          )}
-        </AdmissionsSectionCard>
+        <LeadReassignmentHistoryPanel
+          rows={assignmentHistory}
+          total={assignmentHistoryTotal}
+          page={assignmentHistoryPage}
+          pageSize={assignmentHistoryPageSize}
+          filters={assignmentHistoryFilters}
+          filterOptions={assignmentHistoryFilterOptions}
+          canManageLeadOps={canManageLeadOps}
+          timeZone={timeZone}
+        />
       ) : (
         <AdmissionsSectionCard
           title="Leads"
@@ -2501,6 +2419,7 @@ function AdmissionsLeadsWorkspaceView({
               activeQueue={appliedFilters.queue}
               filtersActive={hasExtraLeadFilters}
               onQueueSelect={selectQueueBadge}
+              canManageLeadOps={canManageLeadOps}
               searchParams={{
                 ...(appliedFilters.search ? { q: appliedFilters.search } : {}),
                 ...(appliedFilters.status && appliedFilters.status !== "ALL"

@@ -12,14 +12,20 @@ import {
   parseCommandCenterFilters,
 } from "@/lib/admissions/command-center-filters";
 import { encodeLeadDeskSortParam } from "@/lib/admissions/lead-desk-table";
-import { admissionsLeadsListQuerySchema } from "@/lib/validation/admissions";
+import {
+  admissionsAssignmentHistoryQuerySchema,
+  admissionsLeadsListQuerySchema,
+} from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import {
   listLeads,
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
-import { listRecentAssignmentHistory } from "@/server/services/admissions/lead-assignment";
+import {
+  getAssignmentHistoryFilterOptions,
+  listAssignmentHistoryPage,
+} from "@/server/services/admissions/lead-assignment";
 import { loadLeadWorkspaceDeskData } from "@/server/services/admissions/lead-workspace-desk";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
@@ -117,16 +123,26 @@ async function AdmissionsLeadsWorkspaceLoader({
   });
   if (!ctx.canManageLeadOps) {
     const queue = (query.queue ?? "").trim();
-    if (
-      !queue ||
-      queue === "ALL" ||
-      queue === "UNASSIGNED" ||
-      queue === "ASSIGNED" ||
-      queue === "HISTORY"
-    ) {
+    // Counsellors/Officers may open HISTORY (scoped to their currently assigned leads by RLS/RPC).
+    if (!queue || queue === "ALL" || queue === "UNASSIGNED" || queue === "ASSIGNED") {
       query.queue = "MY";
     }
   }
+  const historyQuery = admissionsAssignmentHistoryQuerySchema.parse({
+    page: first(params.page),
+    pageSize: first(params.pageSize),
+    search: first(params.search),
+    reassignmentStatus:
+      first(params.reassignmentStatus) ??
+      (assignmentHistoryFilter === "LEAD_REASSIGNED" ? "REASSIGNED" : undefined),
+    previousAssigneeId: first(params.previousAssigneeId),
+    newAssigneeId: first(params.newAssigneeId),
+    reassignedById: first(params.reassignedById),
+    historyDateFrom: first(params.historyDateFrom),
+    historyDateTo: first(params.historyDateTo),
+    historySource: first(params.historySource),
+    historyProgrammeId: first(params.historyProgrammeId),
+  });
   const draftMobile = (first(params.draftMobile) ?? "").trim();
   const draftEmail = (first(params.draftEmail) ?? "").trim();
   const createMode = first(params.create) === "1";
@@ -152,7 +168,19 @@ async function AdmissionsLeadsWorkspaceLoader({
     QUALIFIED: 0,
     CONVERTED: 0,
   };
-  let assignmentHistory: Awaited<ReturnType<typeof listRecentAssignmentHistory>> = [];
+  let assignmentHistoryPage: Awaited<ReturnType<typeof listAssignmentHistoryPage>> = {
+    rows: [],
+    total: 0,
+    page: 1,
+    pageSize: historyQuery.pageSize,
+  };
+  let assignmentHistoryFilterOptions: Awaited<ReturnType<typeof getAssignmentHistoryFilterOptions>> = {
+    previousAssignees: [],
+    newAssignees: [],
+    reassignedBy: [],
+    sources: [],
+    programmes: [],
+  };
   let drillOpts: DrillOpts = null;
   let duplicateLeads: Awaited<ReturnType<typeof searchLeadDuplicates>>["leads"] = [];
   let duplicateApplicants: Awaited<ReturnType<typeof searchLeadDuplicates>>["applicants"] =
@@ -193,23 +221,23 @@ async function AdmissionsLeadsWorkspaceLoader({
           first(params.ids),
       );
       const deferListToClient =
-        !openedFromDashboard &&
-        query.queue !== "HISTORY" &&
-        !deskId &&
-        !draftMobile &&
-        !draftEmail &&
-        !drillOpts;
+        query.queue === "HISTORY" ||
+        (!openedFromDashboard &&
+          !deskId &&
+          !draftMobile &&
+          !draftEmail &&
+          !drillOpts);
       const page1Promise = deferListToClient
         ? Promise.resolve(leads)
         : listLeads(
-        {
-          ...query,
-          page: query.page,
-          skipAttribution: true,
-          skipCount: true,
-        },
-        drillOpts,
-      );
+            {
+              ...query,
+              page: query.page,
+              skipAttribution: true,
+              skipCount: true,
+            },
+            drillOpts,
+          );
 
       const criticalJobs: Array<Promise<unknown>> = [page1Promise];
       if (deskId) {
@@ -221,12 +249,16 @@ async function AdmissionsLeadsWorkspaceLoader({
           }),
         );
       }
-      if (query.queue === "HISTORY" && ctx.canManageLeadOps) {
+      if (query.queue === "HISTORY") {
+        criticalJobs.push(listAssignmentHistoryPage(historyQuery));
         criticalJobs.push(
-          listRecentAssignmentHistory(
-            assignmentHistoryFilter === "LEAD_REASSIGNED" ? 1000 : 100,
-            assignmentHistoryFilter === "LEAD_REASSIGNED" ? "LEAD_REASSIGNED" : undefined,
-          ),
+          getAssignmentHistoryFilterOptions().catch(() => ({
+            previousAssignees: [],
+            newAssignees: [],
+            reassignedBy: [],
+            sources: [],
+            programmes: [],
+          })),
         );
       }
       if (draftMobile || draftEmail) {
@@ -273,12 +305,23 @@ async function AdmissionsLeadsWorkspaceLoader({
         }
       }
 
-      if (query.queue === "HISTORY" && ctx.canManageLeadOps) {
+      if (query.queue === "HISTORY") {
         const historyOutcome = outcomes[outcomeIndex++] as PromiseSettledResult<
-          Awaited<ReturnType<typeof listRecentAssignmentHistory>>
+          Awaited<ReturnType<typeof listAssignmentHistoryPage>>
+        >;
+        const optionsOutcome = outcomes[outcomeIndex++] as PromiseSettledResult<
+          Awaited<ReturnType<typeof getAssignmentHistoryFilterOptions>>
         >;
         if (historyOutcome.status === "fulfilled") {
-          assignmentHistory = historyOutcome.value;
+          assignmentHistoryPage = historyOutcome.value;
+        } else {
+          loadError = toLoadFailureMessage(
+            historyOutcome.reason,
+            "Reassignment history could not be loaded.",
+          );
+        }
+        if (optionsOutcome.status === "fulfilled") {
+          assignmentHistoryFilterOptions = optionsOutcome.value;
         }
       }
 
@@ -389,8 +432,23 @@ async function AdmissionsLeadsWorkspaceLoader({
       canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
       institutionSenderLabel={institutionSenderLabel}
       whatsAppProviderConfigured={false}
-      assignmentHistory={assignmentHistory}
+      assignmentHistory={assignmentHistoryPage.rows}
       assignmentHistoryFilter={assignmentHistoryFilter}
+      assignmentHistoryTotal={assignmentHistoryPage.total}
+      assignmentHistoryPage={assignmentHistoryPage.page}
+      assignmentHistoryPageSize={assignmentHistoryPage.pageSize}
+      assignmentHistoryFilters={{
+        search: historyQuery.search,
+        reassignmentStatus: historyQuery.reassignmentStatus,
+        previousAssigneeId: historyQuery.previousAssigneeId,
+        newAssigneeId: historyQuery.newAssigneeId,
+        reassignedById: historyQuery.reassignedById,
+        historyDateFrom: historyQuery.historyDateFrom,
+        historyDateTo: historyQuery.historyDateTo,
+        historySource: historyQuery.historySource,
+        historyProgrammeId: historyQuery.historyProgrammeId,
+      }}
+      assignmentHistoryFilterOptions={assignmentHistoryFilterOptions}
     />
   );
 }

@@ -6,6 +6,8 @@ export const ASSIGNMENT_HISTORY_CSV_HEADERS = [
   "Timestamp",
   "Lead Number",
   "Lead Name",
+  "Source",
+  "Programme",
   "Action",
   "Previous Owner",
   "New Owner",
@@ -44,11 +46,22 @@ export function buildAssignmentHistoryCsv(
 ): string {
   const rows = events.map((item) => {
     const isReassignment = Boolean(item.previous_owner_user_id) || item.event_type === "LEAD_REASSIGNED";
+    const isUnassigned = !item.new_owner_user_id;
+    const actionLabel = isReassignment
+      ? "Reassignment"
+      : isUnassigned
+        ? "Unassigned"
+        : "Initial Assignment";
+    const programmeLabel = item.lead_programme_code
+      ? `${item.lead_programme_code}${item.lead_programme_name ? ` — ${item.lead_programme_name}` : ""}`
+      : item.lead_programme_name ?? "";
     return [
       safeAssignmentHistoryCsvCell(formatAdmissionDateTime(item.performed_at, timeZone)),
       safeAssignmentHistoryCsvCell(item.lead_number ?? item.lead_id),
       safeAssignmentHistoryCsvCell(item.lead_name ?? ""),
-      safeAssignmentHistoryCsvCell(isReassignment ? "Reassignment" : "Initial Assignment"),
+      safeAssignmentHistoryCsvCell(item.lead_source ?? ""),
+      safeAssignmentHistoryCsvCell(programmeLabel),
+      safeAssignmentHistoryCsvCell(actionLabel),
       safeAssignmentHistoryCsvCell(
         item.previous_owner_name ??
           (item.previous_owner_user_id ? item.previous_owner_user_id.slice(0, 8) : ""),

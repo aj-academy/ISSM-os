@@ -6,6 +6,7 @@ import { logger } from "@/lib/logger/logger";
 import {
   admissionLeadBulkAssignSchema,
   admissionLeadReassignSchema,
+  admissionsAssignmentHistoryQuerySchema,
   admissionsLeadAssignmentProgrammeRuleInputSchema,
   admissionsLeadAssignmentProgrammeRuleStatusSchema,
   admissionsLeadAssignmentSettingsUpdateSchema,
@@ -36,6 +37,7 @@ import {
   type AdmissionLeadAssignmentProgrammeRuleListItem,
   type AdmissionLeadAssignmentSettings,
   type AdmissionLeadEligibleCounsellor,
+  type AssignmentHistoryFilterOptions,
 } from "@/types/admissions";
 import type { RoleCode } from "@/types/roles";
 
@@ -868,8 +870,19 @@ export async function bulkAssignLeads(input: unknown): Promise<BulkAssignResult>
 }
 
 // ---------------------------------------------------------------------------
-// Assignment history
+// Assignment & Reassignment history
 // ---------------------------------------------------------------------------
+
+function isMissingRpcError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  const code = error.code ?? "";
+  const msg = error.message ?? "";
+  return (
+    code === "PGRST202" ||
+    code === "42883" ||
+    /could not find the function|function .* does not exist|unknown rpc/i.test(msg)
+  );
+}
 
 export async function listAssignmentEvents(leadId: string): Promise<AdmissionLeadAssignmentEvent[]> {
   requireConfigured();
@@ -889,6 +902,19 @@ export async function listAssignmentEvents(leadId: string): Promise<AdmissionLea
   if (!lead) throw new AppError("NOT_FOUND", "Lead was not found.");
   const { assertCanAccessAssignedLead } = await import("@/server/services/admissions/lead-access");
   assertCanAccessAssignedLead(ctx, (lead.assigned_to_user_id as string | null) ?? null);
+
+  // Prefer server-side RPC so counsellors also receive resolved same-institution staff names
+  // for leads currently visible to them without widening public.users RLS.
+  const rpcResult = await supabase.rpc("admissions_list_lead_assignment_events", {
+    p_lead_id: leadId,
+  });
+  if (!rpcResult.error && Array.isArray(rpcResult.data)) {
+    return rpcResult.data as AdmissionLeadAssignmentEvent[];
+  }
+  if (rpcResult.error && !isMissingRpcError(rpcResult.error)) {
+    mapRpcError(rpcResult.error);
+  }
+
   const { data, error } = await supabase
     .from("admission_lead_assignment_events")
     .select(
@@ -920,52 +946,297 @@ export async function listAssignmentEvents(leadId: string): Promise<AdmissionLea
   });
 }
 
-export async function listRecentAssignmentHistory(
-  limit = 100,
-  eventType?: "LEAD_ASSIGNED" | "LEAD_REASSIGNED",
-): Promise<AdmissionLeadAssignmentEvent[]> {
+export type AssignmentHistoryPageResult = {
+  rows: AdmissionLeadAssignmentEvent[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
+/**
+ * Server-side filtered, paginated assignment & reassignment history.
+ * - Admin / Manager: institution-wide scope.
+ * - Counsellor / non-lead-ops reader: strictly leads currently assigned to the caller.
+ * - Vendor users: denied.
+ */
+export async function listAssignmentHistoryPage(
+  input: unknown = {},
+): Promise<AssignmentHistoryPageResult> {
   requireConfigured();
-  const ctx = await requireAdmissionsLeadOpsManager();
+  const ctx = await requireAdmissionsUser();
+  if (ctx.admissionsRole === "VENDOR_USER") {
+    throw new AppError("FORBIDDEN", "Vendor users cannot access assignment history.");
+  }
+  const query = parseOrThrow(admissionsAssignmentHistoryQuerySchema, input);
   const supabase = await createAuthenticatedServerClient();
-  const historyQuery = supabase
+  const institutionId = ctx.session.user.institution_id;
+
+  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
+  const { resolveInstitutionDateRange } = await import(
+    "@/lib/admissions/institution-date-range"
+  );
+  const timeZone = await getInstitutionTimezone(institutionId).catch(() => "Asia/Kolkata");
+  const dateRange =
+    query.historyDateFrom || query.historyDateTo
+      ? resolveInstitutionDateRange({
+          preset: "CUSTOM",
+          customFrom: query.historyDateFrom || null,
+          customTo: query.historyDateTo || null,
+          timeZone,
+        })
+      : { fromIso: null, toIso: null };
+
+  const rpcArgs = {
+    p_page: query.page,
+    p_page_size: query.pageSize,
+    p_reassignment_status: query.reassignmentStatus,
+    p_previous_owner_user_id: query.previousAssigneeId || null,
+    p_new_owner_user_id: query.newAssigneeId || null,
+    p_performed_by: query.reassignedById || null,
+    p_date_from: dateRange.fromIso,
+    p_date_to: dateRange.toIso,
+    p_source: query.historySource !== "ALL" ? query.historySource : null,
+    p_programme_id: query.historyProgrammeId || null,
+    p_search: query.search || null,
+  };
+
+  const rpcResult = await supabase.rpc("admissions_list_assignment_history", rpcArgs);
+  if (!rpcResult.error && Array.isArray(rpcResult.data)) {
+    const rawRows = rpcResult.data as Array<
+      AdmissionLeadAssignmentEvent & { total_count?: number | string | null }
+    >;
+    const total = rawRows.length > 0 ? Number(rawRows[0]?.total_count ?? 0) : 0;
+
+    // If requested page exceeded total pages (0 rows returned for page > 1), probe page 1
+    // to determine exact total and clamp cleanly without generating an empty page.
+    if (rawRows.length === 0 && query.page > 1) {
+      const probe = await supabase.rpc("admissions_list_assignment_history", {
+        ...rpcArgs,
+        p_page: 1,
+        p_page_size: 1,
+      });
+      if (!probe.error && Array.isArray(probe.data) && probe.data.length > 0) {
+        const probeTotal = Number(
+          (probe.data[0] as { total_count?: number | string | null })?.total_count ?? 0,
+        );
+        const totalPages = Math.max(1, Math.ceil(probeTotal / query.pageSize));
+        const clampedPage = Math.min(query.page, totalPages);
+        const clamped = await supabase.rpc("admissions_list_assignment_history", {
+          ...rpcArgs,
+          p_page: clampedPage,
+        });
+        if (!clamped.error && Array.isArray(clamped.data)) {
+          const clampedRows = (
+            clamped.data as Array<
+              AdmissionLeadAssignmentEvent & { total_count?: number | string | null }
+            >
+          ).map(({ total_count: _tc, ...rest }) => rest);
+          return {
+            rows: clampedRows,
+            total: probeTotal,
+            page: clampedPage,
+            pageSize: query.pageSize,
+          };
+        }
+      }
+      return { rows: [], total: 0, page: 1, pageSize: query.pageSize };
+    }
+
+    const rows = rawRows.map(({ total_count: _tc, ...rest }) => rest);
+    return {
+      rows,
+      total,
+      page: total === 0 ? 1 : query.page,
+      pageSize: query.pageSize,
+    };
+  }
+
+  if (rpcResult.error && !isMissingRpcError(rpcResult.error)) {
+    logger.error("Failed to load assignment history via RPC", { code: rpcResult.error.code });
+    mapRpcError(rpcResult.error);
+  }
+
+  // Fallback path (pre-migration or in-memory test client): RLS-enforced query with identical filters.
+  const { isCounsellorLeadScoped } = await import("@/server/services/admissions/lead-access");
+  const counsellorScoped = isCounsellorLeadScoped(ctx);
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
+  let base: any = supabase
     .from("admission_lead_assignment_events")
     .select(
       `id, institution_id, lead_id, operation_batch_id, event_type, performed_at, reason, admin_remarks, performed_by, previous_owner_user_id, new_owner_user_id,
       performer:users!admission_lead_assignment_events_performed_by_fkey ( full_name ),
       previous_owner:users!admission_lead_assignment_events_previous_owner_user_id_fkey ( full_name ),
       new_owner:users!admission_lead_assignment_events_new_owner_user_id_fkey ( full_name ),
-      lead:admission_leads!admission_lead_assignment_events_lead_fkey ( lead_number, first_name, last_name )`,
+      lead:admission_leads!admission_lead_assignment_events_lead_fkey!inner (
+        lead_number, first_name, middle_name, last_name, source, programme_id, assigned_to_user_id, deleted_at,
+        programmes ( code, name )
+      )`,
     )
-    .eq("institution_id", ctx.session.user.institution_id)
-    .order("performed_at", { ascending: false });
-  const { data, error } = eventType
-    ? await historyQuery.eq("event_type", eventType).limit(limit)
-    : await historyQuery.limit(limit);
+    .eq("institution_id", institutionId)
+    .in("event_type", ["LEAD_ASSIGNED", "LEAD_REASSIGNED", "ASSIGNMENT_ENGINE_APPLIED"])
+    .order("performed_at", { ascending: false })
+    .limit(500);
+
+  if (query.previousAssigneeId) base = base.eq("previous_owner_user_id", query.previousAssigneeId);
+  if (query.reassignedById) base = base.eq("performed_by", query.reassignedById);
+  if (dateRange.fromIso) base = base.gte("performed_at", dateRange.fromIso);
+  if (dateRange.toIso) base = base.lte("performed_at", dateRange.toIso);
+
+  const { data, error } = await base;
   if (error) {
-    logger.error("Failed to load assignment history", { code: error.code });
+    logger.error("Failed to load assignment history fallback", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
-  return (data ?? []).map((row) => {
-    const performer = one(row.performer as { full_name: string } | { full_name: string }[] | null);
-    const previousOwner = one(row.previous_owner as { full_name: string } | { full_name: string }[] | null);
-    const newOwner = one(row.new_owner as { full_name: string } | { full_name: string }[] | null);
+
+  const mapped: AdmissionLeadAssignmentEvent[] = [];
+  for (const row of (data ?? []) as Record<string, unknown>[]) {
     const lead = one(
-      row.lead as unknown as
-        | { lead_number: string; first_name: string; last_name: string | null }
-        | { lead_number: string; first_name: string; last_name: string | null }[]
+      row.lead as
+        | {
+            lead_number: string;
+            first_name: string;
+            middle_name?: string | null;
+            last_name: string | null;
+            source?: string | null;
+            programme_id?: string | null;
+            assigned_to_user_id?: string | null;
+            deleted_at?: string | null;
+            programmes?: { code: string; name: string } | { code: string; name: string }[] | null;
+          }
         | null,
     );
-    const { performer: _perf, previous_owner: _prev, new_owner: _new, lead: _ld, ...rest } = row as Record<
-      string,
-      unknown
-    >;
-    return {
+    if (lead?.deleted_at) continue;
+    if (counsellorScoped && lead?.assigned_to_user_id !== ctx.session.user.id) continue;
+
+    const isReassignment =
+      row.event_type === "LEAD_REASSIGNED" || Boolean(row.previous_owner_user_id);
+    const isUnassigned = !row.new_owner_user_id;
+    const isInitial = !isReassignment && !isUnassigned;
+
+    if (query.reassignmentStatus === "REASSIGNED" && !isReassignment) continue;
+    if (query.reassignmentStatus === "INITIAL_ASSIGNED" && !isInitial) continue;
+    if (query.reassignmentStatus === "UNASSIGNED" && !isUnassigned) continue;
+
+    if (
+      query.newAssigneeId &&
+      row.new_owner_user_id !== query.newAssigneeId &&
+      lead?.assigned_to_user_id !== query.newAssigneeId
+    ) {
+      continue;
+    }
+    if (
+      query.historySource !== "ALL" &&
+      (lead?.source ?? "").toUpperCase() !== query.historySource
+    ) {
+      continue;
+    }
+    if (query.historyProgrammeId && lead?.programme_id !== query.historyProgrammeId) {
+      continue;
+    }
+
+    const performer = one(row.performer as { full_name: string } | { full_name: string }[] | null);
+    const previousOwner = one(
+      row.previous_owner as { full_name: string } | { full_name: string }[] | null,
+    );
+    const newOwner = one(row.new_owner as { full_name: string } | { full_name: string }[] | null);
+    const prog = one(lead?.programmes ?? null);
+    const leadName = lead
+      ? [lead.first_name, lead.middle_name, lead.last_name].filter(Boolean).join(" ")
+      : null;
+
+    if (query.search) {
+      const needle = query.search.toLowerCase();
+      const hay = [
+        leadName,
+        lead?.lead_number,
+        row.reason as string | null,
+        row.admin_remarks as string | null,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(needle)) continue;
+    }
+
+    const { performer: _perf, previous_owner: _prev, new_owner: _new, lead: _ld, ...rest } = row;
+    mapped.push({
       ...(rest as AdmissionLeadAssignmentEvent),
       performed_by_name: performer?.full_name ?? null,
       previous_owner_name: previousOwner?.full_name ?? null,
       new_owner_name: newOwner?.full_name ?? null,
       lead_number: lead?.lead_number ?? null,
-      lead_name: lead ? [lead.first_name, lead.last_name].filter(Boolean).join(" ") : null,
+      lead_name: leadName,
+      lead_source: lead?.source ?? null,
+      lead_programme_id: lead?.programme_id ?? null,
+      lead_programme_code: prog?.code ?? null,
+      lead_programme_name: prog?.name ?? null,
+      lead_current_owner_user_id: lead?.assigned_to_user_id ?? null,
+    });
+  }
+
+  const total = mapped.length;
+  const totalPages = Math.max(1, Math.ceil(total / query.pageSize));
+  const effectivePage = total === 0 ? 1 : Math.min(query.page, totalPages);
+  const start = (effectivePage - 1) * query.pageSize;
+  return {
+    rows: mapped.slice(start, start + query.pageSize),
+    total,
+    page: effectivePage,
+    pageSize: query.pageSize,
+  };
+}
+
+/**
+ * Dynamic filter options derived from actual authorized DB history records.
+ * Never hard-codes sources, programmes, or staff lists.
+ */
+export async function getAssignmentHistoryFilterOptions(): Promise<AssignmentHistoryFilterOptions> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (ctx.admissionsRole === "VENDOR_USER") {
+    throw new AppError("FORBIDDEN", "Vendor users cannot access assignment history.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const rpcResult = await supabase.rpc("admissions_assignment_history_filter_options");
+  if (!rpcResult.error && rpcResult.data && typeof rpcResult.data === "object") {
+    const payload = rpcResult.data as Partial<AssignmentHistoryFilterOptions>;
+    return {
+      previousAssignees: Array.isArray(payload.previousAssignees) ? payload.previousAssignees : [],
+      newAssignees: Array.isArray(payload.newAssignees) ? payload.newAssignees : [],
+      reassignedBy: Array.isArray(payload.reassignedBy) ? payload.reassignedBy : [],
+      sources: Array.isArray(payload.sources) ? payload.sources : [],
+      programmes: Array.isArray(payload.programmes) ? payload.programmes : [],
     };
+  }
+  if (rpcResult.error && !isMissingRpcError(rpcResult.error)) {
+    logger.warn("Assignment history filter options RPC failed", { code: rpcResult.error.code });
+  }
+  return {
+    previousAssignees: [],
+    newAssignees: [],
+    reassignedBy: [],
+    sources: [],
+    programmes: [],
+  };
+}
+
+export async function listRecentAssignmentHistory(
+  limit = 100,
+  eventType?: "LEAD_ASSIGNED" | "LEAD_REASSIGNED",
+): Promise<AdmissionLeadAssignmentEvent[]> {
+  requireConfigured();
+  await requireAdmissionsLeadOpsManager();
+  const reassignmentStatus =
+    eventType === "LEAD_REASSIGNED"
+      ? "REASSIGNED"
+      : eventType === "LEAD_ASSIGNED"
+        ? "INITIAL_ASSIGNED"
+        : "ALL";
+  const page = await listAssignmentHistoryPage({
+    page: 1,
+    pageSize: Math.min(Math.max(limit, 1), 100),
+    reassignmentStatus,
   });
+  return page.rows;
 }

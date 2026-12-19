@@ -1372,7 +1372,12 @@ export async function listLeads(
   }));
   let { data, count, ms: pageMs } = pageResult;
   const { error } = pageResult;
-  if (error) {
+
+  // PostgREST returns PGRST103 ("Requested range not satisfiable") when an out-of-range
+  // offset exceeds the filtered result set. Recover gracefully by clamping to the final
+  // valid page instead of throwing "Leads could not be loaded."
+  const isRangeOverflow = error?.code === "PGRST103" && !useKeyset && !countOnly && from > 0;
+  if (error && !isRangeOverflow) {
     throwLeadListReadError(error, "page", pageMs);
   }
 
@@ -1395,9 +1400,40 @@ export async function listLeads(
       ? count
       : null;
 
+  if (isRangeOverflow) {
+    const countProbe = await Promise.resolve(request.range(0, 0));
+    pageMs += Date.now() - pageStartedAt;
+    if (countProbe.error && countProbe.error.code !== "PGRST103") {
+      throwLeadListReadError(countProbe.error, "count", pageMs);
+    }
+    const probedTotal =
+      typeof countProbe.count === "number" &&
+      Number.isFinite(countProbe.count) &&
+      countProbe.count >= 0
+        ? countProbe.count
+        : 0;
+    exactTotal = probedTotal;
+    count = probedTotal;
+    if (probedTotal === 0) {
+      data = [];
+      resolvedPage = 1;
+      resolvedFrom = 0;
+    } else {
+      resolvedPage = Math.max(1, Math.ceil(probedTotal / query.pageSize));
+      resolvedFrom = (resolvedPage - 1) * query.pageSize;
+      const clampedResult = await Promise.resolve(
+        request.range(resolvedFrom, resolvedFrom + query.pageSize - 1),
+      );
+      if (clampedResult.error) {
+        throwLeadListReadError(clampedResult.error, "page", pageMs);
+      }
+      data = clampedResult.data;
+    }
+  }
+
   // Clamp out-of-range page requests (e.g. ?page=12 when 423 records have 9 pages)
   // back to the final valid page so the user never lands on an empty page past the end.
-  if (exactTotal != null && !useKeyset) {
+  if (!isRangeOverflow && exactTotal != null && !useKeyset) {
     const maxPages = Math.max(1, Math.ceil(exactTotal / query.pageSize));
     if (resolvedPage > maxPages) {
       resolvedPage = maxPages;
@@ -2528,6 +2564,97 @@ export async function countLeadQueues(
   }
 
   const supabase = await createAuthenticatedServerClient();
+
+  // Filtered single-pass SECURITY INVOKER aggregation RPC when active Lead Desk filters are present
+  // and no service-role client is configured (avoids 8 sequential RLS head counts).
+  if (deskFilters && typeof supabase.rpc === "function") {
+    const hasExtendedFilters = Boolean(
+      deskFilters.importBatchId ||
+        deskFilters.createdByUserId ||
+        (deskFilters.createdByUserIds && deskFilters.createdByUserIds.length > 0) ||
+        (deskFilters.vendor && deskFilters.vendor !== "ALL") ||
+        (deskFilters.vendorValues && deskFilters.vendorValues.length > 0) ||
+        (deskFilters.vendorSourceIds && deskFilters.vendorSourceIds.length > 0) ||
+        (deskFilters.creationMethod && deskFilters.creationMethod !== "ALL") ||
+        (deskFilters.creationMethodValues && deskFilters.creationMethodValues.length > 0) ||
+        (deskFilters.importPreset && deskFilters.importPreset !== "ALL") ||
+        deskFilters.importFrom ||
+        deskFilters.importTo,
+    );
+    if (!hasExtendedFilters) {
+      const filterPlan = await buildLeadDeskQueueBadgeFilterPlan({
+        institutionId,
+        supabase,
+        timeZone,
+        todayStart,
+        todayEnd,
+        filters: deskFilters,
+      });
+      const assignedFilterIds = counsellorScoped
+        ? [ctx.session.user.id]
+        : deskFilters.assignedToUserIds?.length > 1
+          ? deskFilters.assignedToUserIds
+          : deskFilters.assignedToUserId
+            ? [deskFilters.assignedToUserId.split(",")[0]]
+            : null;
+      const statusFilterValues =
+        deskFilters.statusValues?.length > 0
+          ? deskFilters.statusValues
+          : deskFilters.status !== "ALL"
+            ? deskFilters.status.split(",").map((v) => v.trim()).filter(Boolean)
+            : null;
+      const sourceFilterValues =
+        deskFilters.sourceValues?.length > 0
+          ? deskFilters.sourceValues
+          : deskFilters.source !== "ALL"
+            ? deskFilters.source.split(",").map((v) => v.trim()).filter(Boolean)
+            : null;
+      const programmeFilterIds =
+        deskFilters.programmeIds?.length > 0
+          ? deskFilters.programmeIds
+          : deskFilters.programmeId
+            ? deskFilters.programmeId.split(",").map((v) => v.trim()).filter(Boolean)
+            : null;
+
+      const filteredRpc = await supabase.rpc("admissions_count_lead_queues_filtered", {
+        p_today_start: todayStart,
+        p_today_end: todayEnd,
+        p_lead_ids: drillDownLeadIds,
+        p_assigned_to_user_ids: assignedFilterIds?.length ? assignedFilterIds : null,
+        p_statuses: statusFilterValues?.length ? statusFilterValues : null,
+        p_sources: sourceFilterValues?.length ? sourceFilterValues : null,
+        p_closing_source_id: filterPlan.closingSourceId,
+        p_programme_ids: programmeFilterIds?.length ? programmeFilterIds : null,
+        p_journey: deskFilters.journey || "ALL",
+        p_campaign: deskFilters.campaign ? sanitizeSearchTerm(deskFilters.campaign) : null,
+        p_created_from: filterPlan.createdFrom,
+        p_created_to: filterPlan.createdTo,
+        p_activity_from: filterPlan.activityFrom,
+        p_activity_to: filterPlan.activityTo,
+        p_follow_up_from: filterPlan.followUpFrom,
+        p_follow_up_to: filterPlan.followUpTo,
+        p_follow_up_due: deskFilters.followUpDue || "ALL",
+        p_search: deskFilters.search ? sanitizeSearchTerm(deskFilters.search) : null,
+        p_mine: Boolean(deskFilters.mine),
+      });
+      if (!filteredRpc.error && filteredRpc.data && typeof filteredRpc.data === "object") {
+        const counts = filteredRpc.data as Record<string, number | string | null>;
+        return {
+          ALL: Number(counts.ALL ?? 0),
+          MY: Number(counts.MY ?? 0),
+          UNASSIGNED:
+            counsellorScoped || !ctx.canViewUnassignedLeads
+              ? 0
+              : Number(counts.UNASSIGNED ?? 0),
+          ASSIGNED: counsellorScoped ? 0 : Number(counts.ASSIGNED ?? 0),
+          NEEDS_FOLLOW_UP: Number(counts.NEEDS_FOLLOW_UP ?? 0),
+          OVERDUE: Number(counts.OVERDUE ?? 0),
+          QUALIFIED: Number(counts.QUALIFIED ?? 0),
+          CONVERTED: Number(counts.CONVERTED ?? 0),
+        };
+      }
+    }
+  }
 
   // High-performance single-pass aggregation RPC (consolidates 8 queries into 1 under SECURITY INVOKER).
   if (typeof supabase.rpc === "function") {

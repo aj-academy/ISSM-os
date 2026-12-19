@@ -69,7 +69,7 @@ describe("admissions lead assignment UI contracts", () => {
     const deskTable = read("src/components/admissions/lead-desk-data-table.tsx");
     expect(leadsWorkspace).toContain("Unassigned Leads");
     expect(leadsWorkspace).toContain("Assigned Leads");
-    expect(leadsWorkspace).toContain("Assignment History");
+    expect(leadsWorkspace).toContain("Reassignment History");
     expect(leadsWorkspace).toContain("Assign {unassignedIds.length} Unassigned");
     expect(leadsWorkspace).toContain("Reassign {assignedIds.length} Assigned");
     expect(leadsWorkspace).toContain('lead.assigned_to_name ? "Reassign" : "Assign"');
@@ -79,7 +79,7 @@ describe("admissions lead assignment UI contracts", () => {
     expect(deskTable).not.toContain('{lead.assigned_to_user_id ? "Reassign" : "Assign"}');
     expect(assignDialog).toContain("Mixed selection detected");
     expect(assignDialog).toContain("process first assignments and reassignments separately");
-    expect(leadsPage).toContain("listRecentAssignmentHistory");
+    expect(leadsPage).toContain("listAssignmentHistoryPage");
   });
 
   it("shows lead assignment history and a reassign form gated by canManageLeadOps", () => {

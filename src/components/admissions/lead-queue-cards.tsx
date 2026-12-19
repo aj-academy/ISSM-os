@@ -102,6 +102,7 @@ export function LeadQueueSummaryCards({
   filtersActive = false,
   searchParams: _searchParams,
   onQueueSelect,
+  canManageLeadOps = true,
 }: {
   queueCounts: LeadQueueCounts;
   queueCountsUnavailable?: boolean;
@@ -112,7 +113,16 @@ export function LeadQueueSummaryCards({
   searchParams?: Record<string, string | string[] | undefined>;
   /** Server-side queue filter — same eligibility as badge counts. */
   onQueueSelect?: (queueKey: string) => void;
+  canManageLeadOps?: boolean;
 }) {
+  const visibleCards = summaryCardDefinitions
+    .filter((card) => canManageLeadOps || card.key !== "UNASSIGNED")
+    .map((card) =>
+      !canManageLeadOps && card.key === "ALL"
+        ? { ...card, label: "My Assigned Leads", hint: "Your portfolio" }
+        : card,
+    );
+
   return (
     <div
       className="flex flex-wrap items-center justify-start gap-1.5"
@@ -133,7 +143,7 @@ export function LeadQueueSummaryCards({
           Filtered
         </span>
       ) : null}
-      {summaryCardDefinitions.map((card) => {
+      {visibleCards.map((card) => {
         const active = (activeQueue || "ALL") === card.key;
         const count = queueCounts[card.key as keyof LeadQueueCounts] ?? 0;
         const label = filtersActive
