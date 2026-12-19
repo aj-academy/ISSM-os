@@ -307,63 +307,122 @@ function assertNotVendorCrmReader(role: string | null | undefined) {
   }
 }
 
-export async function listLeads(
-  input: unknown,
-  drillDown?: {
-    leadIds: string[];
-    suppressSource?: boolean;
-    suppressStatus?: boolean;
-    suppressProgramme?: boolean;
-    suppressCreated?: boolean;
-  } | null,
-): Promise<{
-  rows: AdmissionLeadListItem[];
-  total: number;
-  page: number;
-  pageSize: number;
-}> {
-  requireConfigured();
-  const ctx = await requireAdmissionsUser();
-  assertNotVendorCrmReader(ctx.admissionsRole);
-  const query = parseOrThrow(admissionsLeadsListQuerySchema, input);
-  if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
-    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
-  }
-  const supabase = await createAuthenticatedServerClient();
-  const from = admissionsListOffset(query);
+type LeadListDrillDown = {
+  leadIds: string[];
+  suppressSource?: boolean;
+  suppressStatus?: boolean;
+  suppressProgramme?: boolean;
+  suppressCreated?: boolean;
+};
+
+type ParsedLeadListQuery = ReturnType<typeof admissionsLeadsListQuerySchema.parse>;
+
+type ResolvedLeadFilterContext = {
+  ctx: AdmissionsAccessContext;
+  institutionId: string;
+  query: ParsedLeadListQuery;
+  drillDown?: LeadListDrillDown | null;
+  closingSourceId: string | null;
+  closingSourceUnmatched: boolean;
+  createdRange: { from: string | null; to: string | null };
+  activityRange: { from: string | null; to: string | null };
+  followUpRange: { from: string | null; to: string | null };
+  todayStart: string;
+  todayEnd: string;
+};
+
+const OPEN_LEAD_STATUSES = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"] as const;
+
+async function resolveLeadFilterContext(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  ctx: AdmissionsAccessContext,
+  query: ParsedLeadListQuery,
+  drillDown?: LeadListDrillDown | null,
+): Promise<ResolvedLeadFilterContext> {
   const institutionId = ctx.session.user.institution_id;
-  if (drillDown && drillDown.leadIds.length === 0) {
-    return { rows: [], total: 0, page: query.page, pageSize: query.pageSize };
-  }
   const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
   const timeZone = await getInstitutionTimezone(institutionId);
 
-  // Separate exact count (id-only) from the joined page select so Postgres does not
-  // count through embeds — a common cause of statement timeouts (57014) under load.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-  let countRequest: any = supabase
-    .from("admission_leads")
-    .select("id", { count: "exact", head: true })
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null);
+  let closingSourceId: string | null = null;
+  let closingSourceUnmatched = false;
+  if (query.closingSource && query.closingSource !== "ALL") {
+    const { data: closingSourceRow } = await supabase
+      .from("admission_lead_sources")
+      .select("id")
+      .eq("institution_id", institutionId)
+      .ilike("code", query.closingSource)
+      .maybeSingle();
+    if (closingSourceRow?.id) {
+      closingSourceId = closingSourceRow.id as string;
+    } else {
+      closingSourceUnmatched = true;
+    }
+  }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
-  let request: any = supabase
-    .from("admission_leads")
-    .select(LEAD_LIST_SELECT)
-    .eq("institution_id", institutionId)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .range(from, from + query.pageSize - 1);
+  const now = new Date();
+  const { resolveDateRangePreset } = await import("@/lib/admissions/date-range-presets");
+  const createdRange = drillDown?.suppressCreated
+    ? { from: null, to: null }
+    : resolveDateRangePreset(
+        query.createdPreset,
+        query.createdFrom,
+        query.createdTo,
+        now,
+        timeZone,
+      );
+  const activityRange = resolveDateRangePreset(
+    query.activityPreset,
+    query.activityFrom,
+    query.activityTo,
+    now,
+    timeZone,
+  );
+  const followUpRange = resolveDateRangePreset(
+    query.followUpPreset,
+    query.followUpFrom,
+    query.followUpTo,
+    now,
+    timeZone,
+  );
 
-  const applyBoth = (fn: (q: typeof request) => typeof request) => {
-    request = fn(request);
-    countRequest = fn(countRequest);
+  const { resolveInstitutionDateRange } = await import(
+    "@/lib/admissions/institution-date-range"
+  );
+  const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone, now });
+
+  return {
+    ctx,
+    institutionId,
+    query,
+    drillDown,
+    closingSourceId,
+    closingSourceUnmatched,
+    createdRange,
+    activityRange,
+    followUpRange,
+    todayStart: todayRange.fromIso!,
+    todayEnd: todayRange.toIso!,
   };
+}
+
+/**
+ * Shared filter builder for both `listLeads` (count + page ids) and `countLeadQueues`.
+ * Guarantees that summary card counts, filtered totals, total pages, and paginated rows
+ * evaluate the exact same visibility rules and active filters.
+ */
+function applyLeadFilters(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder chain
+  baseQuery: any,
+  fctx: ResolvedLeadFilterContext,
+  options: { queueOverride?: ParsedLeadListQuery["queue"] | null; ignoreOwnerFilter?: boolean } = {},
+) {
+  let q = baseQuery.eq("institution_id", fctx.institutionId).is("deleted_at", null);
+  const { ctx, query, drillDown } = fctx;
+  const activeQueue = options.queueOverride !== undefined ? (options.queueOverride ?? "ALL") : query.queue;
 
   if (drillDown && drillDown.leadIds.length > 0) {
     const ids = [...new Set(drillDown.leadIds)];
-    applyBoth((q) => q.in("id", ids));
+    q = q.in("id", ids);
   }
 
   const ownerScope = resolveCounsellorListOwnerFilter(
@@ -372,28 +431,29 @@ export async function listLeads(
   );
   if (isCounsellorLeadScoped(ctx)) {
     // Counsellors may only list leads currently assigned to them.
-    applyBoth((q) => q.eq("assigned_to_user_id", ctx.session.user.id));
-  } else if (query.queue === "MY" || query.mine) {
-    applyBoth((q) => q.eq("assigned_to_user_id", ctx.session.user.id));
-  } else if (query.queue === "UNASSIGNED") {
-    applyBoth((q) => q.is("assigned_to_user_id", null));
-  } else if (query.queue === "ASSIGNED") {
-    applyBoth((q) => q.not("assigned_to_user_id", "is", null));
-  } else if (query.assignedToUserIds?.length > 1) {
-    applyBoth((q) => q.in("assigned_to_user_id", query.assignedToUserIds));
-  } else if (ownerScope.forcedOwnerId) {
-    applyBoth((q) => q.eq("assigned_to_user_id", ownerScope.forcedOwnerId));
-  } else if (query.assignedToUserId) {
-    applyBoth((q) => q.eq("assigned_to_user_id", query.assignedToUserId.split(",")[0]));
+    q = q.eq("assigned_to_user_id", ctx.session.user.id);
+  } else if (activeQueue === "MY" || (!options.ignoreOwnerFilter && query.mine)) {
+    q = q.eq("assigned_to_user_id", ctx.session.user.id);
+  } else if (activeQueue === "UNASSIGNED") {
+    q = q.is("assigned_to_user_id", null);
+  } else if (activeQueue === "ASSIGNED") {
+    q = q.not("assigned_to_user_id", "is", null);
+  } else if (!options.ignoreOwnerFilter) {
+    if (query.assignedToUserIds?.length > 1) {
+      q = q.in("assigned_to_user_id", query.assignedToUserIds);
+    } else if (ownerScope.forcedOwnerId) {
+      q = q.eq("assigned_to_user_id", ownerScope.forcedOwnerId);
+    } else if (query.assignedToUserId) {
+      q = q.eq("assigned_to_user_id", query.assignedToUserId.split(",")[0]);
+    }
   }
 
-  const openStatusesForQueue = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
-  if (query.queue === "QUALIFIED") {
-    applyBoth((q) => q.eq("status", "QUALIFIED"));
-  } else if (query.queue === "CONVERTED") {
-    applyBoth((q) => q.eq("status", "CONVERTED"));
-  } else if (query.queue === "UNASSIGNED") {
-    applyBoth((q) => q.in("status", openStatusesForQueue));
+  if (activeQueue === "QUALIFIED") {
+    q = q.eq("status", "QUALIFIED");
+  } else if (activeQueue === "CONVERTED") {
+    q = q.eq("status", "CONVERTED");
+  } else if (activeQueue === "UNASSIGNED") {
+    q = q.in("status", [...OPEN_LEAD_STATUSES]);
   } else if (!drillDown?.suppressStatus) {
     const statusValues =
       query.statusValues?.length > 0
@@ -402,9 +462,9 @@ export async function listLeads(
           ? query.status.split(",").map((value) => value.trim()).filter(Boolean)
           : [];
     if (statusValues.length === 1) {
-      applyBoth((q) => q.eq("status", statusValues[0]));
+      q = q.eq("status", statusValues[0]);
     } else if (statusValues.length > 1) {
-      applyBoth((q) => q.in("status", statusValues));
+      q = q.in("status", statusValues);
     }
   }
 
@@ -416,22 +476,16 @@ export async function listLeads(
           ? query.source.split(",").map((value) => value.trim()).filter(Boolean)
           : [];
     if (sourceValues.length === 1) {
-      applyBoth((q) => q.eq("source", sourceValues[0]));
+      q = q.eq("source", sourceValues[0]);
     } else if (sourceValues.length > 1) {
-      applyBoth((q) => q.in("source", sourceValues));
+      q = q.in("source", sourceValues);
     }
   }
-  if (query.closingSource && query.closingSource !== "ALL") {
-    const { data: closingSourceRow } = await supabase
-      .from("admission_lead_sources")
-      .select("id")
-      .eq("institution_id", institutionId)
-      .ilike("code", query.closingSource)
-      .maybeSingle();
-    if (closingSourceRow?.id) {
-      applyBoth((q) => q.eq("closing_source_id", closingSourceRow.id));
-    }
+
+  if (fctx.closingSourceId) {
+    q = q.eq("closing_source_id", fctx.closingSourceId);
   }
+
   if (!drillDown?.suppressProgramme) {
     const programmeIds =
       query.programmeIds?.length > 0
@@ -440,82 +494,51 @@ export async function listLeads(
           ? query.programmeId.split(",").map((value) => value.trim()).filter(Boolean)
           : [];
     if (programmeIds.length === 1) {
-      applyBoth((q) => q.eq("programme_id", programmeIds[0]));
+      q = q.eq("programme_id", programmeIds[0]);
     } else if (programmeIds.length > 1) {
-      applyBoth((q) => q.in("programme_id", programmeIds));
+      q = q.in("programme_id", programmeIds);
     }
   }
+
   if (query.journey === "NOT_APPLIED") {
-    applyBoth((q) => q.is("converted_application_id", null));
+    q = q.is("converted_application_id", null);
   } else if (query.journey === "HAS_APPLICATION") {
-    applyBoth((q) => q.not("converted_application_id", "is", null));
+    q = q.not("converted_application_id", "is", null);
   }
+
   if (query.campaign) {
     const campaignTerm = sanitizeSearchTerm(query.campaign);
-    applyBoth((q) => q.ilike("external_form_or_campaign", `%${campaignTerm}%`));
+    q = q.ilike("external_form_or_campaign", `%${campaignTerm}%`);
   }
 
-  const { resolveDateRangePreset } = await import("@/lib/admissions/date-range-presets");
-  const createdRange = drillDown?.suppressCreated
-    ? { from: null, to: null }
-    : resolveDateRangePreset(
-        query.createdPreset,
-        query.createdFrom,
-        query.createdTo,
-        new Date(),
-        timeZone,
-      );
-  if (createdRange.from) applyBoth((q) => q.gte("created_at", createdRange.from));
-  if (createdRange.to) applyBoth((q) => q.lte("created_at", createdRange.to));
+  if (fctx.createdRange.from) q = q.gte("created_at", fctx.createdRange.from);
+  if (fctx.createdRange.to) q = q.lte("created_at", fctx.createdRange.to);
 
-  const activityRange = resolveDateRangePreset(
-    query.activityPreset,
-    query.activityFrom,
-    query.activityTo,
-    new Date(),
-    timeZone,
-  );
-  if (activityRange.from) applyBoth((q) => q.gte("updated_at", activityRange.from));
-  if (activityRange.to) applyBoth((q) => q.lte("updated_at", activityRange.to));
+  if (fctx.activityRange.from) q = q.gte("updated_at", fctx.activityRange.from);
+  if (fctx.activityRange.to) q = q.lte("updated_at", fctx.activityRange.to);
 
-  const followUpRange = resolveDateRangePreset(
-    query.followUpPreset,
-    query.followUpFrom,
-    query.followUpTo,
-    new Date(),
-    timeZone,
-  );
-  if (followUpRange.from || followUpRange.to) {
-    applyBoth((q) => q.not("next_follow_up_at", "is", null));
-    if (followUpRange.from) applyBoth((q) => q.gte("next_follow_up_at", followUpRange.from));
-    if (followUpRange.to) applyBoth((q) => q.lte("next_follow_up_at", followUpRange.to));
+  if (fctx.followUpRange.from || fctx.followUpRange.to) {
+    q = q.not("next_follow_up_at", "is", null);
+    if (fctx.followUpRange.from) q = q.gte("next_follow_up_at", fctx.followUpRange.from);
+    if (fctx.followUpRange.to) q = q.lte("next_follow_up_at", fctx.followUpRange.to);
   }
 
-  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
-  const now = new Date();
-  const { resolveInstitutionDateRange } = await import(
-    "@/lib/admissions/institution-date-range"
-  );
-  const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone, now });
-  const todayStart = todayRange.fromIso!;
-  const todayEnd = todayRange.toIso!;
-
-  if (query.queue === "OVERDUE" || query.followUpDue === "OVERDUE") {
-    applyBoth((q) =>
-      q.in("status", openStatuses).not("next_follow_up_at", "is", null).lt("next_follow_up_at", todayStart),
-    );
-  } else if (query.queue === "NEEDS_FOLLOW_UP" || query.followUpDue === "TODAY") {
-    applyBoth((q) =>
-      q
-        .in("status", openStatuses)
-        .not("next_follow_up_at", "is", null)
-        .gte("next_follow_up_at", todayStart)
-        .lte("next_follow_up_at", todayEnd),
-    );
+  if (activeQueue === "OVERDUE" || query.followUpDue === "OVERDUE") {
+    q = q
+      .in("status", [...OPEN_LEAD_STATUSES])
+      .not("next_follow_up_at", "is", null)
+      .lt("next_follow_up_at", fctx.todayStart);
+  } else if (activeQueue === "NEEDS_FOLLOW_UP" || query.followUpDue === "TODAY") {
+    q = q
+      .in("status", [...OPEN_LEAD_STATUSES])
+      .not("next_follow_up_at", "is", null)
+      .gte("next_follow_up_at", fctx.todayStart)
+      .lte("next_follow_up_at", fctx.todayEnd);
   } else if (query.followUpDue === "UPCOMING") {
-    applyBoth((q) =>
-      q.in("status", openStatuses).not("next_follow_up_at", "is", null).gt("next_follow_up_at", todayEnd),
-    );
+    q = q
+      .in("status", [...OPEN_LEAD_STATUSES])
+      .not("next_follow_up_at", "is", null)
+      .gt("next_follow_up_at", fctx.todayEnd);
   }
 
   if (query.search) {
@@ -524,69 +547,174 @@ export async function listLeads(
       ["lead_number", "first_name", "middle_name", "last_name", "email", "mobile"],
       term,
     );
-    if (filters) applyBoth((q) => q.or(filters));
+    if (filters) q = q.or(filters);
   }
 
-  // Page rows before exact total. Parallel page+count on the joined select has
-  // competed with queue KPIs and other staff sessions for the same table (57014).
-  const { data, error } = await request;
-  if (error) {
-    const code = error.code ?? "UNKNOWN";
-    const detail = error.message ?? "";
-    logger.error("Admissions lead list failed", { code });
-    if (code === "57014" || /timeout|canceling statement/i.test(detail)) {
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Leads are taking too long to load under current load. Please retry.",
-      );
-    }
-    throw new AppError("INTERNAL_ERROR");
+  return q;
+}
+
+function throwLeadListQueryError(error: { code?: string; message?: string }) {
+  const code = error.code ?? "UNKNOWN";
+  const detail = error.message ?? "";
+  logger.error("Admissions lead list failed", { code });
+  if (code === "57014" || /timeout|canceling statement/i.test(detail)) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Leads are taking too long to load under current load. Please retry.",
+    );
+  }
+  throw new AppError("INTERNAL_ERROR");
+}
+
+export async function listLeads(
+  input: unknown,
+  drillDown?: LeadListDrillDown | null,
+): Promise<{
+  rows: AdmissionLeadListItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  assertNotVendorCrmReader(ctx.admissionsRole);
+  const query = parseOrThrow(admissionsLeadsListQuerySchema, input);
+  if (isCounsellorLeadScoped(ctx) && query.queue === "UNASSIGNED") {
+    return { rows: [], total: 0, page: 1, pageSize: query.pageSize };
+  }
+  if (drillDown && drillDown.leadIds.length === 0) {
+    return { rows: [], total: 0, page: 1, pageSize: query.pageSize };
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const fctx = await resolveLeadFilterContext(supabase, ctx, query, drillDown);
+  if (fctx.closingSourceUnmatched) {
+    return { rows: [], total: 0, page: 1, pageSize: query.pageSize };
   }
 
-  const { count, error: countError } = await countRequest;
+  // Exact id-only head count first so we clamp out-of-range pages cleanly
+  // (preventing PGRST103 / empty-page failures when total shrinks or filters change)
+  // and skip the joined page select entirely when total is 0.
+  const countQuery = applyLeadFilters(
+    supabase.from("admission_leads").select("id", { count: "exact", head: true }),
+    fctx,
+  );
+  const { count, error: countError } = await countQuery;
   if (countError) {
-    const code = countError.code ?? "UNKNOWN";
-    const detail = countError.message ?? "";
-    logger.error("Admissions lead list failed", { code });
-    if (code === "57014" || /timeout|canceling statement/i.test(detail)) {
-      throw new AppError(
-        "INTERNAL_ERROR",
-        "Leads are taking too long to load under current load. Please retry.",
-      );
-    }
-    throw new AppError("INTERNAL_ERROR");
+    throwLeadListQueryError(countError);
   }
+  const total = count ?? 0;
+  if (total === 0) {
+    return { rows: [], total: 0, page: 1, pageSize: query.pageSize };
+  }
+
+  const totalPages = Math.max(1, Math.ceil(total / query.pageSize));
+  let effectivePage = Math.min(query.page, totalPages);
+  let from = admissionsListOffset({ page: effectivePage, pageSize: query.pageSize });
+
+  // Two-phase indexed page fetch:
+  // 1) Fetch only the current page's lead IDs with a deterministic tie-breaker
+  //    (created_at DESC, id DESC) so deep offsets never join 3 tables across skipped rows.
+  // 2) Hydrate only those pageSize rows via primary-key IN lookup and preserve order.
+  const fetchPageIds = async (offsetFrom: number) =>
+    applyLeadFilters(supabase.from("admission_leads").select("id"), fctx)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(offsetFrom, offsetFrom + query.pageSize - 1);
+
+  let { data: idRows, error: idError } = await fetchPageIds(from);
+
+  // Concurrent delete/archive between count and page fetch can shift the last page.
+  if (idError?.code === "PGRST103") {
+    const { count: refreshedCount, error: refreshCountError } = await applyLeadFilters(
+      supabase.from("admission_leads").select("id", { count: "exact", head: true }),
+      fctx,
+    );
+    if (refreshCountError) throwLeadListQueryError(refreshCountError);
+    const refreshedTotal = refreshedCount ?? 0;
+    if (refreshedTotal === 0) {
+      return { rows: [], total: 0, page: 1, pageSize: query.pageSize };
+    }
+    const refreshedTotalPages = Math.max(1, Math.ceil(refreshedTotal / query.pageSize));
+    effectivePage = Math.min(effectivePage, refreshedTotalPages);
+    from = admissionsListOffset({ page: effectivePage, pageSize: query.pageSize });
+    const retried = await fetchPageIds(from);
+    idRows = retried.data;
+    idError = retried.error;
+    if (idError) throwLeadListQueryError(idError);
+    const retryIds = ((idRows ?? []) as Array<{ id: string }>).map((row) => row.id);
+    if (retryIds.length === 0) {
+      return { rows: [], total: refreshedTotal, page: effectivePage, pageSize: query.pageSize };
+    }
+    const { data: hydrated, error: hydrateError } = await supabase
+      .from("admission_leads")
+      .select(LEAD_LIST_SELECT)
+      .eq("institution_id", fctx.institutionId)
+      .is("deleted_at", null)
+      .in("id", retryIds);
+    if (hydrateError) throwLeadListQueryError(hydrateError);
+    const byId = new Map(
+      ((hydrated ?? []) as Record<string, unknown>[]).map((row) => [
+        String(row.id),
+        mapLeadRow(row),
+      ]),
+    );
+    const ordered = retryIds
+      .map((id) => byId.get(id))
+      .filter((row): row is AdmissionLeadListItem => Boolean(row));
+    return {
+      rows: ordered,
+      total: refreshedTotal,
+      page: effectivePage,
+      pageSize: query.pageSize,
+    };
+  }
+
+  if (idError) {
+    throwLeadListQueryError(idError);
+  }
+
+  const pageIds = ((idRows ?? []) as Array<{ id: string }>).map((row) => row.id);
+  if (pageIds.length === 0) {
+    return { rows: [], total, page: effectivePage, pageSize: query.pageSize };
+  }
+
+  const { data: hydratedRows, error: hydrateError } = await supabase
+    .from("admission_leads")
+    .select(LEAD_LIST_SELECT)
+    .eq("institution_id", fctx.institutionId)
+    .is("deleted_at", null)
+    .in("id", pageIds);
+  if (hydrateError) {
+    throwLeadListQueryError(hydrateError);
+  }
+
+  const byId = new Map(
+    ((hydratedRows ?? []) as Record<string, unknown>[]).map((row) => [
+      String(row.id),
+      mapLeadRow(row),
+    ]),
+  );
+  const orderedRows = pageIds
+    .map((id) => byId.get(id))
+    .filter((row): row is AdmissionLeadListItem => Boolean(row));
+
   return {
-    rows: (data ?? []).map((row: Record<string, unknown>) => mapLeadRow(row)),
-    total: count ?? 0,
-    page: query.page,
+    rows: orderedRows,
+    total,
+    page: effectivePage,
     pageSize: query.pageSize,
   };
 }
 
-/** Compact queue totals for Lead Command Desk summary cards. */
+/** Compact queue totals for Lead Command Desk summary cards (aligned with active list filters). */
 export async function countLeadQueues(
-  drillDown?: {
-    leadIds: string[];
-    suppressSource?: boolean;
-    suppressStatus?: boolean;
-    suppressProgramme?: boolean;
-    suppressCreated?: boolean;
-  } | null,
+  drillDown?: LeadListDrillDown | null,
+  filterInput?: unknown,
 ) {
   // Head-only id counts (no joined list select). Avoids 7× listLeads under load (57014).
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   assertNotVendorCrmReader(ctx.admissionsRole);
-  const supabase = await createAuthenticatedServerClient();
-  const institutionId = ctx.session.user.institution_id;
-  const { getInstitutionTimezone } = await import("@/server/services/timetable/timezone");
-  const { resolveInstitutionDateRange } = await import("@/lib/admissions/institution-date-range");
-  const timeZone = await getInstitutionTimezone(institutionId);
-  const todayRange = resolveInstitutionDateRange({ preset: "TODAY", timeZone });
-  const todayStart = todayRange.fromIso!;
-  const todayEnd = todayRange.toIso!;
-  const openStatuses = ["NEW", "CONTACTED", "FOLLOW_UP", "QUALIFIED"];
 
   if (drillDown && drillDown.leadIds.length === 0) {
     return {
@@ -601,48 +729,54 @@ export async function countLeadQueues(
     };
   }
 
+  const supabase = await createAuthenticatedServerClient();
+  const parsedQuery = filterInput
+    ? parseOrThrow(admissionsLeadsListQuerySchema, filterInput)
+    : admissionsLeadsListQuerySchema.parse({});
+  const fctx = await resolveLeadFilterContext(supabase, ctx, parsedQuery, drillDown);
+
+  if (fctx.closingSourceUnmatched) {
+    return {
+      ALL: 0,
+      MY: 0,
+      UNASSIGNED: 0,
+      ASSIGNED: 0,
+      NEEDS_FOLLOW_UP: 0,
+      OVERDUE: 0,
+      QUALIFIED: 0,
+      CONVERTED: 0,
+    };
+  }
+
   const counsellorScoped = isCounsellorLeadScoped(ctx);
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- PostgREST filter builder
-  const base = (): any => {
-    let q = supabase
-      .from("admission_leads")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .is("deleted_at", null);
-    if (drillDown && drillDown.leadIds.length > 0) {
-      q = q.in("id", [...new Set(drillDown.leadIds)]);
-    }
-    if (counsellorScoped) {
-      q = q.eq("assigned_to_user_id", ctx.session.user.id);
-    }
-    return q;
-  };
+  const countForQueue = (
+    queueKey: ParsedLeadListQuery["queue"],
+    ignoreOwnerFilter = false,
+  ) =>
+    applyLeadFilters(
+      supabase.from("admission_leads").select("id", { count: "exact", head: true }),
+      fctx,
+      { queueOverride: queueKey, ignoreOwnerFilter },
+    );
 
   // Two waves instead of seven concurrent exact counts — lowers peak PostgREST
   // pressure on admission_leads when several counsellors open Leads together.
   const wave1 = await Promise.all([
-    base(),
-    base().eq("assigned_to_user_id", ctx.session.user.id),
+    countForQueue("ALL", false),
+    countForQueue("MY", true),
     counsellorScoped
       ? Promise.resolve({ count: 0 })
-      : base().is("assigned_to_user_id", null).in("status", openStatuses),
+      : countForQueue("UNASSIGNED", true),
     counsellorScoped
       ? Promise.resolve({ count: 0 })
-      : base().not("assigned_to_user_id", "is", null),
+      : countForQueue("ASSIGNED", true),
   ]);
   const wave2 = await Promise.all([
-    base().eq("status", "QUALIFIED"),
-    base()
-      .in("status", openStatuses)
-      .not("next_follow_up_at", "is", null)
-      .gte("next_follow_up_at", todayStart)
-      .lte("next_follow_up_at", todayEnd),
-    base()
-      .in("status", openStatuses)
-      .not("next_follow_up_at", "is", null)
-      .lt("next_follow_up_at", todayStart),
-    base().eq("status", "CONVERTED"),
+    countForQueue("QUALIFIED", false),
+    countForQueue("NEEDS_FOLLOW_UP", false),
+    countForQueue("OVERDUE", false),
+    countForQueue("CONVERTED", false),
   ]);
   const results = [...wave1, ...wave2];
 
@@ -1046,6 +1180,23 @@ export async function createLead(
     }
   }
 
+  if (data.assignedToUserId) {
+    try {
+      await supabase.from("admission_lead_assignment_events").insert({
+        institution_id: institutionId,
+        lead_id: leadId,
+        event_type: "LEAD_ASSIGNED",
+        previous_owner_user_id: null,
+        new_owner_user_id: data.assignedToUserId,
+        assignment_mode: "MANUAL",
+        reason: "System: initial assignment on lead creation.",
+        performed_by: ctx.session.user.id,
+      });
+    } catch {
+      // Best-effort initial assignment audit — lead creation already succeeded.
+    }
+  }
+
   if (catalogueSourceId) {
     try {
       const { recordLeadSourceAttribution } = await import(
@@ -1126,6 +1277,34 @@ export async function updateLead(input: unknown, clientInstitutionId: string) {
     .select("*")
     .single();
   if (error) mapWriteError(error, "Unable to update lead.");
+  if (ownerProvided && previousOwner !== nextOwner) {
+    const isReassignment = previousOwner != null && nextOwner != null;
+    const eventType = isReassignment ? "LEAD_REASSIGNED" : "LEAD_ASSIGNED";
+    const reason = isReassignment
+      ? "Updated owner via lead edit."
+      : previousOwner != null && nextOwner == null
+        ? "System: owner cleared."
+        : "System: assigned via lead edit.";
+    await supabase.from("admission_lead_assignment_events").insert({
+      institution_id: ctx.session.user.institution_id,
+      lead_id: data.id,
+      event_type: eventType,
+      previous_owner_user_id: previousOwner,
+      new_owner_user_id: nextOwner,
+      assignment_mode: "MANUAL",
+      reason,
+      performed_by: ctx.session.user.id,
+    });
+    await recordCrmEvent(supabase, {
+      institutionId: ctx.session.user.institution_id,
+      leadId: data.id,
+      eventType,
+      performedBy: ctx.session.user.id,
+      fromValue: previousOwner,
+      toValue: nextOwner,
+      remarks: reason,
+    });
+  }
   await audit(
     ctx.session,
     "LEAD_UPDATED",

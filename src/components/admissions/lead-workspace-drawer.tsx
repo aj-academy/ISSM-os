@@ -16,6 +16,7 @@ import {
 import type { LifecycleStage } from "@/components/admissions/ui/lifecycle-stepper";
 import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import { LeadAssignmentChain } from "@/components/admissions/lead-assignment-chain";
 import { extractLatestReassignmentHint } from "@/lib/admissions/lead-journey-hint";
 import { admissionsTelHref } from "@/lib/admissions/phone-links";
 import {
@@ -348,15 +349,32 @@ export function AdmissionsLeadWorkspaceDrawer({
               </p>
             </div>
           ) : null}
-          {journeyItems.length === 0 ? (
-            <AdmissionsEmptyState
-              title="No journey events yet"
-              description="Calls, follow-ups, and CRM actions will appear here as they are logged."
-              className="py-6"
+          <section className="space-y-2" aria-label="Assignment and reassignment history">
+            <h3 className="m-0 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+              Assignment &amp; Reassignment History
+            </h3>
+            <LeadAssignmentChain
+              events={assignmentEvents}
+              currentOwnerId={lead.assigned_to_user_id}
+              currentOwnerName={lead.assigned_to_name}
+              timeZone={timeZone}
+              compact
             />
-          ) : (
-            <AdmissionsTimeline items={journeyItems.slice(0, 40)} />
-          )}
+          </section>
+          <section className="space-y-2" aria-label="Lead activity timeline">
+            <h3 className="m-0 text-[11px] font-bold uppercase tracking-wide text-[var(--issm-muted)]">
+              Activity Timeline
+            </h3>
+            {journeyItems.length === 0 ? (
+              <AdmissionsEmptyState
+                title="No journey events yet"
+                description="Calls, follow-ups, and CRM actions will appear here as they are logged."
+                className="py-6"
+              />
+            ) : (
+              <AdmissionsTimeline items={journeyItems.slice(0, 40)} />
+            )}
+          </section>
         </div>
       ) : null}
 

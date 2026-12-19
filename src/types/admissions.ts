@@ -2643,6 +2643,30 @@ export type AdmissionLeadAssignmentEvent = {
   new_owner_name?: string | null;
   lead_number?: string | null;
   lead_name?: string | null;
+  lead_source?: string | null;
+  lead_programme_id?: string | null;
+  lead_programme_code?: string | null;
+  lead_programme_name?: string | null;
+  lead_current_owner_user_id?: string | null;
+  lead_current_owner_name?: string | null;
+};
+
+export const ADMISSION_REASSIGNMENT_STATUS_FILTERS = [
+  "ALL",
+  "REASSIGNED",
+  "INITIAL_ASSIGNED",
+  "UNASSIGNED",
+] as const;
+
+export type AdmissionReassignmentStatusFilter =
+  (typeof ADMISSION_REASSIGNMENT_STATUS_FILTERS)[number];
+
+export type AssignmentHistoryFilterOptions = {
+  previousAssignees: Array<{ id: string; full_name: string }>;
+  newAssignees: Array<{ id: string; full_name: string }>;
+  reassignedBy: Array<{ id: string; full_name: string }>;
+  sources: Array<{ code: string; name: string }>;
+  programmes: Array<{ id: string; code: string; name: string }>;
 };
 
 export type AdmissionLeadEligibleCounsellor = {

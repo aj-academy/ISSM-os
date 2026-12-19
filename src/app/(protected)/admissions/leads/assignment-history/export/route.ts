@@ -5,24 +5,53 @@ import {
 } from "@/lib/admissions/assignment-history-export";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
-import { listRecentAssignmentHistory } from "@/server/services/admissions/lead-assignment";
+import {
+  listAssignmentHistoryPage,
+  listRecentAssignmentHistory,
+} from "@/server/services/admissions/lead-assignment";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Assignment History CSV export.
+ * Assignment & Reassignment History CSV export.
  * Gated by requireAdmissionsLeadOpsManager (Admins / Managers only; fail-closed for counsellors).
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const rawLimit = Number(url.searchParams.get("limit") ?? "500");
-  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 1000) : 500;
+  const rawLimit = Number(url.searchParams.get("limit") ?? "100");
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 100) : 100;
+
+  const hasFilters = [
+    "search",
+    "reassignmentStatus",
+    "previousAssigneeId",
+    "newAssigneeId",
+    "reassignedById",
+    "historyDateFrom",
+    "historyDateTo",
+    "historySource",
+    "historyProgrammeId",
+  ].some((key) => Boolean(url.searchParams.get(key)));
 
   try {
     const ctx = await requireAdmissionsLeadOpsManager();
     const [events, timeZone] = await Promise.all([
-      listRecentAssignmentHistory(limit),
+      hasFilters
+        ? listAssignmentHistoryPage({
+            page: 1,
+            pageSize: limit,
+            search: url.searchParams.get("search") ?? undefined,
+            reassignmentStatus: url.searchParams.get("reassignmentStatus") ?? undefined,
+            previousAssigneeId: url.searchParams.get("previousAssigneeId") ?? undefined,
+            newAssigneeId: url.searchParams.get("newAssigneeId") ?? undefined,
+            reassignedById: url.searchParams.get("reassignedById") ?? undefined,
+            historyDateFrom: url.searchParams.get("historyDateFrom") ?? undefined,
+            historyDateTo: url.searchParams.get("historyDateTo") ?? undefined,
+            historySource: url.searchParams.get("historySource") ?? undefined,
+            historyProgrammeId: url.searchParams.get("historyProgrammeId") ?? undefined,
+          }).then((result) => result.rows)
+        : listRecentAssignmentHistory(limit),
       getInstitutionTimezone(ctx.session.user.institution_id).catch(() => null),
     ]);
     const csv = buildAssignmentHistoryCsv(events, timeZone);

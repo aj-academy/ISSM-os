@@ -87,15 +87,32 @@ export function LeadQueueSummaryCards({
   queueCountsUnavailable = false,
   activeQueue,
   searchParams,
+  canManageLeadOps = true,
 }: {
   queueCounts: LeadQueueCounts;
   queueCountsUnavailable?: boolean;
   activeQueue?: string;
   searchParams: Record<string, string | string[] | undefined>;
+  canManageLeadOps?: boolean;
 }) {
+  const visibleCards = summaryCardDefinitions
+    .filter((card) => canManageLeadOps || card.key !== "UNASSIGNED")
+    .map((card) =>
+      !canManageLeadOps && card.key === "ALL"
+        ? { ...card, label: "My Assigned Leads", hint: "Your portfolio" }
+        : card,
+    );
+
   return (
-    <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6" data-testid="lead-queue-cards">
-      {summaryCardDefinitions.map((card) => {
+    <div
+      className={
+        canManageLeadOps
+          ? "grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6"
+          : "grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-5"
+      }
+      data-testid="lead-queue-cards"
+    >
+      {visibleCards.map((card) => {
         const Icon = card.icon;
         const active = (activeQueue || "ALL") === card.key;
         const count = queueCounts[card.key as keyof LeadQueueCounts] ?? 0;

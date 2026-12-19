@@ -58,6 +58,7 @@ import { ManualEmailComposer } from "@/components/email/manual-email-composer";
 import { WhatsAppManualComposer } from "@/components/admissions/whatsapp-manual-composer";
 import type { WhatsAppConsentStatus } from "@/lib/admissions/communications/whatsapp-security";
 import { SourceIntelligenceCard } from "@/components/admissions/source-intelligence-card";
+import { LeadAssignmentChain } from "@/components/admissions/lead-assignment-chain";
 import {
   LeadAdmissionJourneyPreview,
   buildLeadAdmissionJourneySteps,
@@ -1998,6 +1999,26 @@ export function LeadCrmWorkspace({
               {/* ------------------------- Activity ------------------------- */}
               {tab === "activity" ? (
                 <div className="space-y-4">
+                  <section
+                    className="space-y-2.5 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)]/40 p-3"
+                    aria-label="Assignment and reassignment history"
+                  >
+                    <div>
+                      <h3 className="m-0 text-sm font-semibold text-[var(--issm-ink)]">
+                        Assignment &amp; Reassignment History
+                      </h3>
+                      <p className="m-0 mt-0.5 text-xs text-[var(--issm-muted)]">
+                        Chronological ownership trail from original assignment through every
+                        reassignment. Separate from call outcomes.
+                      </p>
+                    </div>
+                    <LeadAssignmentChain
+                      events={assignmentEvents}
+                      currentOwnerId={lead.assigned_to_user_id}
+                      currentOwnerName={lead.assigned_to_name}
+                      timeZone={timeZone}
+                    />
+                  </section>
                   <TabHeading
                     title="Activity timeline"
                     description="Assignment, follow-up, call, task, intake and source activity, newest first."

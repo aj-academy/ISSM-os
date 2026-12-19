@@ -15,7 +15,10 @@ import {
   isCommandCenterFilterEmpty,
   parseCommandCenterFilters,
 } from "@/lib/admissions/command-center-filters";
-import { admissionsLeadsListQuerySchema } from "@/lib/validation/admissions";
+import {
+  admissionsAssignmentHistoryQuerySchema,
+  admissionsLeadsListQuerySchema,
+} from "@/lib/validation/admissions";
 import { ADMISSIONS_STAFF_ROLE_LABELS } from "@/types/admissions";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { getInstitutionTimezone } from "@/server/services/timetable/timezone";
@@ -46,8 +49,9 @@ import {
   searchLeadDuplicates,
 } from "@/server/services/admissions/leads";
 import {
+  getAssignmentHistoryFilterOptions,
   listAssignmentEvents,
-  listRecentAssignmentHistory,
+  listAssignmentHistoryPage,
 } from "@/server/services/admissions/lead-assignment";
 import { commandCenterDrillDownForParams } from "@/server/services/admissions/command-center-population";
 import {
@@ -183,17 +187,30 @@ export default async function AdmissionsLeadsPage({
   });
   if (!ctx.canManageLeadOps) {
     const queue = (query.queue ?? "").trim();
-    if (!queue || queue === "ALL" || queue === "UNASSIGNED" || queue === "ASSIGNED" || queue === "HISTORY") {
+    if (!queue || queue === "ALL" || queue === "UNASSIGNED" || queue === "ASSIGNED") {
       query.queue = "MY";
     }
   }
+  const historyQuery = admissionsAssignmentHistoryQuerySchema.parse({
+    page: first(params.page),
+    pageSize: first(params.pageSize),
+    search: first(params.search),
+    reassignmentStatus: first(params.reassignmentStatus),
+    previousAssigneeId: first(params.previousAssigneeId),
+    newAssigneeId: first(params.newAssigneeId),
+    reassignedById: first(params.reassignedById),
+    historyDateFrom: first(params.historyDateFrom),
+    historyDateTo: first(params.historyDateTo),
+    historySource: first(params.historySource),
+    historyProgrammeId: first(params.historyProgrammeId),
+  });
   const draftMobile = (first(params.draftMobile) ?? "").trim();
   const draftEmail = (first(params.draftEmail) ?? "").trim();
   const createMode = first(params.create) === "1";
   const deskId = (first(params.desk) ?? "").trim();
 
   let loadError: string | undefined;
-  let leads = { rows: [] as Awaited<ReturnType<typeof listLeads>>["rows"], total: 0, page: 1, pageSize: 20 };
+  let leads = { rows: [] as Awaited<ReturnType<typeof listLeads>>["rows"], total: 0, page: 1, pageSize: query.pageSize };
   let staffOptions: Awaited<ReturnType<typeof listAssignableLeadStaff>> = [];
   let programmes: Array<{ id: string; code: string; name: string }> = [];
   let openOfferings: Awaited<ReturnType<typeof listOpenOfferingsForApplications>> = [];
@@ -216,7 +233,19 @@ export default async function AdmissionsLeadsPage({
   let activeSources: AdmissionLeadSourceOption[] = [];
   let sourceExtrasByLeadId: Record<string, LeadListSourceExtras> = {};
   let timeZone: string | null = null;
-  let assignmentHistory: Awaited<ReturnType<typeof listRecentAssignmentHistory>> = [];
+  let assignmentHistoryPage: Awaited<ReturnType<typeof listAssignmentHistoryPage>> = {
+    rows: [],
+    total: 0,
+    page: 1,
+    pageSize: historyQuery.pageSize,
+  };
+  let assignmentHistoryFilterOptions: Awaited<ReturnType<typeof getAssignmentHistoryFilterOptions>> = {
+    previousAssignees: [],
+    newAssignees: [],
+    reassignedBy: [],
+    sources: [],
+    programmes: [],
+  };
   let drillOpts: {
     leadIds: string[];
     suppressSource?: boolean;
@@ -254,11 +283,30 @@ export default async function AdmissionsLeadsPage({
       // Primary list rows stream to the browser immediately, while queue counts
       // resolve independently inside a Suspense boundary without competing for
       // initial connection slots.
-      try {
-        leads = await listLeads(query, drillOpts);
-      } catch (error) {
-        loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
-        queueCountsUnavailable = true;
+      if (query.queue === "HISTORY") {
+        try {
+          const [historyRes, optionsRes] = await Promise.all([
+            listAssignmentHistoryPage(historyQuery),
+            getAssignmentHistoryFilterOptions().catch(() => ({
+              previousAssignees: [],
+              newAssignees: [],
+              reassignedBy: [],
+              sources: [],
+              programmes: [],
+            })),
+          ]);
+          assignmentHistoryPage = historyRes;
+          assignmentHistoryFilterOptions = optionsRes;
+        } catch (error) {
+          loadError = toLoadFailureMessage(error, "Reassignment history could not be loaded.");
+        }
+      } else {
+        try {
+          leads = await listLeads(query, drillOpts);
+        } catch (error) {
+          loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
+          queueCountsUnavailable = true;
+        }
       }
 
       const supabase = await createAuthenticatedServerClient();
@@ -329,7 +377,38 @@ export default async function AdmissionsLeadsPage({
       }
 
       if (query.queue === "HISTORY" && ctx.canManageLeadOps) {
-        assignmentHistory = await listRecentAssignmentHistory(100).catch(() => []);
+        // Merge institution staff / active sources / programmes with actual DB history options
+        // so managers can filter even before new sources/staff appear in history rows.
+        const mergeStaff = (
+          primary: Array<{ id: string; full_name: string }>,
+          extra: Array<{ id: string; full_name: string }>,
+        ) => {
+          const map = new Map<string, { id: string; full_name: string }>();
+          for (const item of [...primary, ...extra]) {
+            if (!map.has(item.id)) map.set(item.id, item);
+          }
+          return [...map.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
+        };
+        const staffSimple = staffOptions.map((s) => ({ id: s.id, full_name: s.full_name }));
+        const sourceMap = new Map<string, { code: string; name: string }>();
+        for (const src of assignmentHistoryFilterOptions.sources) {
+          sourceMap.set(src.code.toUpperCase(), src);
+        }
+        for (const src of activeSources) {
+          const key = src.code.toUpperCase();
+          if (!sourceMap.has(key)) sourceMap.set(key, { code: src.code, name: src.name });
+        }
+        const progMap = new Map<string, { id: string; code: string; name: string }>();
+        for (const p of [...assignmentHistoryFilterOptions.programmes, ...programmes]) {
+          if (!progMap.has(p.id)) progMap.set(p.id, p);
+        }
+        assignmentHistoryFilterOptions = {
+          previousAssignees: mergeStaff(assignmentHistoryFilterOptions.previousAssignees, staffSimple),
+          newAssignees: mergeStaff(assignmentHistoryFilterOptions.newAssignees, staffSimple),
+          reassignedBy: mergeStaff(assignmentHistoryFilterOptions.reassignedBy, staffSimple),
+          sources: [...sourceMap.values()].sort((a, b) => a.name.localeCompare(b.name)),
+          programmes: [...progMap.values()].sort((a, b) => a.code.localeCompare(b.code)),
+        };
       }
     } catch (error) {
       loadError = toLoadFailureMessage(error, "Leads could not be loaded.");
@@ -389,8 +468,10 @@ export default async function AdmissionsLeadsPage({
           >
             <LeadQueueSummaryCardsStreamed
               drillOpts={drillOpts}
+              filterQuery={query}
               activeQueue={query.queue}
               searchParams={params}
+              canManageLeadOps={ctx.canManageLeadOps}
             />
           </Suspense>
         }
@@ -419,7 +500,22 @@ export default async function AdmissionsLeadsPage({
         canWriteCustomEmailContent={ctx.studentCommunication.canWriteCustomEmailContent}
         institutionSenderLabel={institutionSenderLabel}
         whatsAppProviderConfigured={false}
-        assignmentHistory={assignmentHistory}
+        assignmentHistory={assignmentHistoryPage.rows}
+        assignmentHistoryTotal={assignmentHistoryPage.total}
+        assignmentHistoryPage={assignmentHistoryPage.page}
+        assignmentHistoryPageSize={assignmentHistoryPage.pageSize}
+        assignmentHistoryFilters={{
+          search: historyQuery.search,
+          reassignmentStatus: historyQuery.reassignmentStatus,
+          previousAssigneeId: historyQuery.previousAssigneeId,
+          newAssigneeId: historyQuery.newAssigneeId,
+          reassignedById: historyQuery.reassignedById,
+          historyDateFrom: historyQuery.historyDateFrom,
+          historyDateTo: historyQuery.historyDateTo,
+          historySource: historyQuery.historySource,
+          historyProgrammeId: historyQuery.historyProgrammeId,
+        }}
+        assignmentHistoryFilterOptions={assignmentHistoryFilterOptions}
       />
     
     </>
@@ -428,8 +524,10 @@ export default async function AdmissionsLeadsPage({
 
 async function LeadQueueSummaryCardsStreamed({
   drillOpts,
+  filterQuery,
   activeQueue,
   searchParams,
+  canManageLeadOps,
 }: {
   drillOpts: {
     leadIds: string[];
@@ -438,8 +536,10 @@ async function LeadQueueSummaryCardsStreamed({
     suppressProgramme?: boolean;
     suppressCreated?: boolean;
   } | null;
+  filterQuery: ReturnType<typeof admissionsLeadsListQuerySchema.parse>;
   activeQueue?: string;
   searchParams: Record<string, string | string[] | undefined>;
+  canManageLeadOps: boolean;
 }) {
   let queueCounts: LeadQueueCounts = {
     ALL: 0,
@@ -454,8 +554,8 @@ async function LeadQueueSummaryCardsStreamed({
   let queueCountsUnavailable = false;
 
   // Counts settle independently so a KPI failure cannot wipe rows or
-  // coerce into genuine zeros.
-  const [countsOutcome] = await Promise.allSettled([countLeadQueues(drillOpts)]);
+  // coerce into genuine zeros. Uses the exact same active filters as listLeads.
+  const [countsOutcome] = await Promise.allSettled([countLeadQueues(drillOpts, filterQuery)]);
   if (countsOutcome.status === "fulfilled") {
     queueCounts = countsOutcome.value;
   } else {
@@ -469,6 +569,7 @@ async function LeadQueueSummaryCardsStreamed({
       queueCountsUnavailable={queueCountsUnavailable}
       activeQueue={activeQueue}
       searchParams={searchParams}
+      canManageLeadOps={canManageLeadOps}
     />
   );
 }

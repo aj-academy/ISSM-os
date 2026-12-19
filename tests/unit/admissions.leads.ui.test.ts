@@ -85,7 +85,7 @@ describe("admissions leads UI contracts", () => {
     expect(listPage).toContain("Promise.allSettled");
     expect(listPage).toContain("queueCountsUnavailable");
     expect(listPage).toContain("await listLeads(query, drillOpts)");
-    expect(listPage).toContain("await Promise.allSettled([countLeadQueues(drillOpts)])");
+    expect(listPage).toContain("await Promise.allSettled([countLeadQueues(drillOpts, filterQuery)])");
     expect(listPage).toContain("Suspense");
     expect(listPage).toContain("queueSummarySlot");
     expect(listPage).toContain("LeadQueueSummaryCardsSkeleton");
@@ -96,7 +96,7 @@ describe("admissions leads UI contracts", () => {
     expect(workspace).toContain("Counts unavailable — retry");
     expect(workspace).toContain("queueSummarySlot");
     expect(leadsService).toContain("Never coerce a failed count query into a genuine zero");
-    expect(leadsService).toContain("Page rows before exact total");
+    expect(leadsService).toContain("Two-phase indexed page fetch");
     expect(leadsService).toContain("Two waves instead of seven concurrent exact counts");
   });
 

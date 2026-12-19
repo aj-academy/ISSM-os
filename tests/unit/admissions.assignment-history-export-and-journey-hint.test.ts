@@ -88,14 +88,16 @@ describe("assignment history CSV export", () => {
   it("gates export route behind requireAdmissionsLeadOpsManager and wires button in Leads workspace", () => {
     const route = read("src/app/(protected)/admissions/leads/assignment-history/export/route.ts");
     const workspace = read("src/components/admissions/leads-workspace.tsx");
+    const historyPanel = read("src/components/admissions/lead-reassignment-history-panel.tsx");
 
     expect(route).toContain("requireAdmissionsLeadOpsManager");
     expect(route).toContain("listRecentAssignmentHistory");
     expect(route).toContain("buildAssignmentHistoryCsv");
     expect(route).toContain("text/csv; charset=utf-8");
     expect(route).toContain("no-store");
-    expect(workspace).toContain("/admissions/leads/assignment-history/export");
-    expect(workspace).toContain("Export CSV");
+    expect(workspace).toContain("LeadReassignmentHistoryPanel");
+    expect(historyPanel).toContain("/admissions/leads/assignment-history/export");
+    expect(historyPanel).toContain("Export CSV");
   });
 });
 

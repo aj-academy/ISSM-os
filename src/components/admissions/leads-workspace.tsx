@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   Clock3,
-  Download,
   Inbox,
   PanelRightOpen,
   UserCheck,
@@ -45,6 +44,10 @@ import {
   LeadAssignDialog,
   type LeadAssignTarget,
 } from "@/components/admissions/lead-assign-dialog";
+import {
+  LeadReassignmentHistoryPanel,
+  type ReassignmentHistoryFilterState,
+} from "@/components/admissions/lead-reassignment-history-panel";
 import { LeadCommunicationComposerShell } from "@/components/admissions/lead-communication-composer-shell";
 import { NewLeadModal } from "@/components/admissions/new-lead-modal";
 import { StudentEmailComposer } from "@/components/admissions/student-email-composer";
@@ -72,6 +75,7 @@ import {
   type AdmissionLead,
   type AdmissionLeadAssignmentEvent,
   type AdmissionLeadListItem,
+  type AssignmentHistoryFilterOptions,
 } from "@/types/admissions";
 import { cn } from "@/lib/utils";
 
@@ -197,6 +201,27 @@ export function AdmissionsLeadsWorkspace({
   institutionSenderLabel = "Institution admissions sender",
   whatsAppProviderConfigured: _whatsAppProviderConfigured = false,
   assignmentHistory = [],
+  assignmentHistoryTotal = 0,
+  assignmentHistoryPage = 1,
+  assignmentHistoryPageSize = 25,
+  assignmentHistoryFilters = {
+    search: "",
+    reassignmentStatus: "ALL",
+    previousAssigneeId: "",
+    newAssigneeId: "",
+    reassignedById: "",
+    historyDateFrom: "",
+    historyDateTo: "",
+    historySource: "ALL",
+    historyProgrammeId: "",
+  },
+  assignmentHistoryFilterOptions = {
+    previousAssignees: [],
+    newAssignees: [],
+    reassignedBy: [],
+    sources: [],
+    programmes: [],
+  },
 }: {
   leads: AdmissionLeadListItem[];
   total: number;
@@ -268,6 +293,11 @@ export function AdmissionsLeadsWorkspace({
   institutionSenderLabel?: string;
   whatsAppProviderConfigured?: boolean;
   assignmentHistory?: AdmissionLeadAssignmentEvent[];
+  assignmentHistoryTotal?: number;
+  assignmentHistoryPage?: number;
+  assignmentHistoryPageSize?: number;
+  assignmentHistoryFilters?: ReassignmentHistoryFilterState;
+  assignmentHistoryFilterOptions?: AssignmentHistoryFilterOptions;
 }) {
   const router = useRouter();
   const { confirm } = useIssmConfirm();
@@ -294,7 +324,15 @@ export function AdmissionsLeadsWorkspace({
     [leads],
   );
 
-  function hrefFor(next: Partial<typeof filters> & { page?: number; draftMobile?: string; draftEmail?: string; create?: boolean }) {
+  function hrefFor(
+    next: Partial<typeof filters> & {
+      page?: number;
+      pageSize?: number;
+      draftMobile?: string;
+      draftEmail?: string;
+      create?: boolean;
+    },
+  ) {
     const params = new URLSearchParams();
     const merged = { ...filters, ...next };
     if (merged.search) params.set("search", merged.search);
@@ -328,6 +366,10 @@ export function AdmissionsLeadsWorkspace({
     if (merged.followUpTo) params.set("followUpTo", merged.followUpTo);
     if (next.draftMobile) params.set("draftMobile", next.draftMobile);
     if (next.draftEmail) params.set("draftEmail", next.draftEmail);
+    const effectivePageSize = next.pageSize ?? pageSize;
+    if (effectivePageSize && effectivePageSize !== 25) {
+      params.set("pageSize", String(effectivePageSize));
+    }
     if (next.page && next.page > 1) params.set("page", String(next.page));
     if (next.create || createOpen) params.set("create", "1");
     const qs = params.toString();
@@ -335,7 +377,7 @@ export function AdmissionsLeadsWorkspace({
   }
 
   function openDesk(leadId: string) {
-    const base = hrefFor({});
+    const base = hrefFor({ page });
     const joiner = base.includes("?") ? "&" : "?";
     router.push(`${base}${joiner}desk=${leadId}`);
   }
@@ -395,9 +437,7 @@ export function AdmissionsLeadsWorkspace({
       entries.push({ key: "ASSIGNED", label: "Assigned Leads" });
     }
     entries.push({ key: "MY", label: "My Leads" });
-    if (canManageLeadOps) {
-      entries.push({ key: "HISTORY", label: "Assignment History" });
-    }
+    entries.push({ key: "HISTORY", label: "Reassignment History" });
     return entries;
   }, [canManageLeadOps]);
 
@@ -705,7 +745,7 @@ export function AdmissionsLeadsWorkspace({
           }
         />
       ) : null}
-      <AdmissionsLeadWorkspaceDrawer data={deskData} onClosePath={hrefFor({})} timeZone={timeZone} />
+      <AdmissionsLeadWorkspaceDrawer data={deskData} onClosePath={hrefFor({ page })} timeZone={timeZone} />
 
       {!configured ? (
         <AdmissionsErrorState
@@ -1004,106 +1044,19 @@ export function AdmissionsLeadsWorkspace({
       ) : null}
 
       {filters.queue === "HISTORY" ? (
-        <AdmissionsSectionCard
-          title="Assignment History"
-          actions={
-            canManageLeadOps ? (
-              <Button asChild size="sm" variant="outline">
-                <a href="/admissions/leads/assignment-history/export" download>
-                  <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-                  Export CSV
-                </a>
-              </Button>
-            ) : null
-          }
-        >
-          {!assignmentHistory || assignmentHistory.length === 0 ? (
-            <AdmissionsEmptyState
-              title="No assignment history found"
-              description="Lead assignments and reassignments will appear here."
-            />
-          ) : (
-            <div className="overflow-x-auto">
-              <AdmissionsDataTable stickyHeader>
-                <thead>
-                  <tr>
-                    <th>Timestamp</th>
-                    <th>Lead Reference</th>
-                    <th>Action</th>
-                    <th>Previous Owner</th>
-                    <th>New Owner</th>
-                    <th>Operator Reason</th>
-                    <th>Remarks</th>
-                    <th>Actor</th>
-                    <th>Batch ID</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {assignmentHistory.map((item) => {
-                    const isReassignment = Boolean(item.previous_owner_user_id);
-                    return (
-                      <tr key={item.id}>
-                        <td className="whitespace-nowrap text-[11px] text-[var(--issm-muted)]">
-                          {formatAdmissionDateTime(item.performed_at, timeZone)}
-                        </td>
-                        <td>
-                          <span className="block font-semibold text-[var(--issm-ink)]">
-                            {item.lead_name ?? item.lead_id.slice(0, 8)}
-                          </span>
-                          {item.lead_number ? (
-                            <span className="block font-mono text-[10px] text-[var(--issm-muted)]">
-                              {item.lead_number}
-                            </span>
-                          ) : null}
-                        </td>
-                        <td>
-                          <span
-                            className={cn(
-                              "inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold",
-                              isReassignment
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-blue-100 text-blue-800",
-                            )}
-                          >
-                            {isReassignment ? "Reassignment" : "Initial Assignment"}
-                          </span>
-                        </td>
-                        <td className="text-[11px]">
-                          {item.previous_owner_name ??
-                            (item.previous_owner_user_id
-                              ? item.previous_owner_user_id.slice(0, 8)
-                              : "—")}
-                        </td>
-                        <td className="text-[11px] font-medium">
-                          {item.new_owner_name ??
-                            (item.new_owner_user_id
-                              ? item.new_owner_user_id.slice(0, 8)
-                              : "Unassigned")}
-                        </td>
-                        <td className="max-w-[12rem] truncate text-[11px]" title={item.reason ?? ""}>
-                          {item.reason ?? "—"}
-                        </td>
-                        <td className="max-w-[10rem] truncate text-[11px] text-[var(--issm-muted)]" title={item.admin_remarks ?? ""}>
-                          {item.admin_remarks ?? "—"}
-                        </td>
-                        <td className="text-[11px] text-[var(--issm-muted)]">
-                          {item.performed_by_name ??
-                            (item.performed_by ? item.performed_by.slice(0, 8) : "System")}
-                        </td>
-                        <td className="font-mono text-[10px] text-[var(--issm-muted)]">
-                          {item.operation_batch_id ? item.operation_batch_id.slice(0, 8) : "—"}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </AdmissionsDataTable>
-            </div>
-          )}
-        </AdmissionsSectionCard>
+        <LeadReassignmentHistoryPanel
+          rows={assignmentHistory}
+          total={assignmentHistoryTotal}
+          page={assignmentHistoryPage}
+          pageSize={assignmentHistoryPageSize}
+          filters={assignmentHistoryFilters}
+          filterOptions={assignmentHistoryFilterOptions}
+          canManageLeadOps={canManageLeadOps}
+          timeZone={timeZone}
+        />
       ) : (
         <AdmissionsSectionCard title="Leads">
-        {leads.length === 0 ? (
+        {loadError ? null : leads.length === 0 ? (
           <AdmissionsEmptyState
             title="No leads match these filters"
             description="Adjust filters or create a new lead to get started."
@@ -1528,6 +1481,7 @@ export function AdmissionsLeadsWorkspace({
             total={total}
             pageSize={pageSize}
             getPageHref={(nextPage) => hrefFor({ page: nextPage })}
+            getPageSizeHref={(nextSize) => hrefFor({ page: 1, pageSize: nextSize })}
             alwaysShow
           />
         </div>
