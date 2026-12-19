@@ -224,7 +224,7 @@ async function AdmissionsLeadsWorkspaceLoader({
       if (query.queue === "HISTORY" && ctx.canManageLeadOps) {
         criticalJobs.push(
           listRecentAssignmentHistory(
-            100,
+            assignmentHistoryFilter === "LEAD_REASSIGNED" ? 1000 : 100,
             assignmentHistoryFilter === "LEAD_REASSIGNED" ? "LEAD_REASSIGNED" : undefined,
           ),
         );
