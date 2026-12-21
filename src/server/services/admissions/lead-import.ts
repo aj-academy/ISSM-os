@@ -27,6 +27,7 @@ import {
   type AdmissionsAccessContext,
 } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { parseImportFile, inspectImportFile } from "@/server/services/imports/parse-file";
 import {
   validateImportColumnMapping,
@@ -674,7 +675,11 @@ export async function previewLeadImport(
     uploaded_by: ctx.session.user.id,
   };
 
-  let batch: { id: string } | null = null;
+  // Authorization, assignment, parsing and duplicate lookups above use the actor's
+  // authenticated client. Only staging writes use the server-only job client.
+  const stagingClient = createServiceRoleClient();
+  type PreviewBatchIdentity = { id: string; scope_id: string | null; uploaded_by: string };
+  let batch: PreviewBatchIdentity | null = null;
   let batchError: { code?: string; message?: string; details?: string } | null = null;
   {
     const first = await supabase
@@ -684,9 +689,9 @@ export async function previewLeadImport(
         assignment_strategy: assignmentStrategy,
         fixed_assignee_user_id: fixedAssigneeUserId,
       })
-      .select("id")
+      .select("id, scope_id, uploaded_by")
       .single();
-    batch = first.data as { id: string } | null;
+    batch = first.data as PreviewBatchIdentity | null;
     batchError = first.error;
     // Fallback when needs_review_rows / assignment columns are not applied yet.
     // Fold NEEDS_REVIEW into valid_rows so the legacy counts_check still holds;
@@ -705,23 +710,23 @@ export async function previewLeadImport(
           assignment_strategy: assignmentStrategy,
           fixed_assignee_user_id: fixedAssigneeUserId,
         })
-        .select("id")
+        .select("id, scope_id, uploaded_by")
         .single();
       if (!withAssignment.error && withAssignment.data) {
-        batch = withAssignment.data as { id: string };
+        batch = withAssignment.data as PreviewBatchIdentity;
         batchError = null;
       } else {
         const fallback = await supabase
           .from("admission_lead_import_batches")
           .insert(legacyInsert)
-          .select("id")
+          .select("id, scope_id, uploaded_by")
           .single();
-        batch = fallback.data as { id: string } | null;
+        batch = fallback.data as PreviewBatchIdentity | null;
         batchError = fallback.error;
       }
     }
   }
-  if (batchError || !batch) {
+  if (batchError || !batch || batch.uploaded_by !== ctx.session.user.id || !batch.scope_id) {
     logger.error("Lead import batch create failed", {
       code: batchError?.code ?? "UNKNOWN",
       message: batchError?.message ?? null,
@@ -729,60 +734,48 @@ export async function previewLeadImport(
     throw new AppError("INTERNAL_ERROR");
   }
 
-  // Chunk inserts with bounded concurrency so 20,000-row previews stage quickly without tripping PostgREST timeouts.
-  const ROW_INSERT_CHUNK = 500;
-  const ROW_INSERT_CONCURRENCY = 4;
-  const rowsWithBatch = rowsToInsert.map((row) => ({ ...row, batch_id: batch.id }));
+  // Use the scope stamped by the authenticated batch insert, never a client-provided
+  // scope. Row payloads were constructed and validated by this server above.
+  const ROW_INSERT_CHUNK = 1000;
+  const rowsWithBatch = rowsToInsert.map((row) => ({
+    ...row,
+    batch_id: batch.id,
+    scope_id: batch.scope_id,
+  }));
   const rowSlices = chunkValues(rowsWithBatch, ROW_INSERT_CHUNK);
-  let rowsError: { code?: string; message?: string; offset: number; attempted: number } | null = null;
 
-  for (let wave = 0; wave < rowSlices.length && !rowsError; wave += ROW_INSERT_CONCURRENCY) {
-    const batchSlices = rowSlices.slice(wave, wave + ROW_INSERT_CONCURRENCY);
-    const results = await Promise.all(
-      batchSlices.map(async (slice, idx) => {
-        const { error } = await supabase.from("admission_lead_import_rows").insert(slice);
-        return error
-          ? {
-              code: error.code,
-              message: error.message,
-              offset: (wave + idx) * ROW_INSERT_CHUNK,
-              attempted: slice.length,
-            }
-          : null;
-      }),
-    );
-    rowsError = results.find((item) => item !== null) ?? null;
-  }
-
-  if (rowsError) {
-    logger.error("Lead import rows create failed", {
-      code: rowsError.code,
-      message: rowsError.message,
-      offset: rowsError.offset,
-      attempted: rowsError.attempted,
-    });
-    // Remove the half-written preview so the user can retry cleanly.
-    await supabase
-      .from("admission_lead_import_rows")
-      .delete()
-      .eq("batch_id", batch.id)
-      .eq("institution_id", institutionId);
-    await supabase
+  try {
+    // Sequential bounded writes avoid contention and the authenticated per-row
+    // policy checks that timed out on large previews.
+    for (const slice of rowSlices) {
+      const { error } = await stagingClient.from("admission_lead_import_rows").insert(slice);
+      if (error) {
+        logger.error("Lead import rows create failed", {
+          code: error.code,
+          attempted: slice.length,
+        });
+        throw new AppError("INTERNAL_ERROR", "Import rows could not be saved. Please upload the file again.");
+      }
+    }
+  } catch (error) {
+    // Retire the incomplete preview without deleting any lead or staging row.
+    // Preserve the preview counts (the database requires them to sum to total_rows).
+    // Never change a batch that has already been confirmed or archived.
+    const { error: failureError } = await stagingClient
       .from("admission_lead_import_batches")
-      .update({
-        status: "FAILED",
-        failure_message: "ROW_INSERT_FAILED",
-        total_rows: totalRows,
-        valid_rows: 0,
-        duplicate_rows: 0,
-        invalid_rows: 0,
-      })
+      .update({ status: "FAILED", failure_message: "ROW_INSERT_FAILED" })
       .eq("id", batch.id)
-      .eq("institution_id", institutionId);
-    throw new AppError(
-      "INTERNAL_ERROR",
-      "Import rows could not be saved. Split the file and retry.",
-    );
+      .eq("institution_id", institutionId)
+      .eq("scope_id", batch.scope_id)
+      .eq("uploaded_by", ctx.session.user.id)
+      .eq("status", "PREVIEWED")
+      .eq("accepted_rows", 0)
+      .is("confirmed_at", null)
+      .is("archived_at", null);
+    if (failureError) {
+      logger.error("Lead import preview retirement failed", { code: failureError.code });
+    }
+    throw error;
   }
 
   await audit(ctx.session, "LEAD_IMPORT_PREVIEWED", batch.id, {
@@ -970,6 +963,26 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
   // Duplicate-only batches still confirm so preview-DUPLICATE attribution can run.
   if (readyRows <= 0 && duplicateRows <= 0) {
     throw new AppError("CONFLICT", "This batch has no ready or duplicate rows to process.");
+  }
+
+  // The authenticated read above establishes institution, actor and scope access.
+  // Count through the server-only client to avoid per-row RLS cost on large files.
+  // Never claim an incomplete preview, including failed previews left by older builds.
+  let stagedRows = createServiceRoleClient()
+    .from("admission_lead_import_rows")
+    .select("id", { count: "exact", head: true })
+    .eq("batch_id", batch.id)
+    .eq("institution_id", institutionId);
+  stagedRows = batch.scope_id
+    ? stagedRows.eq("scope_id", batch.scope_id)
+    : stagedRows.is("scope_id", null);
+  const { count: stagedCount, error: stagedCountError } = await stagedRows;
+  if (stagedCountError) {
+    logger.error("Lead import preview completeness check failed", { code: stagedCountError.code });
+    throw new AppError("INTERNAL_ERROR", "Unable to verify the preview. Please retry.");
+  }
+  if (stagedCount !== Number(batch.total_rows) || stagedCount === 0) {
+    throw new AppError("CONFLICT", "This preview is incomplete. Please upload the file again.");
   }
 
   const nowIso = new Date().toISOString();
