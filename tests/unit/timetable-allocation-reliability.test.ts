@@ -87,6 +87,8 @@ vi.mock("@/server/db/authenticated-client", () => ({
         is: () => chain,
         order: () => chain,
         limit: async () => ({ data: rows, error: null }),
+        not: () => chain,
+        range: async () => ({ data: rows, error: null }),
       };
       return chain;
     },
