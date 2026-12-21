@@ -2716,7 +2716,11 @@ export type AdmissionLeadImportPreviewSummary = {
 
 export const ADMISSION_LEAD_IMPORT_PAGE_SIZES = [50, 100, 200] as const;
 
+export type AdmissionLeadImportRowFilter = "all" | "ready" | "duplicates" | "review" | "invalid" | "failed" | "imported";
+
 export type AdmissionLeadImportPage = {
+  filter?: AdmissionLeadImportRowFilter;
+  filteredTotal?: number;
   batch: AdmissionLeadImportBatch;
   rows: AdmissionLeadImportRow[];
   counts: {

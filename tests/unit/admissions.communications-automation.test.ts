@@ -254,7 +254,9 @@ describe("stale import recovery wiring", () => {
     expect(recovery).toContain("STALE_IMPORTING");
     expect(recovery).toContain("confirmLeadImport");
     expect(batchUi).toContain("resumeStaleImportBatchAction");
-    expect(batchUi).toContain("Resume stale import");
+    expect(batchUi).toContain("Resume import");
+    expect(batchUi).toContain('batch.failure_message === "STALE_IMPORTING"');
+    expect(batchUi).toContain("action={resumeAction}");
   });
 
   it("outbox foundation SQL still exists alongside the expansion migration", () => {

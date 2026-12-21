@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyLeadImportOptionalPolicy,
   discardLeadImportOptionalWarnings,
   LEAD_IMPORT_DEFAULT_SOURCE,
   LEAD_IMPORT_SINGLE_NAME_LAST,
@@ -77,6 +78,22 @@ describe("college lead import validation", () => {
     const discarded = discardLeadImportOptionalWarnings(unknown.normalized);
     expect(discarded.unresolved).toBeUndefined();
     expect(discarded.programmeId).toBeNull();
+  });
+
+  it("clears only unresolved optional fields when explicitly selected during preview", () => {
+    const warnings = validateLeadImportRow({
+      student_name: "Ravi", mobile: "9361489738", email: "invalid", programme_code: "unknown",
+      college_name: "Example College", college_degree: "B.Com",
+    }, emptyLookups(), null);
+    expect(applyLeadImportOptionalPolicy(warnings, false)).toBe(warnings);
+    const ready = applyLeadImportOptionalPolicy(warnings, true);
+    expect(ready.status).toBe("VALID");
+    expect(ready.normalized).toMatchObject({ firstName: "Ravi", mobile: "9361489738", email: null, programmeId: null, collegeName: "Example College", collegeDegree: "B.Com" });
+    expect(ready.normalized.unresolved).toBeUndefined();
+    expect(ready.reason).toContain("Optional values cleared");
+    const blocked = validateLeadImportRow({ student_name: "Ravi", email: "invalid" }, emptyLookups(), null);
+    expect(applyLeadImportOptionalPolicy(blocked, true)).toBe(blocked);
+    expect(blocked.status).toBe("INVALID");
   });
 
   it("treats unknown offering and counsellor as NEEDS_REVIEW, not INVALID", () => {

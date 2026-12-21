@@ -277,25 +277,28 @@ async function processPreviewDuplicateRows(
 
   if (!rows?.length) return 0;
 
-  // Cache source-code → id lookups for the chunk (same code repeats across rows).
-  const sourceIdByCode = new Map<string, string | null>();
+  // Share lookup promises across independent lead groups. Each lead's source
+  // attribution remains serial so the primary-source decision cannot race.
+  const sourceIdByCode = new Map<string, Promise<string | null>>();
   async function resolveSourceId(code: string): Promise<string | null> {
     const key = code.trim().toLowerCase();
-    if (!key) return null;
-    if (sourceIdByCode.has(key)) return sourceIdByCode.get(key) ?? null;
-    const { data: sourceRow } = await service
-      .from("admission_lead_sources")
-      .select("id, code")
-      .eq("institution_id", batch.institution_id)
-      .ilike("code", code)
-      .maybeSingle();
-    const id = (sourceRow?.id as string | undefined) ?? null;
-    sourceIdByCode.set(key, id);
-    return id;
+    const cached = sourceIdByCode.get(key);
+    if (cached) return cached;
+    const pending = (async () => {
+      const { data: sourceRow } = await service
+        .from("admission_lead_sources")
+        .select("id, code")
+        .eq("institution_id", batch.institution_id)
+        .ilike("code", code)
+        .maybeSingle();
+      return (sourceRow?.id as string | undefined) ?? null;
+    })();
+    sourceIdByCode.set(key, pending);
+    return pending;
   }
 
   let handled = 0;
-  for (const row of rows) {
+  async function processDuplicateRow(row: NonNullable<typeof rows>[number]) {
     const normalized = (row.normalized_payload ?? {}) as Partial<{
       firstName: string;
       lastName: string;
@@ -403,6 +406,26 @@ async function processPreviewDuplicateRows(
       .eq("institution_id", batch.institution_id)
       .eq("status", "DUPLICATE");
     handled += 1;
+  }
+
+  // Parallelise only distinct existing leads, keeping all rows for the same
+  // lead in original order. Bound concurrency to avoid saturating the database.
+  const groups = new Map<string, NonNullable<typeof rows>>();
+  for (const row of rows) {
+    const key = String(row.existing_lead_id);
+    const group = groups.get(key) ?? [];
+    group.push(row);
+    groups.set(key, group);
+  }
+  const leadGroups = [...groups.values()];
+  const DUPLICATE_ATTRIBUTION_CONCURRENCY = 4;
+  for (let offset = 0; offset < leadGroups.length; offset += DUPLICATE_ATTRIBUTION_CONCURRENCY) {
+    const outcomes = await Promise.allSettled(leadGroups.slice(offset, offset + DUPLICATE_ATTRIBUTION_CONCURRENCY).map(async (group) => {
+      for (const row of group) await processDuplicateRow(row);
+    }));
+    const failedGroup = outcomes.find((outcome) => outcome.status === "rejected");
+    // Wait for all in-flight writes before releasing a lease on failure.
+    if (failedGroup?.status === "rejected") throw failedGroup.reason;
   }
   return handled;
 }
@@ -885,7 +908,7 @@ export async function processLeadImportChunk(input: {
         const drained = await processPreviewDuplicateRows(
           service,
           batch,
-          LEAD_IMPORT_CHUNK_SIZE,
+          Math.min(LEAD_IMPORT_CHUNK_SIZE, 200),
         ).catch(() => 0);
         if (drained === 0) break;
         await heartbeat(service, batch.id, token);

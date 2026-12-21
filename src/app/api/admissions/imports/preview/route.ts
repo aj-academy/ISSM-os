@@ -40,6 +40,7 @@ export async function POST(request: Request) {
         assignmentStrategy?: unknown;
         fixedAssigneeUserId?: unknown;
         columnMapping?: ImportColumnMapping | null;
+        discardOptionalWarnings?: unknown;
       } | null;
 
       if (
@@ -78,6 +79,7 @@ export async function POST(request: Request) {
         columnMapping: body.columnMapping ?? null,
         assignmentStrategy,
         fixedAssigneeUserId,
+        discardOptionalWarnings: body.discardOptionalWarnings === true,
       });
     } else {
       const formData = await request.formData();
@@ -112,6 +114,7 @@ export async function POST(request: Request) {
         columnMapping,
         assignmentStrategy,
         fixedAssigneeUserId,
+        discardOptionalWarnings: formData.get("discardOptionalWarnings") === "true",
       });
     }
 
@@ -125,7 +128,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ok: true as const,
-        message: `Previewed ${summary.totalRows} row(s): ${summary.validRows} ready, ${summary.duplicateRows} existing${needsReview}, ${summary.invalidRows} invalid.`,
+        message: `Previewed ${summary.totalRows} row(s): ${summary.validRows} ready, ${summary.duplicateRows} duplicates${needsReview}, ${summary.invalidRows} invalid.`,
         batchId: summary.batchId,
         totalRows: summary.totalRows,
         validRows: summary.validRows,

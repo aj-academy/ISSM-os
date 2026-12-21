@@ -130,10 +130,11 @@ describe("Excel/CSV interactive mapping + exports", () => {
     // Canonical mobile (country-code aware) + normalized email for duplicate preview.
     expect(leadImport).toContain("mobile_canonical");
     expect(leadImport).toContain("email_normalized");
-    expect(batchDetail).toContain("Download Invalid Rows");
-    expect(batchDetail).toContain("Download Duplicate Rows");
+    expect(batchDetail).toContain("Download error rows");
+    expect(batchDetail).toContain("Download duplicate rows");
     expect(batchDetail).toContain("/export?kind=invalid");
     expect(batchDetail).toContain("/export?kind=duplicates");
+    expect(batchDetail).toContain("/export?kind=review");
   });
 });
 

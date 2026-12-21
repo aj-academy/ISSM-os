@@ -162,6 +162,28 @@ describe("admissions bulk lead import service", () => {
     );
   });
 
+  it("makes optional clearing an explicit preview-time choice and keeps the fast scope-bound path", () => {
+    const route = read("src/app/api/admissions/imports/preview/route.ts");
+    expect(route).toContain("body.discardOptionalWarnings === true");
+    expect(route).toContain('formData.get("discardOptionalWarnings") === "true"');
+    expect(service).toContain("applyLeadImportOptionalPolicy(initial, options.discardOptionalWarnings === true)");
+    expect(service).toContain("__optionalWarningsCleared");
+    expect(service).toContain("optional_warnings_cleared: optionalClearedCount");
+  });
+
+  it("authorizes filtered reads before accessing the exact batch scope and acknowledges large imports", () => {
+    const page = service.slice(service.indexOf("export async function getLeadImportBatch("), service.indexOf("export async function deleteLeadImportBatches("));
+    expect(page.indexOf('rpc("get_admission_lead_import_page"')).toBeLessThan(page.indexOf("createServiceRoleClient()"));
+    expect(page).toContain("detail.batch.institution_id !== ctx.session.user.institution_id");
+    expect(page).toContain('.eq("scope_id", detail.batch.scope_id)');
+    expect(page).toContain('.eq("batch_id", input.batchId)');
+    expect(service).toContain("if (readyRows + duplicateRows > 1_000)");
+    const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
+    expect(chunks).toContain("DUPLICATE_ATTRIBUTION_CONCURRENCY = 4");
+    expect(chunks).toContain("Promise.allSettled");
+    expect(chunks).toContain("for (const row of group) await processDuplicateRow(row)");
+  });
+
   it("does not build WhatsApp/email/finance integrations inside the import service", () => {
     for (const forbidden of [/whatsapp/i, /stripe/i, /razorpay/i]) {
       expect(service).not.toMatch(forbidden);
