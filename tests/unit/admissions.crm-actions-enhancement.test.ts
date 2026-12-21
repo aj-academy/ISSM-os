@@ -278,11 +278,11 @@ describe("Lead Activity timeline communication history", () => {
           e.detail?.includes("MBA programme details composed."),
       ),
     ).toBe(true);
-    expect(
-      entries.some(
-        (e) => e.title === "WhatsApp sent — manually confirmed" && e.tone === "success",
-      ),
-    ).toBe(true);
+    const manualSendEntry = entries.find((e) => e.id === "crm-event-ev-wa-sent");
+    expect(manualSendEntry, JSON.stringify(entries.filter((e) => e.kind === "crm"))).toMatchObject({
+      title: "WhatsApp sent — manually confirmed",
+      tone: "success",
+    });
   });
 });
 
