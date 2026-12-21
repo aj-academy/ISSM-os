@@ -1769,6 +1769,7 @@ function StatusButton({
   const toast = useAcademicToast();
   const { ask } = useGuardedMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [finalConfirmOpen, setFinalConfirmOpen] = useState(false);
   const [transitionPending, startActionTransition] = useTransition();
   const [result, formAction, actionPending] = useActionState(
     async (_prev: MasterActionResult | null, formData: FormData) => {
@@ -1780,6 +1781,7 @@ function StatusButton({
       if (next.ok) {
         toast.success(mode === "RESTORE" ? SUCCESS_ACTIVATE[tab] : SUCCESS_DELETE[tab]);
         setConfirmOpen(false);
+        setFinalConfirmOpen(false);
         onDone?.();
       } else {
         toast.error(
@@ -1857,21 +1859,27 @@ function StatusButton({
       />
       {confirmOpen ? (
         <AcademicConfirmDialog
-          title={`Delete ${recordName}?`}
-          message="This removes the Academic Setup record from active use on the selected campus only. The other campus is unchanged. You can restore it later from Deleted Records."
-          confirmLabel="Delete"
+          title={`Review removal of ${recordName}`}
+          message={`You are about to remove this ${TAB_LABELS[tab]} record from active use in the selected campus only. Related academic setup records may also be hidden or archived. Existing students, faculty assignments, attendance, assessments and teaching materials can prevent removal. No records in the other campus will be removed. This action can be reversed from Deleted Records. Continue to the final confirmation?`}
+          confirmLabel="Review final confirmation"
+          pending={pending}
+          onClose={() => { if (!pending) setConfirmOpen(false); }}
+          onConfirm={() => { if (!pending) { setConfirmOpen(false); setFinalConfirmOpen(true); } }}
+        />
+      ) : null}
+      {finalConfirmOpen ? (
+        <AcademicConfirmDialog
+          title={`Final confirmation: remove ${recordName}?`}
+          message={`This will remove ${recordName} from the selected campus and may also remove its related setup records from active use there. The other campus remains unchanged. This is recoverable through Deleted Records. If active academic records depend on it, the system will stop the deletion. Do you want to proceed?`}
+          confirmLabel="Confirm Delete"
           destructive
           pending={pending}
-          onClose={() => {
-            if (!pending) setConfirmOpen(false);
-          }}
+          onClose={() => { if (!pending) setFinalConfirmOpen(false); }}
           onConfirm={() => {
             if (pending) return;
             const formData = buildDeleteFormData();
             if (!formData) return;
-            startActionTransition(() => {
-              formAction(formData);
-            });
+            startActionTransition(() => { formAction(formData); });
           }}
         />
       ) : null}
