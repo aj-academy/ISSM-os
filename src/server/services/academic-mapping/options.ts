@@ -9,6 +9,10 @@ import { requireMappingManager } from "@/server/authz/academic-access";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { listFacultyMappingOptions } from "@/server/services/academic-mapping/faculty-selector";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
+import {
+  excludeHiddenIds,
+  loadCampusHiddenAcademicSetupIds,
+} from "@/server/services/academic-masters/campus-visibility";
 import type { MasterOption } from "@/types/academic-masters";
 
 type SelectOptionsMode = "full" | "reportFilters";
@@ -53,8 +57,12 @@ async function loadAcademicSelectOptionsInternal(
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const allActiveProgrammes = (programmes.data ?? []).filter(
-    (row) => !isProvenDummyProgrammeCode(String(row.code ?? "")),
+  const hidden = await loadCampusHiddenAcademicSetupIds(campusId);
+  const allActiveProgrammes = excludeHiddenIds(
+    (programmes.data ?? []).filter(
+      (row) => !isProvenDummyProgrammeCode(String(row.code ?? "")),
+    ),
+    hidden.PROGRAMME,
   );
   const campusBatchRows = batches.data ?? [];
   const campusProgrammeIds = new Set(campusBatchRows.map((row) => row.programme_id as string));
@@ -76,10 +84,13 @@ async function loadAcademicSelectOptionsInternal(
   return {
     campusId,
     programmes: activeProgrammes.map((row) => ({ id: row.id, label: `${row.code} — ${row.name}` })),
-    academicYears: (years.data ?? []).map((row) => ({
-      id: row.id,
-      label: `${row.code} — ${row.name}`,
-    })),
+    academicYears: excludeHiddenIds(
+      (years.data ?? []).map((row) => ({
+        id: row.id,
+        label: `${row.code} — ${row.name}`,
+      })),
+      hidden.ACADEMIC_YEAR,
+    ),
     batches: campusBatchRows
       .filter((row) => activeProgrammeIds.has(row.programme_id))
       .map((row) => ({
@@ -88,14 +99,17 @@ async function loadAcademicSelectOptionsInternal(
         programmeId: row.programme_id,
         academicYearId: row.academic_year_id ?? null,
       })),
-    semesters: (semesters.data ?? [])
-      .filter((row) => activeProgrammeIds.has(row.programme_id))
-      .map((row) => ({
-        id: row.id,
-        label: row.name,
-        programmeId: row.programme_id,
-        sequenceNo: Number(row.sequence_no ?? 0),
-      })),
+    semesters: excludeHiddenIds(
+      (semesters.data ?? [])
+        .filter((row) => activeProgrammeIds.has(row.programme_id))
+        .map((row) => ({
+          id: row.id,
+          label: row.name,
+          programmeId: row.programme_id,
+          sequenceNo: Number(row.sequence_no ?? 0),
+        })),
+      hidden.SEMESTER,
+    ),
     sections: (sections.data ?? []).map((row) => ({
       id: row.id,
       label: row.name,
@@ -105,21 +119,27 @@ async function loadAcademicSelectOptionsInternal(
       academicYearId: batchYearById.get(row.batch_id) ?? null,
       programmeId: batchProgrammeById.get(row.batch_id) ?? undefined,
     })),
-    subjects: (subjects.data ?? [])
-      .filter((row) => activeProgrammeIds.has(row.programme_id))
-      .map((row) => ({
-        id: row.id,
-        label: `${row.code} — ${row.name}`,
-        programmeId: row.programme_id,
-        semesterId: row.semester_id,
-      })),
-    specializations: (specializations.data ?? [])
-      .filter((row) => activeProgrammeIds.has(row.programme_id))
-      .map((row) => ({
-        id: row.id,
-        label: row.name,
-        programmeId: row.programme_id,
-      })),
+    subjects: excludeHiddenIds(
+      (subjects.data ?? [])
+        .filter((row) => activeProgrammeIds.has(row.programme_id))
+        .map((row) => ({
+          id: row.id,
+          label: `${row.code} — ${row.name}`,
+          programmeId: row.programme_id,
+          semesterId: row.semester_id,
+        })),
+      hidden.SUBJECT,
+    ),
+    specializations: excludeHiddenIds(
+      (specializations.data ?? [])
+        .filter((row) => activeProgrammeIds.has(row.programme_id))
+        .map((row) => ({
+          id: row.id,
+          label: row.name,
+          programmeId: row.programme_id,
+        })),
+      hidden.SPECIALIZATION,
+    ),
     faculty: faculty.map((row) => ({
       id: row.facultyProfileId,
       label: `${row.employeeId} — ${row.fullName}`,
@@ -145,6 +165,11 @@ export async function listSubjectsForSchedulingClass(programmeId: string, semest
   }
   const session = await requireMappingManager();
   const supabase = await createAuthenticatedServerClient();
+  const campusId = await resolveActorCampusId();
+  const hidden = await loadCampusHiddenAcademicSetupIds(campusId);
+  if (hidden.PROGRAMME.includes(programmeId) || hidden.SEMESTER.includes(semesterId)) {
+    return { subjects: [], truncated: false };
+  }
   const subjects: Array<{ id: string; label: string; programmeId: string; semesterId: string | null }> = [];
   let truncated = false;
   for (let page = 1; page <= SCHEDULING_READ_PAGE_CAP; page += 1) {
@@ -161,6 +186,7 @@ export async function listSubjectsForSchedulingClass(programmeId: string, semest
       .range(from, from + MAX_PAGE_SIZE - 1);
     if (error) throw new AppError("INTERNAL_ERROR");
     for (const row of data ?? []) {
+      if (hidden.SUBJECT.includes(row.id)) continue;
       subjects.push({
         id: row.id,
         label: `${row.code} — ${row.name}`,

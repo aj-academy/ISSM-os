@@ -1803,7 +1803,11 @@ function StatusButton({
     formData.set("mode", "DELETE");
     formData.set("tab", tab);
     formData.set("id", id);
-    if (campusId) formData.set("campusId", campusId);
+    if (!campusId) {
+      toast.error("Select a campus before deleting this Academic Setup record.");
+      return null;
+    }
+    formData.set("campusId", campusId);
     return formData;
   }
 
@@ -1854,7 +1858,7 @@ function StatusButton({
       {confirmOpen ? (
         <AcademicConfirmDialog
           title={`Delete ${recordName}?`}
-          message="This deletes the Academic Setup record from active use. You can restore it later from Deleted Records."
+          message="This removes the Academic Setup record from active use on the selected campus only. The other campus is unchanged. You can restore it later from Deleted Records."
           confirmLabel="Delete"
           destructive
           pending={pending}
@@ -1863,8 +1867,10 @@ function StatusButton({
           }}
           onConfirm={() => {
             if (pending) return;
+            const formData = buildDeleteFormData();
+            if (!formData) return;
             startActionTransition(() => {
-              formAction(buildDeleteFormData());
+              formAction(formData);
             });
           }}
         />

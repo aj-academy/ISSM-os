@@ -190,11 +190,14 @@ export function academicFeedbackMessage(
     lower.includes("cannot archive") ||
     lower.includes("cannot deactivate") ||
     lower.includes("cannot delete") ||
+    lower.includes("cannot restore") ||
+    lower.includes("institution-wide") ||
     lower.includes("deleted successfully") ||
     lower.includes("archive ") ||
     lower.includes("archived successfully") ||
     lower.includes("another campus") ||
     lower.includes("campus scope") ||
+    lower.includes("select a campus") ||
     lower.includes("active student") ||
     lower.includes("active faculty") ||
     lower.includes("active mentor") ||

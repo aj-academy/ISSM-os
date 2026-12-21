@@ -124,9 +124,13 @@ export function DeletedRecordsPanel({
               toast.error("Unable to restore this record. Please try again.");
               return;
             }
+            if (!target.campusId) {
+              toast.error("Select a campus before restoring this Academic Setup record.");
+              return;
+            }
             const formData = new FormData();
             formData.set("id", target.id);
-            if (target.campusId) formData.set("campusId", target.campusId);
+            formData.set("campusId", target.campusId);
             if (mapped !== "HOUSE") {
               formData.set("tab", mapped);
             }
