@@ -1301,7 +1301,8 @@ async function exportLeadImportRowsCsv(batchId: string, status: "INVALID" | "DUP
 
   // The authenticated parent read above enforces access. Export only rows in the
   // same verified batch and scope; legacy null-scope exports still use RLS.
-  const exportClient = batch.scope_id ? createServiceRoleClient() : supabase;
+  const exportScopeId = batch.scope_id;
+  const exportClient = exportScopeId ? createServiceRoleClient() : supabase;
   const pageSize = 500;
   const statusFilter = status === "DUPLICATE"
     ? "status.eq.DUPLICATE,and(status.eq.SKIPPED,created_lead_id.not.is.null)"
@@ -1331,7 +1332,7 @@ async function exportLeadImportRowsCsv(batchId: string, status: "INVALID" | "DUP
       .eq("batch_id", input.batchId)
       .eq("institution_id", institutionId)
       .or(statusFilter);
-    if (batch.scope_id) query = query.eq("scope_id", batch.scope_id);
+    if (exportScopeId) query = query.eq("scope_id", exportScopeId);
     const { data, error } = await query
       .gt("row_number", afterRow)
       .order("row_number", { ascending: true })

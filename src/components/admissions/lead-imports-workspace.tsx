@@ -339,13 +339,13 @@ export function AdmissionsLeadImportsWorkspace({
         setPreviewPhase("validating");
       }
 
-      const result = (await response.json()) as {
+      const result = (await response.json().catch(() => null)) as {
         ok: boolean;
         message: string;
         batchId?: string;
-      };
-      if (!result.ok || !result.batchId) {
-        const msg = result.message || "Preview failed. Please retry.";
+      } | null;
+      if (!response.ok || !result?.ok || !result.batchId) {
+        const msg = result?.message || (response.status >= 500 ? "The server could not finish validating the file. No leads were created. Please re-upload." : "The file could not be validated. Please check the file and retry.");
         if (stagingTaskId) finishUploadTask(stagingTaskId, "failed", msg);
         setPreviewError(msg);
         toast.error(msg);
@@ -749,7 +749,7 @@ export function AdmissionsLeadImportsWorkspace({
                   <input type="checkbox" checked={discardOptional} disabled={previewPending} onChange={(event) => setDiscardOptional(event.target.checked)} className="mt-1" />
                   <span>Automatically clear invalid optional values
                     <span className="mt-1 block text-xs font-normal leading-relaxed text-[var(--issm-muted)]">
-                      Faster review. Keep valid values; clear unmatched programme, offering, email or counsellor values and use the default source when needed. Missing names or invalid mobile numbers are still excluded. Review the final counts before creating leads.
+                      Faster review. Keep valid values; clear unmatched programme, offering, email or counsellor values and use the default source when needed. When assigning from the counsellor column, unmatched counsellors remain unassigned. Missing names or invalid mobile numbers are still excluded. Review the final counts before creating leads.
                     </span>
                   </span>
                 </label>
@@ -765,7 +765,7 @@ export function AdmissionsLeadImportsWorkspace({
                   }
                   loading={previewPending}
                   loadingLabel={
-                    previewPhase === "uploading" ? "Uploading…" : "Validating…"
+                    previewPhase === "uploading" ? "Uploading / validating…" : "Validating…"
                   }
                 >
                   Validate file
@@ -780,7 +780,7 @@ export function AdmissionsLeadImportsWorkspace({
                   }
                   detail={
                     previewPhase === "uploading"
-                      ? "Sending the spreadsheet securely."
+                      ? "The file is being transferred or validated. No leads are created until you confirm."
                       : "Checking names, mobile numbers, duplicates and optional values. No leads are created yet."
                   }
                   className="py-4"
