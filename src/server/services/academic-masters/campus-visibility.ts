@@ -61,24 +61,29 @@ export async function loadCampusHiddenAcademicSetupIds(
 ): Promise<CampusHiddenAcademicSetupIds> {
   if (!campusId) return EMPTY_HIDDEN;
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
-    .from("academic_setup_campus_removals")
-    .select("entity, entity_id, deleted_at")
-    .eq("campus_id", campusId)
-    .limit(2000);
-  if (error) {
-    if (isMissingCampusRemovalRelation(error)) return emptyHidden();
-    logger.error("Campus Academic Setup hide lookup failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR", "Campus Academic Setup visibility could not be loaded.");
-  }
-
   const hidden = emptyHidden();
-  for (const row of data ?? []) {
-    if (row.deleted_at == null) continue;
-    const entity = String(row.entity ?? "") as SharedAcademicSetupEntity;
-    const id = String(row.entity_id ?? "");
-    if (!id || !(entity in hidden)) continue;
-    hidden[entity].push(id);
+  // Fetch all hidden rows: a fixed limit silently exposes deleted masters.
+  const pageSize = 500;
+  for (let from = 0; ; from += pageSize) {
+    const { data, error } = await supabase
+      .from("academic_setup_campus_removals")
+      .select("entity, entity_id, deleted_at")
+      .eq("campus_id", campusId)
+      .not("deleted_at", "is", null)
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1);
+    if (error) {
+      if (isMissingCampusRemovalRelation(error)) return emptyHidden();
+      logger.error("Campus Academic Setup hide lookup failed", { code: error.code });
+      throw new AppError("INTERNAL_ERROR", "Campus Academic Setup visibility could not be loaded.");
+    }
+    for (const row of data ?? []) {
+      const entity = String(row.entity ?? "") as SharedAcademicSetupEntity;
+      const id = String(row.entity_id ?? "");
+      if (!id || !(entity in hidden)) continue;
+      hidden[entity].push(id);
+    }
+    if ((data ?? []).length < pageSize) break;
   }
   return hidden;
 }
