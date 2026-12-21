@@ -125,6 +125,43 @@ describe("admissions bulk lead import service", () => {
     expect(service).toContain("ROW_INSERT_FAILED");
   });
 
+  it("stages bounded chunks using a server client only after authenticated authorization", () => {
+    const preview = service.slice(
+      service.indexOf("export async function previewLeadImport("),
+      service.indexOf("export async function discardLeadImportOptionalFields("),
+    );
+    expect(preview.indexOf("requireAdmissionsBulkLeadImporter()")).toBeLessThan(
+      preview.indexOf("createServiceRoleClient()"),
+    );
+    expect(preview).toContain('loadExistingLeadsByField(supabase, institutionId');
+    expect(preview).toContain('.select("id, scope_id, uploaded_by")');
+    expect(preview).toContain("batch.uploaded_by !== ctx.session.user.id");
+    expect(preview).toContain("scope_id: batch.scope_id");
+    expect(preview).toContain("const ROW_INSERT_CHUNK = 1000");
+    expect(preview).toContain('stagingClient.from("admission_lead_import_rows").insert(slice)');
+    expect(preview).not.toContain("ROW_INSERT_CONCURRENCY");
+    expect(preview).toContain('.update({ status: "FAILED", failure_message: "ROW_INSERT_FAILED" })');
+    expect(preview).toContain('.eq("uploaded_by", ctx.session.user.id)');
+    expect(preview).toContain('.is("confirmed_at", null)');
+    expect(preview).not.toMatch(/\.delete\(/);
+  });
+
+  it("rejects incomplete previews before claiming the batch", () => {
+    const confirm = service.slice(
+      service.indexOf("export async function confirmLeadImport("),
+      service.indexOf("async function reloadImportBatch("),
+    );
+    expect(confirm).toContain("requireAdmissionsBulkLeadImporter()");
+    expect(confirm).toContain('.select("id", { count: "exact", head: true })');
+    expect(confirm).toContain('.eq("batch_id", batch.id)');
+    expect(confirm).toContain('.eq("institution_id", institutionId)');
+    expect(confirm).toContain('.eq("scope_id", batch.scope_id)');
+    expect(confirm).toContain("stagedCount !== Number(batch.total_rows)");
+    expect(confirm.indexOf("stagedCount !== Number(batch.total_rows)")).toBeLessThan(
+      confirm.indexOf('status: "IMPORTING"'),
+    );
+  });
+
   it("does not build WhatsApp/email/finance integrations inside the import service", () => {
     for (const forbidden of [/whatsapp/i, /stripe/i, /razorpay/i]) {
       expect(service).not.toMatch(forbidden);
