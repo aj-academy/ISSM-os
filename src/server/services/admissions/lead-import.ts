@@ -34,6 +34,7 @@ import {
   type ImportColumnMapping,
 } from "@/lib/admissions/import-column-mapping";
 import {
+  applyLeadImportOptionalPolicy,
   discardLeadImportOptionalWarnings,
   LEAD_IMPORT_DEFAULT_SOURCE,
   normalizeMobileForImport,
@@ -45,6 +46,7 @@ import {
   type AdmissionLeadImportAssignmentStrategy,
   type AdmissionLeadImportBatch,
   type AdmissionLeadImportPage,
+  type AdmissionLeadImportRowFilter,
   type AdmissionLeadImportPreviewSummary,
   type AdmissionLeadImportRow,
   type AdmissionLeadImportRowNormalizedPayload,
@@ -67,7 +69,8 @@ const FRIENDLY_TEMPLATE_HEADERS = [
 
 const OPEN_LEAD_STATUSES_EXCLUDED = ["CLOSED", "NOT_INTERESTED"] as const;
 /** Keep `.in()` URL short — PostgREST rejects / truncates large key sets. */
-const DUPLICATE_LOOKUP_IN_CHUNK = 100;
+const DUPLICATE_LOOKUP_IN_CHUNK = 250;
+const DUPLICATE_LOOKUP_URL_BUDGET = 3500;
 const LOOKUP_PAGE_SIZE = 500;
 
 function requireConfigured() {
@@ -292,6 +295,26 @@ async function loadLookupMaps(institutionId: string): Promise<LeadImportLookupMa
 }
 
 /** Chunked + paged `.in()` so bulk previews do not miss duplicates or trip URI limits. */
+/** Reduce REST round trips without allowing long email values to overflow URLs. */
+function chunkDuplicateLookupKeys(keys: string[]): string[][] {
+  const chunks: string[][] = [];
+  let current: string[] = [];
+  let encodedSize = 0;
+  for (const key of keys) {
+    // Allow for PostgREST quoting, comma separators and percent encoding.
+    const size = new URLSearchParams({ q: key }).toString().length + 8;
+    if (current.length > 0 && (current.length >= DUPLICATE_LOOKUP_IN_CHUNK || encodedSize + size > DUPLICATE_LOOKUP_URL_BUDGET)) {
+      chunks.push(current);
+      current = [];
+      encodedSize = 0;
+    }
+    current.push(key);
+    encodedSize += size;
+  }
+  if (current.length > 0) chunks.push(current);
+  return chunks;
+}
+
 async function loadExistingLeadsByField(
   supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
   institutionId: string,
@@ -301,7 +324,7 @@ async function loadExistingLeadsByField(
   const map = new Map<string, { id: string }>();
   if (keys.length === 0) return map;
 
-  for (const keyChunk of chunkValues(keys, DUPLICATE_LOOKUP_IN_CHUNK)) {
+  for (const keyChunk of chunkDuplicateLookupKeys(keys)) {
     try {
       const matches = await collectBoundedPages<{ id: string } & Record<string, string | null>>(
         async (from, to) => {
@@ -432,6 +455,7 @@ export async function previewLeadImportFromStorage(input: {
   columnMapping?: ImportColumnMapping | null;
   assignmentStrategy?: AdmissionLeadImportAssignmentStrategy;
   fixedAssigneeUserId?: string | null;
+  discardOptionalWarnings?: boolean;
 }): Promise<AdmissionLeadImportPreviewSummary> {
   requireConfigured();
   const ctx = await requireAdmissionsBulkLeadImporter();
@@ -479,6 +503,7 @@ export async function previewLeadImportFromStorage(input: {
       columnMapping: input.columnMapping,
       assignmentStrategy: input.assignmentStrategy,
       fixedAssigneeUserId: input.fixedAssigneeUserId,
+      discardOptionalWarnings: input.discardOptionalWarnings === true,
     });
   } finally {
     await supabase.storage
@@ -495,6 +520,7 @@ export async function previewLeadImport(
     columnMapping?: ImportColumnMapping | null;
     assignmentStrategy?: AdmissionLeadImportAssignmentStrategy;
     fixedAssigneeUserId?: string | null;
+    discardOptionalWarnings?: boolean;
   } = {},
 ): Promise<AdmissionLeadImportPreviewSummary> {
   requireConfigured();
@@ -552,10 +578,11 @@ export async function previewLeadImport(
 
   const validatedRows = rows.map((row, index) => {
     const rowNumber = index + 2;
-    const validation = validateLeadImportRow(row, lookups, meta.fixedSource ?? null, {
+    const initial = validateLeadImportRow(row, lookups, meta.fixedSource ?? null, {
       validateCounsellorColumn,
     });
-    return { rowNumber, raw: row, validation };
+    const validation = applyLeadImportOptionalPolicy(initial, options.discardOptionalWarnings === true);
+    return { rowNumber, raw: row, validation, optionalValuesCleared: initial.status === "NEEDS_REVIEW" && validation.status === "VALID" };
   });
 
   // Duplicate checks apply to READY and NEEDS_REVIEW (Name+Mobile already valid).
@@ -587,8 +614,9 @@ export async function previewLeadImport(
   let duplicateCount = 0;
   let needsReviewCount = 0;
   let invalidCount = 0;
+  let optionalClearedCount = 0;
 
-  const rowsToInsert = validatedRows.map(({ rowNumber, raw, validation }) => {
+  const rowsToInsert = validatedRows.map(({ rowNumber, raw, validation, optionalValuesCleared }) => {
     let status: "VALID" | "DUPLICATE" | "NEEDS_REVIEW" | "INVALID" = validation.status;
     let matchReason: string | null = null;
     let existingLeadId: string | null = null;
@@ -630,8 +658,10 @@ export async function previewLeadImport(
       }
     }
 
-    if (status === "VALID") validCount += 1;
-    else if (status === "DUPLICATE") duplicateCount += 1;
+    if (status === "VALID") {
+      validCount += 1;
+      if (optionalValuesCleared) optionalClearedCount += 1;
+    } else if (status === "DUPLICATE") duplicateCount += 1;
     else if (status === "NEEDS_REVIEW") needsReviewCount += 1;
     else invalidCount += 1;
 
@@ -640,7 +670,7 @@ export async function previewLeadImport(
       row_number: rowNumber,
       status,
       validation_reason:
-        status === "INVALID" || status === "NEEDS_REVIEW" ? validation.reason : null,
+        status === "INVALID" || status === "NEEDS_REVIEW" || (status === "VALID" && optionalValuesCleared) ? validation.reason : null,
       match_reason: matchReason,
       existing_lead_id: existingLeadId,
       sanitized_payload: sanitizeImportRaw(raw),
@@ -658,6 +688,7 @@ export async function previewLeadImport(
       assignmentStrategy,
       fixedAssigneeUserId,
     },
+    __optionalWarningsCleared: optionalClearedCount,
   };
 
   const baseInsert = {
@@ -784,6 +815,7 @@ export async function previewLeadImport(
     duplicate_rows: duplicateCount,
     needs_review_rows: needsReviewCount,
     invalid_rows: invalidCount,
+    optional_warnings_cleared: optionalClearedCount,
     assignment_strategy: assignmentStrategy,
     fixed_assignee_user_id: fixedAssigneeUserId,
   });
@@ -1007,8 +1039,13 @@ export async function confirmLeadImport(input: unknown): Promise<AdmissionLeadIm
     throw new AppError("CONFLICT", "This import batch has already been processed.");
   }
 
-  // First chunk runs inline so small files finish immediately; larger files
-  // continue in the Admissions worker (lease + heartbeat, crash-safe).
+  // Large jobs acknowledge the confirmed batch immediately instead of holding
+  // the user's request for the first processing chunk. The existing page
+  // auto-advance and domain-event worker both acquire the same durable lease.
+  if (readyRows + duplicateRows > 1_000) {
+    return reloadImportBatch(supabase, batch.id, institutionId);
+  }
+  // Small batches still run the first chunk inline to finish promptly.
   const { processLeadImportChunk } = await import("@/server/services/admissions/lead-import-chunks");
   try {
     await processLeadImportChunk({ batchId: batch.id, institutionId });
@@ -1127,7 +1164,7 @@ export async function listLeadImportBatches(): Promise<AdmissionLeadImportBatch[
 
 export async function getLeadImportBatch(
   batchId: string,
-  options: { page?: string | string[]; pageSize?: string | string[] } = {},
+  options: { page?: string | string[]; pageSize?: string | string[]; filter?: string | string[] } = {},
 ): Promise<AdmissionLeadImportPage> {
   requireConfigured();
   const ctx = await requireAdmissionsBulkLeadImporter();
@@ -1154,7 +1191,55 @@ export async function getLeadImportBatch(
     throw new AppError("INTERNAL_ERROR", undefined, { cause: error });
   }
   if (!data) throw new AppError("NOT_FOUND", "Import batch was not found.");
-  return data as AdmissionLeadImportPage;
+  const detail = data as AdmissionLeadImportPage;
+  // The existing page RPC authorizes the batch (active actor, ownership, institution
+  // and REAL/TEST visibility). Only after that succeeds, allow a scoped staging read.
+  // Using the exact authorized batch scope avoids expensive per-row policy calls.
+  // Legacy null-scope batches retain the authenticated RLS path.
+  const filters: AdmissionLeadImportRowFilter[] = ["all", "ready", "duplicates", "review", "invalid", "failed", "imported"];
+  const filter: AdmissionLeadImportRowFilter = typeof options.filter === "string" && filters.includes(options.filter as AdmissionLeadImportRowFilter)
+    ? options.filter as AdmissionLeadImportRowFilter
+    : "all";
+  if (filter === "all") return { ...detail, filter, filteredTotal: detail.counts.total };
+
+  const matchCounts = {
+    ready: detail.counts.ready,
+    duplicates: detail.counts.duplicates,
+    review: detail.counts.needsReview,
+    invalid: detail.counts.invalid,
+    failed: detail.counts.failed,
+    imported: detail.counts.accepted,
+  };
+  const filteredTotal = matchCounts[filter];
+  const totalPages = Math.ceil(filteredTotal / pageSize);
+  const page = Math.min(Math.max(1, requestedPage), Math.max(1, totalPages));
+  if (filteredTotal === 0) return { ...detail, filter, filteredTotal, page, totalPages, rows: [] };
+
+  if (detail.batch.id !== input.batchId || detail.batch.institution_id !== ctx.session.user.institution_id) {
+    throw new AppError("NOT_FOUND", "Import batch was not found.");
+  }
+  const filteredClient = detail.batch.scope_id ? createServiceRoleClient() : supabase;
+  let query = filteredClient.from("admission_lead_import_rows")
+    .select("*", { count: "exact" })
+    .eq("institution_id", ctx.session.user.institution_id)
+    .eq("batch_id", input.batchId);
+  if (detail.batch.scope_id) query = query.eq("scope_id", detail.batch.scope_id);
+  switch (filter) {
+    case "ready": query = query.eq("status", "VALID"); break;
+    case "review": query = query.eq("status", "NEEDS_REVIEW"); break;
+    case "invalid": query = query.eq("status", "INVALID"); break;
+    case "imported": query = query.eq("status", "ACCEPTED"); break;
+    case "failed": query = query.eq("status", "SKIPPED").is("created_lead_id", null); break;
+    case "duplicates": query = query.or("status.eq.DUPLICATE,and(status.eq.SKIPPED,created_lead_id.not.is.null)"); break;
+  }
+  const { data: filtered, error: filteredError, count: scopedFilteredTotal } = await query.order("row_number", { ascending: true }).range((page - 1) * pageSize, page * pageSize - 1);
+  if (filteredError) {
+    logger.error("Lead import filtered rows failed", { code: filteredError.code, batchId: input.batchId });
+    throw new AppError("INTERNAL_ERROR", "Unable to load filtered rows. Please retry.");
+  }
+  const actualTotal = scopedFilteredTotal ?? filteredTotal;
+  return { ...detail, filter, filteredTotal: actualTotal, page, totalPages: Math.ceil(actualTotal / pageSize), rows: (filtered ?? []) as AdmissionLeadImportRow[] };
+
 }
 
 export async function deleteLeadImportBatches(input: unknown): Promise<number> {
@@ -1194,7 +1279,11 @@ export async function exportLeadImportDuplicateCsv(batchId: string) {
   return exportLeadImportRowsCsv(batchId, "DUPLICATE");
 }
 
-async function exportLeadImportRowsCsv(batchId: string, status: "INVALID" | "DUPLICATE") {
+export async function exportLeadImportReviewCsv(batchId: string) {
+  return exportLeadImportRowsCsv(batchId, "NEEDS_REVIEW");
+}
+
+async function exportLeadImportRowsCsv(batchId: string, status: "INVALID" | "DUPLICATE" | "NEEDS_REVIEW") {
   requireConfigured();
   const ctx = await requireAdmissionsBulkLeadImporter();
   const input = parseOrThrow(admissionLeadImportConfirmSchema, { batchId });
@@ -1202,7 +1291,7 @@ async function exportLeadImportRowsCsv(batchId: string, status: "INVALID" | "DUP
   const supabase = await createAuthenticatedServerClient();
   const { data: batch, error: batchError } = await supabase
     .from("admission_lead_import_batches")
-    .select("id")
+    .select("id, scope_id")
     .eq("id", input.batchId)
     .eq("institution_id", institutionId)
     .is("archived_at", null)
@@ -1210,17 +1299,25 @@ async function exportLeadImportRowsCsv(batchId: string, status: "INVALID" | "DUP
   if (batchError) throw new AppError("INTERNAL_ERROR", undefined, { cause: batchError });
   if (!batch) throw new AppError("NOT_FOUND", "Import batch was not found.");
 
+  // The authenticated parent read above enforces access. Export only rows in the
+  // same verified batch and scope; legacy null-scope exports still use RLS.
+  const exportClient = batch.scope_id ? createServiceRoleClient() : supabase;
   const pageSize = 500;
   const statusFilter = status === "DUPLICATE"
     ? "status.eq.DUPLICATE,and(status.eq.SKIPPED,created_lead_id.not.is.null)"
-    : "status.eq.INVALID,and(status.eq.SKIPPED,created_lead_id.is.null)";
+    : status === "NEEDS_REVIEW" ? "status.eq.NEEDS_REVIEW" : "status.eq.INVALID,and(status.eq.SKIPPED,created_lead_id.is.null)";
   const headers = [
+    "Row Number",
     "Student Name",
     "Mobile Number",
     "Email",
     "Programme",
     "Offering",
     "Lead Source",
+    "College Name",
+    "College Degree",
+    "Counsellor Email",
+    "Enquiry Summary",
     "status",
     "reason",
     "existing_lead_id",
@@ -1228,12 +1325,14 @@ async function exportLeadImportRowsCsv(batchId: string, status: "INVALID" | "DUP
   const encoder = new TextEncoder();
 
   async function readPage(afterRow: number) {
-    const { data, error } = await supabase
+    let query = exportClient
       .from("admission_lead_import_rows")
       .select("row_number,status,normalized_payload,sanitized_payload,validation_reason,match_reason,existing_lead_id,created_lead_id")
       .eq("batch_id", input.batchId)
       .eq("institution_id", institutionId)
-      .or(statusFilter)
+      .or(statusFilter);
+    if (batch.scope_id) query = query.eq("scope_id", batch.scope_id);
+    const { data, error } = await query
       .gt("row_number", afterRow)
       .order("row_number", { ascending: true })
       .limit(pageSize);
@@ -1253,25 +1352,30 @@ async function exportLeadImportRowsCsv(batchId: string, status: "INVALID" | "DUP
   }
 
   function formatRow(row: Pick<AdmissionLeadImportRow,
-    "status" | "normalized_payload" | "sanitized_payload" | "validation_reason" |
+    "row_number" | "status" | "normalized_payload" | "sanitized_payload" | "validation_reason" |
     "match_reason" | "existing_lead_id" | "created_lead_id">) {
     const normalized = (row.normalized_payload ?? {}) as Record<string, unknown>;
     const sanitized = (row.sanitized_payload ?? {}) as Record<string, string>;
     const first = String(normalized.firstName ?? sanitized.first_name ?? "");
     const last = String(normalized.lastName ?? sanitized.last_name ?? "");
     const studentName =
-      `${first} ${last}`.trim() ||
+      `${first} ${last === "-" ? "" : last}`.trim() ||
       sanitized.student_name ||
       sanitized["Student Name"] ||
       "";
     const reason = (row.status === "DUPLICATE" ? row.match_reason : row.validation_reason) ?? "";
     return [
+      String(row.row_number),
       studentName,
       String(normalized.mobile ?? sanitized.mobile ?? sanitized["Mobile Number"] ?? ""),
       String(normalized.email ?? sanitized.email ?? sanitized.Email ?? ""),
-      String(sanitized.programme_code ?? sanitized.Programme ?? ""),
-      String(sanitized.offering_code ?? sanitized.Offering ?? ""),
-      String(normalized.source ?? sanitized.source ?? sanitized["Lead Source"] ?? ""),
+      String(sanitized.programme_code ?? sanitized.programme ?? sanitized.Programme ?? ""),
+      String(sanitized.offering_code ?? sanitized.offering ?? sanitized.Offering ?? ""),
+      String(sanitized.source ?? sanitized.lead_source ?? sanitized["Lead Source"] ?? normalized.source ?? ""),
+      String(sanitized.college_name ?? normalized.collegeName ?? ""),
+      String(sanitized.college_degree ?? normalized.collegeDegree ?? ""),
+      String(sanitized.counsellor_email ?? ""),
+      String(sanitized.enquiry_summary ?? normalized.enquirySummary ?? ""),
       row.status,
       reason,
       row.existing_lead_id ?? (status === "DUPLICATE" ? row.created_lead_id : null) ?? "",

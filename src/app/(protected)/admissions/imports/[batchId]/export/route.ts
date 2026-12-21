@@ -3,6 +3,7 @@ import { logger } from "@/lib/logger/logger";
 import {
   exportLeadImportDuplicateCsv,
   exportLeadImportRejectedCsv,
+  exportLeadImportReviewCsv,
 } from "@/server/services/admissions/lead-import";
 
 export async function GET(request: Request, { params }: { params: Promise<{ batchId: string }> }) {
@@ -10,10 +11,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ batc
   const kind = new URL(request.url).searchParams.get("kind");
   const cacheControl = { "Cache-Control": "private, no-store" };
   try {
-    if (kind !== "invalid" && kind !== "duplicates") {
+    if (kind !== "invalid" && kind !== "duplicates" && kind !== "review") {
       throw new AppError("VALIDATION_ERROR", "Choose an import export type.");
     }
-    const csv = await (kind === "invalid" ? exportLeadImportRejectedCsv : exportLeadImportDuplicateCsv)(batchId);
+    const csv = await (kind === "invalid" ? exportLeadImportRejectedCsv : kind === "review" ? exportLeadImportReviewCsv : exportLeadImportDuplicateCsv)(batchId);
     return new Response(csv, {
       headers: {
         ...cacheControl,

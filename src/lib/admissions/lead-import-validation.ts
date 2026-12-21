@@ -246,3 +246,19 @@ export function discardLeadImportOptionalWarnings(
   delete next.unresolved;
   return next;
 }
+
+/**
+ * Apply an explicitly selected optional-field policy before staging. Mandatory
+ * validation failures are never changed, and previously matched values remain.
+ */
+export function applyLeadImportOptionalPolicy(
+  validation: LeadImportRowValidation,
+  discardOptional: boolean,
+): LeadImportRowValidation {
+  if (!discardOptional || validation.status !== "NEEDS_REVIEW") return validation;
+  return {
+    status: "VALID",
+    reason: validation.reason ? `Optional values cleared: ${validation.reason}` : "Unresolved optional values cleared.",
+    normalized: discardLeadImportOptionalWarnings(validation.normalized),
+  };
+}

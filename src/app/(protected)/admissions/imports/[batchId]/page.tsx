@@ -15,7 +15,7 @@ export default async function AdmissionsLeadImportBatchDetailPage({
   searchParams,
 }: {
   params: Promise<{ batchId: string }>;
-  searchParams: Promise<{ page?: string | string[]; pageSize?: string | string[] }>;
+  searchParams: Promise<{ page?: string | string[]; pageSize?: string | string[]; filter?: string | string[] }>;
 }) {
   const ctx = await guardAdmissionsStaffRoute();
   const [{ batchId }, paging] = await Promise.all([params, searchParams]);

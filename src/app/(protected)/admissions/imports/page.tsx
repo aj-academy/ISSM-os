@@ -16,7 +16,7 @@ import { listLeadSources } from "@/server/services/admissions/lead-sources";
 
 export const dynamic = "force-dynamic";
 
-async function LeadImportsStream() {
+async function LeadImportsStream({ initialView }: { initialView: "new" | "history" }) {
   const ctx = await guardAdmissionsStaffRoute();
   const configured = isPublicSupabaseConfigured();
 
@@ -78,6 +78,7 @@ async function LeadImportsStream() {
 
   return (
     <AdmissionsLeadImportsWorkspace
+      initialView={initialView}
       batches={batches}
       staffNamesById={Object.fromEntries(staffById)}
       staffOptions={staffOptions}
@@ -94,12 +95,14 @@ async function LeadImportsStream() {
   );
 }
 
-export default async function AdmissionsLeadImportsPage() {
+export default async function AdmissionsLeadImportsPage({ searchParams }: { searchParams: Promise<{ view?: string | string[] }> }) {
+  const { view } = await searchParams;
+  const initialView = view === "history" ? "history" : "new";
   return (
     <>
       <ShellPageChrome pageTitle="Lead Imports" />
       <Suspense fallback={<AdmissionsRoutePending label="Opening imports…" />}>
-        <LeadImportsStream />
+        <LeadImportsStream initialView={initialView} />
       </Suspense>
     </>
   );
