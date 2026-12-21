@@ -479,6 +479,7 @@ export function AdmissionsLeadImportBatchDetail({
               <tr>
                 <th className="px-2 py-2 font-semibold">Row</th>
                 <th className="px-2 py-2 font-semibold">Name / Mobile</th>
+                <th className="px-2 py-2 font-semibold">College / Department</th>
                 <th className="px-2 py-2 font-semibold">Counsellor</th>
                 <th className="px-2 py-2 font-semibold">Status</th>
                 <th className="px-2 py-2 font-semibold">Reason</th>
@@ -490,10 +491,20 @@ export function AdmissionsLeadImportBatchDetail({
               {rows.map((row) => {
                 const status = row.status === "SKIPPED" && row.created_lead_id ? "DUPLICATE" : row.status;
                 const existingLeadId = status === "DUPLICATE" ? row.existing_lead_id ?? row.created_lead_id : null;
+                const collegeName = row.normalized_payload?.collegeName ?? row.sanitized_payload?.college_name ?? "";
+                const collegeDegree = row.normalized_payload?.collegeDegree ?? row.sanitized_payload?.college_degree ?? "";
                 return (
                   <tr key={row.id} className="border-b border-[var(--issm-line)]">
                     <td className="px-2 py-3 font-mono text-xs">{row.row_number}</td>
                     <td className="px-2 py-3">{rowLabel(row)}</td>
+                    <td className="max-w-[240px] break-words px-2 py-3 text-xs">
+                      {collegeName || collegeDegree ? (
+                        <>
+                          {collegeName ? <div>{collegeName}</div> : null}
+                          {collegeDegree ? <div className="text-[var(--issm-muted)]">{collegeDegree}</div> : null}
+                        </>
+                      ) : "-"}
+                    </td>
                     <td className="px-2 py-3 text-xs">{counsellorLabel(row, staffNamesById)}</td>
                     <td className="px-2 py-3">
                       <AdmissionsStatusBadge label={status === "DUPLICATE" ? (row.match_reason?.startsWith("AMBIGUOUS_DUPLICATE") ? "Conflicting match" : existingLeadId ? "Existing lead" : "Repeated in file") : displayRowStatus(status)} tone={toneForRowStatus(status)} />
