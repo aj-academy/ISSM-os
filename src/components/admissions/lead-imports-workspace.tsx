@@ -217,6 +217,10 @@ export function AdmissionsLeadImportsWorkspace({
   const requiredMapped =
     usedTargets.has("student_name") || usedTargets.has("first_name");
   const mobileMapped = usedTargets.has("mobile");
+  const unmappedCollegeFields = [
+    !usedTargets.has("college_name") ? "College Name" : null,
+    !usedTargets.has("college_degree") ? "Department / Degree" : null,
+  ].filter((field): field is string => field !== null);
   // Capability-only importers (counsellors) never choose assignment — server forces self.
   const scopedSelfAssignImporter = canBulkImportLeads && !canAssignLeads;
   const assignmentReady =
@@ -507,6 +511,13 @@ export function AdmissionsLeadImportsWorkspace({
                   {mappedCount} mapped · {headers.length} columns
                 </p>
               </div>
+
+              {unmappedCollegeFields.length > 0 ? (
+                <p className="m-0 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-[13px] text-[var(--issm-muted)]" role="status">
+                  <strong className="text-[var(--issm-ink)]">Not mapped: {unmappedCollegeFields.join(", ")}.</strong>{" "}
+                  Map matching file columns or add them to your spreadsheet and upload it again. These fields are optional.
+                </p>
+              ) : null}
 
               <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)]">
                 <div className="hidden grid-cols-[minmax(0,1.1fr)_auto_minmax(0,1.2fr)] gap-3 border-b border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)] sm:grid">
