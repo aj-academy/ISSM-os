@@ -115,8 +115,10 @@ describe("Academic Setup institution-master write migration", () => {
     expect(sql).not.toMatch(/grant\s+delete\s+on\s+table\s+public\.(programmes|batches|sections)/i);
     expect(workspace).toContain("formData.set(\"campusId\", campusId)");
     expect(workspace).toContain("deleteAcademicSetupMasterAction");
-    expect(workspace).toContain("title={`Delete ${recordName}?`}");
-    expect(workspace).toContain('confirmLabel="Delete"');
+    expect(workspace).toContain("title={`Review removal of ${recordName}`}");
+    expect(workspace).toContain("title={`Final confirmation: remove ${recordName}?`}");
+    expect(workspace).toContain('confirmLabel="Review final confirmation"');
+    expect(workspace).toContain('confirmLabel="Confirm Delete"');
     expect(workspace).toContain('label="Delete"');
     expect(workspace).toContain("Deleted Records");
     expect(workspace).toContain("deleted-records");
