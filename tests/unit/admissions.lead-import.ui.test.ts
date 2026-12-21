@@ -52,6 +52,20 @@ describe("admissions lead import UI contracts", () => {
     expect(workspace).not.toMatch(/dummy|mock data|fake lead/i);
   });
 
+  it("makes missing college mappings explicit and shows the imported college and department in review", () => {
+    expect(workspace).toContain('usedTargets.has("college_name")');
+    expect(workspace).toContain('usedTargets.has("college_degree")');
+    expect(workspace).toContain("Not mapped:");
+    expect(workspace).toContain("These fields are optional.");
+    expect(detail).toContain("College / Department");
+    expect(detail).toContain("row.normalized_payload?.collegeName");
+    expect(detail).toContain("row.normalized_payload?.collegeDegree");
+    const service = read("src/server/services/admissions/lead-import.ts");
+    expect(service).toContain('"College Name"');
+    expect(service).toContain('"College Degree / Dept"');
+    expect(service).toContain("sanitized.college_degree ?? normalized.collegeDegree");
+  });
+
   it("exposes the FormData preview API for real upload progress", () => {
     const previewRoute = read("src/app/api/admissions/imports/preview/route.ts");
     expect(previewRoute).toContain("previewLeadImport");

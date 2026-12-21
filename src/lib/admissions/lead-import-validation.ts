@@ -182,15 +182,26 @@ export function validateLeadImportRow(
     row.college ??
     row.feeder_college ??
     row.prior_college ??
+    row.college_name_optional ??
+    row.institution ??
     ""
   ).trim();
   const collegeName = collegeNameRaw ? collegeNameRaw.slice(0, 160) : null;
 
   const collegeDegreeRaw = (
     row.college_degree ??
+    row.college_degree_dept ??
+    row.college_degree_department ??
+    row.degree_dept ??
+    row.degree_department ??
+    row.department_degree ??
+    row.dept_degree ??
     row.degree ??
     row.dept ??
     row.department ??
+    row.departments ??
+    row.college_dept ??
+    row.college_department ??
     row.qualification ??
     ""
   ).trim();
