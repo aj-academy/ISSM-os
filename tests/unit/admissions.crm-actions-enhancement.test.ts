@@ -280,7 +280,7 @@ describe("Lead Activity timeline communication history", () => {
     ).toBe(true);
     const manualSendEntry = entries.find((e) => e.id === "crm-event-ev-wa-sent");
     expect(manualSendEntry, JSON.stringify(entries.filter((e) => e.kind === "crm"))).toMatchObject({
-      title: "WhatsApp sent — manually confirmed",
+      title: "WhatsApp sent - manually confirmed",
       tone: "success",
     });
   });
