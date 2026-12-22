@@ -141,6 +141,10 @@ const applicationOwnershipNotifyPreview =
   vercelEnv === "preview" &&
   ref === "fix/admissions-application-ownership-notify";
 
+// Dedicated external QA branch; preview only, never affects Production build policy.
+const externalQaPreview =
+  vercelEnv === "preview" && ref === "qa/external-testing";
+
 process.exit(
   approvedBranch ||
     integrationPreview ||
@@ -162,7 +166,8 @@ process.exit(
     leadDeletionAccessAuditNotifyPreview ||
     crmActivityPersistenceP0Preview ||
     platformReliabilityPreview ||
-    applicationOwnershipNotifyPreview
+    applicationOwnershipNotifyPreview ||
+    externalQaPreview
     ? 1
     : 0,
 );
