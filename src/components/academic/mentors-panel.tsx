@@ -36,6 +36,8 @@ import {
 
   assignAcademicHouseMentorAction,
 
+  closeAcademicHouseMentorAction,
+
   type MappingActionResult,
 
 } from "@/server/actions/academic-mapping";
@@ -81,6 +83,8 @@ export function MentorsPanel({
 }) {
 
   const [changing, setChanging] = useState<AcademicHouseRecord | null>(null);
+
+  const [endingHouse, setEndingHouse] = useState<AcademicHouseRecord | null>(null);
 
   const [historyHouse, setHistoryHouse] = useState<AcademicHouseRecord | null>(null);
 
@@ -236,6 +240,24 @@ export function MentorsPanel({
 
                 />
 
+                {house.mentor?.assignmentId ? (
+
+                  <AcademicIconAction
+
+                    label={`End mentorship for ${house.name}`}
+
+                    icon="disable"
+
+                    data-action="END_MENTOR"
+
+                    data-record-id={house.id}
+
+                    onClick={() => setEndingHouse(house)}
+
+                  />
+
+                ) : null}
+
                 <AcademicIconAction
 
                   label={`View mentor history for ${house.name}`}
@@ -361,6 +383,20 @@ export function MentorsPanel({
             // Mentor assign action already revalidatePath.
 
           }}
+
+        />
+
+      ) : null}
+
+      {endingHouse && endingHouse.mentor ? (
+
+        <MentorEndDialog
+
+          house={endingHouse}
+
+          onClose={() => setEndingHouse(null)}
+
+          onEnded={() => setEndingHouse(null)}
 
         />
 
@@ -753,6 +789,154 @@ function MentorChangeDialog({
           Reason
 
           <Input name="reason" className="mt-1 h-[34px] text-[13px]" placeholder="Optional" />
+
+        </label>
+
+        {result && !result.ok ? <p className="text-[13px] text-destructive">{result.message}</p> : null}
+
+      </form>
+
+    </AcademicDialog>
+
+  );
+
+}
+
+function MentorEndDialog({
+
+  house,
+
+  onClose,
+
+  onEnded,
+
+}: {
+
+  house: AcademicHouseRecord;
+
+  onClose: () => void;
+
+  onEnded: () => void;
+
+}) {
+
+  const toast = useAcademicToast();
+
+  const [result, formAction, pending] = useActionState(
+
+    async (_prev: MappingActionResult | null, formData: FormData) => {
+
+      const next = await closeAcademicHouseMentorAction(formData);
+
+      if (next.ok) {
+
+        toast.success("Mentorship assignment ended. Faculty profile remains active.");
+
+        onEnded();
+
+      } else {
+
+        toast.error(
+
+          academicFeedbackMessage(next.message, "Unable to end mentorship. Please try again."),
+
+        );
+
+      }
+
+      return next;
+
+    },
+
+    null,
+
+  );
+
+  return (
+
+    <AcademicDialog
+
+      title={`End mentorship · ${house.name}`}
+
+      size="sm"
+
+      onClose={onClose}
+
+      footer={
+
+        <>
+
+          <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
+
+            Cancel
+
+          </Button>
+
+          <Button
+
+            type="submit"
+
+            size="compact"
+
+            form="mentor-end-form"
+
+            disabled={pending}
+
+            loading={pending}
+
+            loadingLabel="Ending..."
+
+            className="border-amber-300 bg-amber-600 text-white hover:bg-amber-700"
+
+          >
+
+            End Mentorship
+
+          </Button>
+
+        </>
+
+      }
+
+    >
+
+      <form id="mentor-end-form" action={formAction} className="space-y-3">
+
+        <input type="hidden" name="assignmentId" value={house.mentor?.assignmentId ?? ""} />
+
+        <input type="hidden" name="campusId" value={house.campusId} />
+
+        <p className="text-[13px] text-[var(--issm-ink)]">
+
+          End the mentorship assignment for{" "}
+
+          <span className="font-medium">{house.mentor?.facultyName ?? "this mentor"}</span> on{" "}
+
+          <span className="font-medium">{house.name}</span> ({house.campusName}).
+
+        </p>
+
+        <p className="text-[12px] text-[var(--issm-muted)]">
+
+          The faculty profile, login account, and all other teaching or class teacher assignments
+
+          remain active. History is preserved.
+
+        </p>
+
+        <label className="block text-[13px] font-medium text-[var(--issm-ink)]">
+
+          Reason
+
+          <Input
+
+            name="reason"
+
+            className="mt-1 h-[34px] text-[13px]"
+
+            placeholder="Optional reason for ending mentorship"
+
+          />
 
         </label>
 

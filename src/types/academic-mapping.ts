@@ -50,6 +50,7 @@ export type FacultyAssignment = {
   batch_id: string;
   semester_id: string;
   section_id: string;
+  specialization_id?: string | null;
   status: AssignmentStatus;
   effective_from: string;
   effective_to: string | null;

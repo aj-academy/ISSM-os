@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AcademicsLargeModal } from "@/components/academic/academic-dialog";
 import { StudentAcademicRecordView } from "@/components/academic/student-academic-record-view";
+import { Button } from "@/components/ui/button";
 import {
   StudentProfileDetailView,
   type StudentProfileSection,
@@ -188,9 +189,11 @@ export function StudentProfileActionModal({
 export function FacultyProfileActionModal({
   facultyId,
   onClose,
+  onEditAssignments,
 }: {
   facultyId: string;
   onClose: () => void;
+  onEditAssignments?: (facultyId: string, facultyName: string) => void;
 }) {
   const { loading, error, data, retry } = useModalLoad(facultyId, loadFacultyProfileModalAction);
   const row = data?.ok ? data.data.faculty : null;
@@ -203,6 +206,22 @@ export function FacultyProfileActionModal({
       loading={loading}
       error={error}
       onRetry={retry}
+      footer={
+        <>
+          <Button type="button" size="compact" variant="outline" onClick={onClose}>
+            Close
+          </Button>
+          {row && onEditAssignments ? (
+            <Button
+              type="button"
+              size="compact"
+              onClick={() => onEditAssignments(row.id, row.full_name)}
+            >
+              Edit Assignments
+            </Button>
+          ) : null}
+        </>
+      }
     >
       {row ? (
         <div className="grid gap-3 text-sm sm:grid-cols-2">

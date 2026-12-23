@@ -1356,6 +1356,90 @@ type SoftDeleteRpcPayload = {
   preserved_attendance_sessions?: number;
 };
 
+export type AcademicSetupDeleteBlockerDetails = {
+  facultyAssignments: Array<{
+    id: string;
+    facultyProfileId?: string | null;
+    facultyName: string;
+    employeeId?: string | null;
+    programmeName?: string | null;
+    academicYearName?: string | null;
+    batchName?: string | null;
+    semesterName?: string | null;
+    sectionName?: string | null;
+    subjectName?: string | null;
+    status?: string | null;
+    effectiveFrom?: string | null;
+  }>;
+  classTeacherAssignments: Array<{
+    id: string;
+    facultyUserId?: string | null;
+    facultyProfileId?: string | null;
+    facultyName: string;
+    employeeId?: string | null;
+    programmeName?: string | null;
+    academicYearName?: string | null;
+    batchName?: string | null;
+    semesterName?: string | null;
+    sectionName?: string | null;
+    sectionId?: string | null;
+    status?: string | null;
+    effectiveFrom?: string | null;
+  }>;
+  assessments: Array<{
+    id: string;
+    title: string;
+    programmeName?: string | null;
+    academicYearName?: string | null;
+    batchName?: string | null;
+    semesterName?: string | null;
+    sectionName?: string | null;
+    subjectName?: string | null;
+    status?: string | null;
+    marksCount?: number;
+  }>;
+  timetableEntries: Array<{
+    id: string;
+    dayOrDate?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    facultyName?: string | null;
+    programmeName?: string | null;
+    semesterName?: string | null;
+    sectionName?: string | null;
+    subjectName?: string | null;
+    status?: string | null;
+  }>;
+  teachingMaterials: Array<{
+    id: string;
+    title: string;
+    programmeName?: string | null;
+    semesterName?: string | null;
+    subjectName?: string | null;
+    status?: string | null;
+  }>;
+  studentEnrolments: Array<{
+    id: string;
+    studentName: string;
+    registerNumber?: string | null;
+    programmeName?: string | null;
+    semesterName?: string | null;
+    sectionName?: string | null;
+    status?: string | null;
+  }>;
+  houseStudents: Array<{
+    id: string;
+    studentName: string;
+    registerNumber?: string | null;
+  }>;
+  houseMentors: Array<{
+    id: string;
+    facultyName: string;
+    employeeId?: string | null;
+    effectiveFrom?: string | null;
+  }>;
+};
+
 export type AcademicSetupDeleteImpact = {
   entity: string;
   id: string;
@@ -1389,6 +1473,7 @@ export type AcademicSetupDeleteImpact = {
     houseStudents: number;
     houseMentors: number;
   };
+  blockerDetails?: AcademicSetupDeleteBlockerDetails;
 };
 
 /** Read-only campus-scoped delete impact preview via SECURITY DEFINER RPC. */
