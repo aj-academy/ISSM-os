@@ -13,6 +13,7 @@ import {
   createSubject,
   deleteAcademicSetupMaster,
   linkProgrammeToAcademicYear,
+  previewAcademicSetupDeleteImpact,
   restoreAcademicSetupMaster,
   setAcademicYearStatus,
   setBatchStatus,
@@ -28,6 +29,7 @@ import {
   updateSemester,
   updateSpecialization,
   updateSubject,
+  type AcademicSetupDeleteImpact,
   type DeletableAcademicTab,
 } from "@/server/services/academic-masters/write";
 import { archiveProvenDummyProgrammes } from "@/server/services/academic-masters/client-programme-cleanup";
@@ -178,6 +180,39 @@ export async function setSpecializationStatusAction(formData: FormData) {
   return run("Specialization status updated.", () =>
     setSpecializationStatus(formObject(formData)),
   );
+}
+
+export type DeleteImpactActionResult =
+  | { ok: true; impact: AcademicSetupDeleteImpact }
+  | { ok: false; message: string };
+
+export async function previewAcademicSetupDeleteImpactAction(
+  formData: FormData,
+): Promise<DeleteImpactActionResult> {
+  const tab = String(formData.get("tab") ?? "") as DeletableAcademicTab | "houses";
+  const allowed: Array<DeletableAcademicTab | "houses"> = [
+    "programmes",
+    "academic-years",
+    "batches",
+    "semesters",
+    "sections",
+    "subjects",
+    "specializations",
+    "houses",
+  ];
+  if (!allowed.includes(tab)) {
+    return { ok: false, message: "Unsupported Academic Setup delete target." };
+  }
+  try {
+    const impact = await previewAcademicSetupDeleteImpact(tab, formObject(formData));
+    return { ok: true, impact };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Academic setup delete impact preview failed", { tab });
+    }
+    return { ok: false, message: safe.message };
+  }
 }
 
 export async function deleteAcademicSetupMasterAction(formData: FormData) {

@@ -1353,7 +1353,78 @@ type SoftDeleteRpcPayload = {
   name?: string;
   entity?: string;
   deleted_at?: string;
+  preserved_attendance_sessions?: number;
 };
+
+export type AcademicSetupDeleteImpact = {
+  entity: string;
+  id: string;
+  name: string;
+  campusId: string;
+  campusName: string;
+  shared: boolean;
+  canDelete: boolean;
+  willArchive: {
+    programmes: number;
+    academicYears: number;
+    batches: number;
+    sections: number;
+    semesters: number;
+    subjects: number;
+    specializations: number;
+    houses: number;
+  };
+  preserved: {
+    attendanceSessions: number;
+  };
+  blockers: {
+    studentEnrolments: number;
+    facultyAssignments: number;
+    classTeacherAssignments: number;
+    assessments: number;
+    assessmentMarks: number;
+    teachingMaterials: number;
+    timetableEntries: number;
+    admissionHandovers: number;
+    houseStudents: number;
+    houseMentors: number;
+  };
+};
+
+/** Read-only campus-scoped delete impact preview via SECURITY DEFINER RPC. */
+export async function previewAcademicSetupDeleteImpact(
+  tab: DeletableAcademicTab | "houses",
+  input: unknown,
+): Promise<AcademicSetupDeleteImpact> {
+  await requireManager();
+  const data = parseOrThrow(deleteMasterInputSchema, input);
+  const campus = await resolveSetupCampus(readClientCampusId(input));
+  const entity = tab === "houses" ? "HOUSE" : DELETE_ENTITY_BY_TAB[tab];
+  const supabase = await createAuthenticatedServerClient();
+  const { data: rpcResult, error } = await supabase.rpc(
+    "preview_academic_setup_delete_impact",
+    {
+      p_entity: entity,
+      p_id: data.id,
+      p_campus_id: campus.id,
+    },
+  );
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Delete impact preview could not be loaded for this campus.",
+    );
+  }
+  if (!rpcResult || typeof rpcResult !== "object") {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Delete impact preview returned an invalid response.",
+    );
+  }
+  return rpcResult as AcademicSetupDeleteImpact;
+}
 
 /** Recoverable soft-delete via SECURITY DEFINER RPC (no table DELETE grant). */
 export async function deleteAcademicSetupMaster(

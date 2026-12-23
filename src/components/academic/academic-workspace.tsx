@@ -64,7 +64,9 @@ import {
 } from "@/components/admissions/ui";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { Button } from "@/components/ui/button";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { SelectField } from "@/components/academic/fields";
+import type { AcademicSetupDeleteImpact } from "@/server/services/academic-masters/write";
 import {
   createAcademicYearAction,
   createBatchAction,
@@ -73,6 +75,7 @@ import {
   createSemesterAction,
   createSpecializationAction,
   createSubjectAction,
+  previewAcademicSetupDeleteImpactAction,
   linkProgrammeAcademicYearAction,
   deleteAcademicSetupMasterAction,
   setAcademicYearStatusAction,
@@ -1770,6 +1773,9 @@ function StatusButton({
   const { ask } = useGuardedMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [finalConfirmOpen, setFinalConfirmOpen] = useState(false);
+  const [impact, setImpact] = useState<AcademicSetupDeleteImpact | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState<string | null>(null);
   const [transitionPending, startActionTransition] = useTransition();
   const [result, formAction, actionPending] = useActionState(
     async (_prev: MasterActionResult | null, formData: FormData) => {
@@ -1854,23 +1860,135 @@ function StatusButton({
         data-record-id={id}
         disabled={pending}
         onClick={() => {
-          if (!pending) setConfirmOpen(true);
+          if (pending) return;
+          if (!campusId) {
+            toast.error("Select a campus before deleting this Academic Setup record.");
+            return;
+          }
+          setImpact(null);
+          setImpactError(null);
+          setImpactLoading(true);
+          setConfirmOpen(true);
+          const fd = new FormData();
+          fd.set("tab", tab);
+          fd.set("id", id);
+          fd.set("campusId", campusId);
+          void previewAcademicSetupDeleteImpactAction(fd)
+            .then((res) => {
+              if (res.ok) {
+                setImpact(res.impact);
+              } else {
+                setImpactError(res.message);
+              }
+            })
+            .catch(() => {
+              setImpactError("Delete impact preview could not be loaded.");
+            })
+            .finally(() => {
+              setImpactLoading(false);
+            });
         }}
       />
       {confirmOpen ? (
         <AcademicConfirmDialog
           title={`Review removal of ${recordName}`}
-          message={`You are about to remove this ${TAB_LABELS[tab]} record from active use in the selected campus only. Related academic setup records may also be hidden or archived. Existing students, faculty assignments, attendance, assessments and teaching materials can prevent removal. No records in the other campus will be removed. This action can be reversed from Deleted Records. Continue to the final confirmation?`}
+          message={
+            impact
+              ? `Review the campus-scoped impact in ${impact.campusName} before continuing. Other campuses will not be affected, and this removal can be reversed from Deleted Records.`
+              : `Checking campus-scoped impact for ${recordName}. Other campuses will not be affected, and recoverable archival never deletes protected academic history.`
+          }
           confirmLabel="Review final confirmation"
           pending={pending}
+          confirmDisabled={impactLoading || !impact || !impact.canDelete}
           onClose={() => { if (!pending) setConfirmOpen(false); }}
-          onConfirm={() => { if (!pending) { setConfirmOpen(false); setFinalConfirmOpen(true); } }}
-        />
+          onConfirm={() => { if (!pending && impact?.canDelete) { setConfirmOpen(false); setFinalConfirmOpen(true); } }}
+        >
+          <div className="mt-3 space-y-2.5 text-[12px]">
+            {impactLoading ? (
+              <IssmLoader variant="inline" label="Loading campus impact counts…" />
+            ) : impactError ? (
+              <p className="rounded-md border border-[var(--issm-danger)]/30 bg-[var(--issm-danger-soft)] px-2.5 py-2 text-[var(--issm-danger)]">
+                {impactError}
+              </p>
+            ) : impact ? (
+              <>
+                <div className="rounded-md border border-[var(--issm-line)] bg-[#f8fafc] p-2.5">
+                  <p className="font-semibold text-[var(--issm-ink)]">
+                    Will be hidden / archived in {impact.campusName} only:
+                  </p>
+                  <ul className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[var(--issm-muted)]">
+                    <li>Programmes: <strong className="text-[var(--issm-ink)]">{impact.willArchive.programmes}</strong></li>
+                    <li>Batches: <strong className="text-[var(--issm-ink)]">{impact.willArchive.batches}</strong></li>
+                    <li>Sections: <strong className="text-[var(--issm-ink)]">{impact.willArchive.sections}</strong></li>
+                    <li>Semesters: <strong className="text-[var(--issm-ink)]">{impact.willArchive.semesters}</strong></li>
+                    <li>Subjects: <strong className="text-[var(--issm-ink)]">{impact.willArchive.subjects}</strong></li>
+                    <li>Specializations: <strong className="text-[var(--issm-ink)]">{impact.willArchive.specializations}</strong></li>
+                    {impact.willArchive.academicYears > 0 ? (
+                      <li>Academic years: <strong className="text-[var(--issm-ink)]">{impact.willArchive.academicYears}</strong></li>
+                    ) : null}
+                  </ul>
+                </div>
+
+                <div className="rounded-md border border-emerald-200 bg-emerald-50/70 p-2.5 text-emerald-950">
+                  <p className="font-semibold">Preserved historical records (never deleted):</p>
+                  <p className="mt-0.5">
+                    Historical attendance sessions preserved:{" "}
+                    <strong>{impact.preserved.attendanceSessions}</strong>. Historical reports
+                    remain accessible to authorized staff, and no records in any other campus are
+                    modified.
+                  </p>
+                </div>
+
+                {!impact.canDelete ? (
+                  <div className="rounded-md border border-[var(--issm-danger)]/30 bg-[var(--issm-danger-soft)] p-2.5 text-[var(--issm-danger)]">
+                    <p className="font-semibold">
+                      Deletion is blocked until these active dependencies are cleared:
+                    </p>
+                    <ul className="mt-1 space-y-0.5">
+                      {impact.blockers.studentEnrolments > 0 ? (
+                        <li>• Student enrolments: <strong>{impact.blockers.studentEnrolments}</strong></li>
+                      ) : null}
+                      {impact.blockers.facultyAssignments > 0 ? (
+                        <li>• Active faculty assignments: <strong>{impact.blockers.facultyAssignments}</strong></li>
+                      ) : null}
+                      {impact.blockers.classTeacherAssignments > 0 ? (
+                        <li>• Active class teacher assignments: <strong>{impact.blockers.classTeacherAssignments}</strong></li>
+                      ) : null}
+                      {impact.blockers.assessments > 0 ? (
+                        <li>
+                          • Assessments: <strong>{impact.blockers.assessments}</strong>
+                          {impact.blockers.assessmentMarks > 0
+                            ? ` (with ${impact.blockers.assessmentMarks} recorded marks)`
+                            : ""}
+                        </li>
+                      ) : null}
+                      {impact.blockers.teachingMaterials > 0 ? (
+                        <li>• Teaching materials: <strong>{impact.blockers.teachingMaterials}</strong></li>
+                      ) : null}
+                      {impact.blockers.timetableEntries > 0 ? (
+                        <li>• Active timetable entries: <strong>{impact.blockers.timetableEntries}</strong></li>
+                      ) : null}
+                      {impact.blockers.admissionHandovers > 0 ? (
+                        <li>• Admissions handovers: <strong>{impact.blockers.admissionHandovers}</strong></li>
+                      ) : null}
+                    </ul>
+                  </div>
+                ) : (
+                  <p className="text-[var(--issm-muted)]">
+                    No blocking enrolments, faculty assignments, assessments, marks, teaching
+                    materials, timetable entries, or admissions handovers were found in{" "}
+                    {impact.campusName}.
+                  </p>
+                )}
+              </>
+            ) : null}
+          </div>
+        </AcademicConfirmDialog>
       ) : null}
       {finalConfirmOpen ? (
         <AcademicConfirmDialog
           title={`Final confirmation: remove ${recordName}?`}
-          message={`This will remove ${recordName} from the selected campus and may also remove its related setup records from active use there. The other campus remains unchanged. This is recoverable through Deleted Records. If active academic records depend on it, the system will stop the deletion. Do you want to proceed?`}
+          message={`This will archive ${recordName} and its related setup records from active use in ${impact?.campusName ?? "the selected campus"} only. ${impact?.preserved.attendanceSessions ? `${impact.preserved.attendanceSessions} historical attendance session(s) will remain preserved and viewable in reports. ` : ""}The other campus remains unchanged, and you can restore these records later from Deleted Records. Do you want to proceed?`}
           confirmLabel="Confirm Delete"
           destructive
           pending={pending}
