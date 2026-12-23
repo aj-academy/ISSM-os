@@ -345,24 +345,56 @@ export async function createFacultyAssignment(input: unknown, requestedInstituti
   });
   assertAssignmentHierarchy(institutionId, refs);
 
-  const { data, error } = await supabase
+  const insertPayload: Record<string, unknown> = {
+    institution_id: institutionId,
+    faculty_profile_id: parsed.data.facultyProfileId,
+    subject_id: parsed.data.subjectId,
+    programme_id: parsed.data.programmeId,
+    batch_id: parsed.data.batchId,
+    semester_id: parsed.data.semesterId,
+    section_id: parsed.data.sectionId,
+    status: "ACTIVE",
+    effective_from: parsed.data.effectiveFrom,
+    effective_to: parsed.data.effectiveTo ?? null,
+    change_reason: parsed.data.changeReason,
+    created_by: session.user.id,
+  };
+  if (parsed.data.specializationId) {
+    const { data: spec } = await supabase
+      .from("specializations")
+      .select("id, programme_id, institution_id")
+      .eq("id", parsed.data.specializationId)
+      .maybeSingle();
+    if (
+      !spec ||
+      spec.institution_id !== institutionId ||
+      spec.programme_id !== parsed.data.programmeId
+    ) {
+      throw new AppError(
+        "VALIDATION_ERROR",
+        "Selected specialization does not belong to the chosen programme.",
+      );
+    }
+    insertPayload.specialization_id = parsed.data.specializationId;
+  }
+
+  let { data, error } = await supabase
     .from("faculty_assignments")
-    .insert({
-      institution_id: institutionId,
-      faculty_profile_id: parsed.data.facultyProfileId,
-      subject_id: parsed.data.subjectId,
-      programme_id: parsed.data.programmeId,
-      batch_id: parsed.data.batchId,
-      semester_id: parsed.data.semesterId,
-      section_id: parsed.data.sectionId,
-      status: "ACTIVE",
-      effective_from: parsed.data.effectiveFrom,
-      effective_to: parsed.data.effectiveTo ?? null,
-      change_reason: parsed.data.changeReason,
-      created_by: session.user.id,
-    })
+    .insert(insertPayload)
     .select("*")
     .single();
+  if (
+    error &&
+    insertPayload.specialization_id &&
+    (error.code === "42703" || /specialization_id/i.test(error.message ?? ""))
+  ) {
+    delete insertPayload.specialization_id;
+    ({ data, error } = await supabase
+      .from("faculty_assignments")
+      .insert(insertPayload)
+      .select("*")
+      .single());
+  }
   if (error) {
     if (error.code === "23505") {
       throw new AppError("CONFLICT", "This exact active faculty assignment already exists.");

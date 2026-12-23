@@ -61,6 +61,7 @@ export const assignmentInputSchema = z
     batchId: uuidField,
     semesterId: uuidField,
     sectionId: uuidField,
+    specializationId: optionalUuid,
     effectiveFrom: z.string().min(1, "Effective start date is required."),
     effectiveTo: optionalDateString,
     changeReason: optionalReasonString,
@@ -109,6 +110,13 @@ export const reactivateAssignmentSchema = z.object({
       return next.length === 0 ? undefined : next;
     }),
   changeReason: optionalReasonString,
+});
+
+export const closeResponsibilitySchema = z.object({
+  assignmentId: uuidField,
+  campusId: optionalUuid,
+  effectiveTo: optionalDateString,
+  reason: optionalReasonString,
 });
 
 export const coordinatorScopeInputSchema = z

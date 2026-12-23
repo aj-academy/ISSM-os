@@ -205,6 +205,18 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
   if (message.includes("SECTION_NOT_FOUND")) {
     throw new AppError("FORBIDDEN", "That section is not available on your campus.");
   }
+  if (message.includes("CLASS_TEACHER_ASSIGNMENT_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "That class teacher assignment was not found.");
+  }
+  if (message.includes("MENTOR_ASSIGNMENT_NOT_FOUND")) {
+    throw new AppError("NOT_FOUND", "That mentor assignment was not found.");
+  }
+  if (message.includes("DATA_CLASS_FORBIDDEN")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "This change was blocked by TEST/REAL data isolation.",
+    );
+  }
   if (message.includes("FACULTY_NOT_ACADEMICS")) {
     throw new AppError("VALIDATION_ERROR", "Choose an Academics faculty member on this campus.");
   }
@@ -657,6 +669,35 @@ export async function assignAcademicHouseMentor(input: {
   return { id: assignmentId };
 }
 
+/** Independently end an active house mentor assignment without affecting faculty profile or other assignments. */
+export async function closeAcademicHouseMentor(input: {
+  assignmentId: string;
+  effectiveTo?: string | null;
+  reason?: string | null;
+  clientCampusId?: string | null;
+}) {
+  if (!input.assignmentId?.trim()) {
+    throw new AppError("VALIDATION_ERROR", "Select a mentor assignment to close.");
+  }
+  const { campus } = await requireManager(input.clientCampusId);
+  const supabase = await createAuthenticatedServerClient();
+  const effectiveToIso = input.effectiveTo?.trim()
+    ? new Date(
+        /^\d{4}-\d{2}-\d{2}$/.test(input.effectiveTo.trim())
+          ? `${input.effectiveTo.trim()}T23:59:59.000Z`
+          : input.effectiveTo.trim(),
+      ).toISOString()
+    : new Date().toISOString();
+  const { data, error } = await supabase.rpc("close_academic_house_mentor", {
+    p_assignment_id: input.assignmentId.trim(),
+    p_campus_id: campus.id,
+    p_effective_to: effectiveToIso,
+    p_reason: input.reason?.trim() || null,
+  });
+  if (error) throwDb(error, "close_academic_house_mentor failed");
+  return data as { ok: boolean; id: string; status: "CLOSED"; effective_to: string };
+}
+
 export async function listCampusAcademicsFaculty(): Promise<CampusFacultyOption[]> {
   const { session, campus } = await requireReader();
   const supabase = await createAuthenticatedServerClient();
@@ -812,6 +853,35 @@ export async function assignSectionClassTeacher(input: {
     // Notification failures must not roll back class-teacher assignment.
   }
   return { id: assignmentId };
+}
+
+/** Independently close an active class teacher assignment without affecting faculty profile or other assignments. */
+export async function closeSectionClassTeacher(input: {
+  assignmentId: string;
+  effectiveTo?: string | null;
+  reason?: string | null;
+  clientCampusId?: string | null;
+}) {
+  if (!input.assignmentId?.trim()) {
+    throw new AppError("VALIDATION_ERROR", "Select a class teacher assignment to close.");
+  }
+  const { campus } = await requireManager(input.clientCampusId);
+  const supabase = await createAuthenticatedServerClient();
+  const effectiveToIso = input.effectiveTo?.trim()
+    ? new Date(
+        /^\d{4}-\d{2}-\d{2}$/.test(input.effectiveTo.trim())
+          ? `${input.effectiveTo.trim()}T23:59:59.000Z`
+          : input.effectiveTo.trim(),
+      ).toISOString()
+    : new Date().toISOString();
+  const { data, error } = await supabase.rpc("close_section_class_teacher", {
+    p_assignment_id: input.assignmentId.trim(),
+    p_campus_id: campus.id,
+    p_effective_to: effectiveToIso,
+    p_reason: input.reason?.trim() || null,
+  });
+  if (error) throwDb(error, "close_section_class_teacher failed");
+  return data as { ok: boolean; id: string; status: "CLOSED"; effective_to: string };
 }
 
 export async function assignStudentAcademicHouse(input: {

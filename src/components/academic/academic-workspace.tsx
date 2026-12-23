@@ -63,6 +63,7 @@ import {
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
+import { DeleteImpactPreviewDetails } from "@/components/academic/delete-impact-preview-details";
 import { Button } from "@/components/ui/button";
 import { IssmLoader } from "@/components/ux/issm-loader";
 import { SelectField } from "@/components/academic/fields";
@@ -1911,76 +1912,7 @@ function StatusButton({
                 {impactError}
               </p>
             ) : impact ? (
-              <>
-                <div className="rounded-md border border-[var(--issm-line)] bg-[#f8fafc] p-2.5">
-                  <p className="font-semibold text-[var(--issm-ink)]">
-                    Will be hidden / archived in {impact.campusName} only:
-                  </p>
-                  <ul className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[var(--issm-muted)]">
-                    <li>Programmes: <strong className="text-[var(--issm-ink)]">{impact.willArchive.programmes}</strong></li>
-                    <li>Batches: <strong className="text-[var(--issm-ink)]">{impact.willArchive.batches}</strong></li>
-                    <li>Sections: <strong className="text-[var(--issm-ink)]">{impact.willArchive.sections}</strong></li>
-                    <li>Semesters: <strong className="text-[var(--issm-ink)]">{impact.willArchive.semesters}</strong></li>
-                    <li>Subjects: <strong className="text-[var(--issm-ink)]">{impact.willArchive.subjects}</strong></li>
-                    <li>Specializations: <strong className="text-[var(--issm-ink)]">{impact.willArchive.specializations}</strong></li>
-                    {impact.willArchive.academicYears > 0 ? (
-                      <li>Academic years: <strong className="text-[var(--issm-ink)]">{impact.willArchive.academicYears}</strong></li>
-                    ) : null}
-                  </ul>
-                </div>
-
-                <div className="rounded-md border border-emerald-200 bg-emerald-50/70 p-2.5 text-emerald-950">
-                  <p className="font-semibold">Preserved historical records (never deleted):</p>
-                  <p className="mt-0.5">
-                    Historical attendance sessions preserved:{" "}
-                    <strong>{impact.preserved.attendanceSessions}</strong>. Historical reports
-                    remain accessible to authorized staff, and no records in any other campus are
-                    modified.
-                  </p>
-                </div>
-
-                {!impact.canDelete ? (
-                  <div className="rounded-md border border-[var(--issm-danger)]/30 bg-[var(--issm-danger-soft)] p-2.5 text-[var(--issm-danger)]">
-                    <p className="font-semibold">
-                      Deletion is blocked until these active dependencies are cleared:
-                    </p>
-                    <ul className="mt-1 space-y-0.5">
-                      {impact.blockers.studentEnrolments > 0 ? (
-                        <li>• Student enrolments: <strong>{impact.blockers.studentEnrolments}</strong></li>
-                      ) : null}
-                      {impact.blockers.facultyAssignments > 0 ? (
-                        <li>• Active faculty assignments: <strong>{impact.blockers.facultyAssignments}</strong></li>
-                      ) : null}
-                      {impact.blockers.classTeacherAssignments > 0 ? (
-                        <li>• Active class teacher assignments: <strong>{impact.blockers.classTeacherAssignments}</strong></li>
-                      ) : null}
-                      {impact.blockers.assessments > 0 ? (
-                        <li>
-                          • Assessments: <strong>{impact.blockers.assessments}</strong>
-                          {impact.blockers.assessmentMarks > 0
-                            ? ` (with ${impact.blockers.assessmentMarks} recorded marks)`
-                            : ""}
-                        </li>
-                      ) : null}
-                      {impact.blockers.teachingMaterials > 0 ? (
-                        <li>• Teaching materials: <strong>{impact.blockers.teachingMaterials}</strong></li>
-                      ) : null}
-                      {impact.blockers.timetableEntries > 0 ? (
-                        <li>• Active timetable entries: <strong>{impact.blockers.timetableEntries}</strong></li>
-                      ) : null}
-                      {impact.blockers.admissionHandovers > 0 ? (
-                        <li>• Admissions handovers: <strong>{impact.blockers.admissionHandovers}</strong></li>
-                      ) : null}
-                    </ul>
-                  </div>
-                ) : (
-                  <p className="text-[var(--issm-muted)]">
-                    No blocking enrolments, faculty assignments, assessments, marks, teaching
-                    materials, timetable entries, or admissions handovers were found in{" "}
-                    {impact.campusName}.
-                  </p>
-                )}
-              </>
+              <DeleteImpactPreviewDetails impact={impact} />
             ) : null}
           </div>
         </AcademicConfirmDialog>
