@@ -773,6 +773,33 @@ export const admissionLeadUpdateSchema = admissionLeadInputSchema.and(
   z.object({ id: z.string().uuid("Select a valid lead.") }).strict(),
 );
 
+/** Lead Details edit — contact and academic fields only. Assignment, source, and status stay on dedicated workflows. */
+export const admissionLeadDetailsUpdateSchema = z
+  .object({
+    id: z.string().uuid("Select a valid lead."),
+    firstName: requiredTrimmed(MAX_PERSON_NAME, "First name"),
+    lastName: z
+      .string()
+      .optional()
+      .nullable()
+      .transform((value) => {
+        const next = typeof value === "string" ? value.trim() : "";
+        return next.length === 0 ? "-" : next;
+      })
+      .refine((value) => value.length <= MAX_PERSON_NAME, "Last name is too long."),
+    email: optionalEmailSchema,
+    mobile: mobileSchema,
+    alternateMobile: optionalTrimmed(MAX_MOBILE).refine(
+      (value) => value === null || /^[+]?[\d\s()-]{8,20}$/.test(value),
+      "Enter a valid alternate mobile number.",
+    ),
+    programmeId: optionalUuid,
+    admissionProgramOfferingId: optionalUuid,
+    collegeName: optionalTrimmed(160),
+    collegeDegree: optionalTrimmed(80),
+  })
+  .strict();
+
 export const admissionLeadStatusSchema = z
   .object({
     id: z.string().uuid("Select a valid lead."),

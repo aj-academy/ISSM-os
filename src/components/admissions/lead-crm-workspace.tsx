@@ -68,6 +68,7 @@ import {
 } from "@/components/admissions/lead-admission-journey-preview";
 import { LeadCommunicationComposerShell } from "@/components/admissions/lead-communication-composer-shell";
 import { LeadAssignDialog } from "@/components/admissions/lead-assign-dialog";
+import { EditLeadModal } from "@/components/admissions/edit-lead-modal";
 import {
   buildSourceIntelligenceView,
   type SourcePrimaryChangeEntry,
@@ -1672,6 +1673,7 @@ export function LeadCrmWorkspace({
   const [whatsAppComposerOpen, setWhatsAppComposerOpen] = useState(false);
   const [templateWhatsAppOpen, setTemplateWhatsAppOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const { report } = useGuardedMutation();
   // Keep 0 through hydration; set real clock after mount for overdue labels only.
   const [nowMs, setNowMs] = useState(0);
@@ -1737,6 +1739,7 @@ export function LeadCrmWorkspace({
   const canAddFollowup = canManageLeads && !leadIsTerminal;
   const canLogCall = canManageLeads;
   const canCreateTask = canManageLeads;
+  const canEditLead = canManageLeads && lead.status !== "CONVERTED";
   const canChangeStatus =
     canManageLeads && lead.status !== "CONVERTED" && allowedStatuses.length > 0;
   const canAssign = Boolean(canAssignLeads) && lead.status !== "CONVERTED";
@@ -1878,6 +1881,13 @@ export function LeadCrmWorkspace({
   const nextActionOverdue = nextActionAt ? new Date(nextActionAt).getTime() < nowMs : false;
 
   const moreItems: Array<{ key: string; label: string; onSelect?: () => void; href?: string }> = [];
+  if (canEditLead) {
+    moreItems.push({
+      key: "edit-lead",
+      label: "Edit Lead",
+      onSelect: () => setEditOpen(true),
+    });
+  }
   if (canLogCall) {
     moreItems.push({
       key: "log-call",
@@ -3231,6 +3241,21 @@ export function LeadCrmWorkspace({
             leadLabel: `${admissionLeadDisplayName(lead)} · ${lead.lead_number}`,
             currentOwnerId: lead.assigned_to_user_id ?? null,
             currentOwnerName: lead.assigned_to_name ?? null,
+          }}
+        />
+      ) : null}
+      {editOpen ? (
+        <EditLeadModal
+          open={editOpen}
+          lead={lead}
+          institutionId={institutionId}
+          onClose={() => setEditOpen(false)}
+          onSaved={(result) => {
+            if (result.ok && result.delta?.lead) {
+              setLead(result.delta.lead);
+            }
+            applyCrmDelta(result.ok ? result.delta : undefined);
+            report(result);
           }}
         />
       ) : null}
