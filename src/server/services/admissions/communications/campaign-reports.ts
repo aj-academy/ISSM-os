@@ -68,6 +68,12 @@ export async function getCampaignReport(input: {
   const offset = (page - 1) * CAMPAIGN_REPORT_PAGE_SIZE;
   const table = input.channel === "EMAIL" ? "admission_email_campaigns" : "admission_whatsapp_campaigns";
   const supabase = await createAuthenticatedServerClient();
+  if (input.channel === "EMAIL") {
+    const { reconcileEmailCampaignProgress } = await import(
+      "@/server/services/admissions/communications/email-campaigns"
+    );
+    await reconcileEmailCampaignProgress(input.campaignId);
+  }
   const { data: campaign, error } = await supabase
     .from(table)
     .select("id, name, status, selected_count, eligible_count, queued_count")

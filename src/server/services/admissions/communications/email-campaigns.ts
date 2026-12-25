@@ -11,6 +11,8 @@ import {
   canResumeEmailCampaign,
   emailCampaignJobIdempotencyKey,
   nextEmailCampaignStatusAfterEnqueue,
+  nextEmailCampaignStatusAfterJobs,
+  summarizeEmailCampaignJobs,
 } from "@/lib/admissions/communications/email-campaign-policy";
 import { renderTemplate } from "@/lib/admissions/communications/policy";
 import {
@@ -128,7 +130,97 @@ export async function listEmailCampaigns(): Promise<EmailCampaignRow[]> {
     logger.error("listEmailCampaigns failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR", "Unable to load email campaigns.");
   }
-  return (data ?? []) as EmailCampaignRow[];
+  const rows = (data ?? []) as EmailCampaignRow[];
+  const reconciled = await Promise.all(
+    rows.map(async (row) => {
+      if (!["QUEUING", "SENDING", "SCHEDULED"].includes(String(row.status))) return row;
+      const next = await reconcileEmailCampaignProgress(String(row.id));
+      return next ? { ...row, status: next.status, queued_count: next.queued_count } : row;
+    }),
+  );
+  return reconciled;
+}
+
+async function loadEmailCampaignJobs(campaignId: string, institutionId: string) {
+  const service = createServiceRoleClient();
+  const jobs: Array<{ status: string; nextAttemptAt: string | null }> = [];
+  const pageSize = 1000;
+  for (let offset = 0; offset < 20000; offset += pageSize) {
+    const { data, error } = await service
+      .from("admission_communication_jobs")
+      .select("status, next_attempt_at")
+      .eq("institution_id", institutionId)
+      .eq("channel", "EMAIL")
+      .like("idempotency_key", `email-campaign:${campaignId}:%`)
+      .order("created_at", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      logger.error("loadEmailCampaignJobs failed", { code: error.code });
+      return null;
+    }
+    for (const row of data ?? []) {
+      jobs.push({
+        status: String(row.status ?? ""),
+        nextAttemptAt: (row.next_attempt_at as string | null) ?? null,
+      });
+    }
+    if ((data ?? []).length < pageSize) break;
+  }
+  return jobs;
+}
+
+export async function reconcileEmailCampaignProgress(campaignId: string): Promise<{
+  status: string;
+  queued_count: number;
+} | null> {
+  if (!UUID_RE.test(campaignId)) return null;
+  const service = createServiceRoleClient();
+  const { data: campaign, error } = await service
+    .from("admission_email_campaigns")
+    .select("id, institution_id, status, scheduled_for, eligible_count, enqueue_offset, queued_count")
+    .eq("id", campaignId)
+    .maybeSingle();
+  if (error) {
+    if (campaignTablesMissing(error)) return null;
+    logger.error("reconcileEmailCampaignProgress load failed", { code: error.code });
+    return null;
+  }
+  if (!campaign) return null;
+  const currentStatus = String(campaign.status ?? "");
+  if (!["QUEUING", "SENDING", "SCHEDULED"].includes(currentStatus)) {
+    return { status: currentStatus, queued_count: Number(campaign.queued_count ?? 0) };
+  }
+  const jobs = await loadEmailCampaignJobs(campaignId, String(campaign.institution_id));
+  if (!jobs) return { status: currentStatus, queued_count: Number(campaign.queued_count ?? 0) };
+  const summary = summarizeEmailCampaignJobs(jobs);
+  const remainingToEnqueue = Math.max(
+    0,
+    Number(campaign.eligible_count ?? 0) - Number(campaign.enqueue_offset ?? 0),
+  );
+  const nextStatus =
+    nextEmailCampaignStatusAfterJobs({
+      currentStatus,
+      remainingToEnqueue,
+      openJobCount: summary.open,
+      scheduledFor: campaign.scheduled_for ? String(campaign.scheduled_for) : null,
+    }) ?? currentStatus;
+  if (nextStatus === currentStatus && summary.queued === Number(campaign.queued_count ?? 0)) {
+    return { status: currentStatus, queued_count: summary.queued };
+  }
+  const { error: updateError } = await service
+    .from("admission_email_campaigns")
+    .update({
+      status: nextStatus,
+      queued_count: summary.queued,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", campaignId)
+    .in("status", ["QUEUING", "SENDING", "SCHEDULED"]);
+  if (updateError) {
+    logger.error("reconcileEmailCampaignProgress update failed", { code: updateError.code });
+    return { status: currentStatus, queued_count: Number(campaign.queued_count ?? 0) };
+  }
+  return { status: nextStatus, queued_count: summary.queued };
 }
 
 export async function saveEmailCampaignDraft(input: Record<string, unknown>) {
@@ -363,6 +455,7 @@ async function enqueueCampaignBatch(campaignId: string, actorUserId?: string | n
       updated_at: new Date().toISOString(),
     })
     .eq("id", campaignId);
+  await reconcileEmailCampaignProgress(campaignId);
   return { queued, remaining };
 }
 
@@ -602,6 +695,17 @@ export async function drainQueuedEmailCampaigns(limit = 2) {
   for (const row of data ?? []) {
     await enqueueCampaignBatch(String(row.id));
     drained += 1;
+  }
+  const open = await service
+    .from("admission_email_campaigns")
+    .select("id")
+    .in("status", ["SENDING", "SCHEDULED"])
+    .order("updated_at", { ascending: true })
+    .limit(Math.max(limit, 10));
+  if (!open.error) {
+    for (const row of open.data ?? []) {
+      await reconcileEmailCampaignProgress(String(row.id));
+    }
   }
   return { drained };
 }
