@@ -1012,6 +1012,10 @@ export async function processClaimedJobs(options: { limit?: number } = {}): Prom
       "@/server/services/admissions/communications/email-campaigns"
     );
     await drainQueuedEmailCampaigns(2);
+    const { drainQueuedWhatsAppCampaigns } = await import(
+      "@/server/services/admissions/communications/whatsapp-campaigns"
+    );
+    await drainQueuedWhatsAppCampaigns(2);
   } catch {
     // Campaign tables may be absent until the QA migration is applied.
   }

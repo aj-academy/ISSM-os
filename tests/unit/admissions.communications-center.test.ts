@@ -67,6 +67,8 @@ describe("Admissions Communications Center navigation", () => {
     expect(waCampaigns).toContain('channel: "WHATSAPP"');
     expect(waCampaigns).toContain('tab === "recipients"');
     expect(waCampaigns).toContain("CampaignRecipientSelectorLazy");
+    expect(waCampaigns).toContain('tab === "compose"');
+    expect(waCampaigns).toContain("WhatsAppCampaignCompose");
 
     const waAutomation = read("src/app/(protected)/admissions/communications/whatsapp-automation/page.tsx");
     expect(waAutomation).toContain("listWhatsAppJourneys");
