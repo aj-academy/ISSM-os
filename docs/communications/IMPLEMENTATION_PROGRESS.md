@@ -45,7 +45,7 @@ No previous shared CRM campaign recipient selector existed. Lead Desk selection 
 
 ## Current checkpoint
 
-Targeted Communications fix in progress on `feature/admissions-communications-targeted-fix` from `origin/main` `758438dd`. Do not merge or deploy without explicit approval.
+Targeted Communications fix complete on `feature/admissions-communications-targeted-fix`. PR #474 is open. Do not merge or deploy without explicit approval.
 
 ## Completed work
 

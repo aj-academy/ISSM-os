@@ -150,7 +150,7 @@ Branch: `feature/admissions-communications-targeted-fix`
 
 PR: https://github.com/aj-academy/ISSM-os/pull/474
 
-CI: pending on PR #474. Do not merge or deploy without explicit approval.
+CI: `quality` passed on PR #474 in 6m59s (https://github.com/aj-academy/ISSM-os/actions/runs/51807841743). Vercel preview was skipped by Ignored Build Step. Do not merge or deploy without explicit approval.
 
 ## Deployment instructions
 
