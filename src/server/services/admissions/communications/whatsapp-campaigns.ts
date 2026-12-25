@@ -91,7 +91,12 @@ export async function getWhatsAppCampaignWorkspace() {
     liveEnabled: gate.liveEnabled,
     channelEnabled: gate.enabled,
     templates: templates ?? [],
-    campaigns: campaignsResult.error && tablesMissing(campaignsResult.error) ? [] : (campaignsResult.data ?? []),
+    campaigns:
+      campaignsResult.error && tablesMissing(campaignsResult.error)
+        ? []
+        : await (
+            await import("@/server/services/admissions/communications/campaign-reports")
+          ).attachCampaignOutcomeCounts("WHATSAPP", institutionId, campaignsResult.data ?? []),
     campaignsReady: !(campaignsResult.error && tablesMissing(campaignsResult.error)),
   };
 }

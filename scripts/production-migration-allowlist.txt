@@ -156,7 +156,12 @@
 20261218200000_academic_setup_single_campus_admin_soft_delete.sql
 
 # Email Campaign Production apply — owner-approved 2026-12-25 after backup verification.
-# Apply-one only, in this exact order. WhatsApp campaign tables stay unapplied.
+# Apply-one only, in this exact order.
 20261225120000_admissions_communication_recipient_snapshots.sql
 20261225133000_admissions_email_campaigns.sql
 20261225160000_admissions_campaign_service_role_grants.sql
+
+# WhatsApp Campaign Production apply — owner-approved 2026-12-25 after backup verification.
+# Apply-one only, in this exact order. live_enabled stays false.
+20261225143000_admissions_whatsapp_campaigns.sql
+20261225170000_admissions_whatsapp_campaign_service_role_grants.sql

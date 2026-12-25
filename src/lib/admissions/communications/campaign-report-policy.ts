@@ -64,3 +64,18 @@ export function isRecordedEmailBounce(input: {
     String(input.lastErrorMessage ?? "").includes("Provider reported a hard bounce.")
   );
 }
+
+const SUCCESSFUL_JOB_STATUSES = new Set(["SENT", "DELIVERED", "READ"]);
+
+export function campaignOutcomeCounts(
+  jobs: Array<{ status: string }>,
+): { successful: number; failed: number } {
+  let successful = 0;
+  let failed = 0;
+  for (const job of jobs) {
+    const status = String(job.status ?? "").toUpperCase();
+    if (SUCCESSFUL_JOB_STATUSES.has(status)) successful += 1;
+    if (status === "FAILED") failed += 1;
+  }
+  return { successful, failed };
+}

@@ -56,7 +56,7 @@ describe("WhatsApp campaign wiring", () => {
     expect(grants).toContain("grant select, update on table public.admission_whatsapp_campaigns to service_role");
     expect(grants).not.toContain("to authenticated");
     expect(grants).not.toContain("disable row level security");
-    expect(allowlist).not.toContain("20261225143000");
-    expect(allowlist).not.toContain("20261225170000");
+    expect(allowlist).toContain("20261225143000_admissions_whatsapp_campaigns.sql");
+    expect(allowlist).toContain("20261225170000_admissions_whatsapp_campaign_service_role_grants.sql");
   });
 });

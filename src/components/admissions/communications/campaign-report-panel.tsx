@@ -83,6 +83,11 @@ export function CampaignReportPanel({
           <p className="m-0 text-[12px] text-[var(--issm-ink)]">
             Selected {report.selected} · eligible {report.eligible} · excluded {report.excluded} · queued {report.queued}
           </p>
+          {report.status === "COMPLETED" ? (
+            <p className="m-0 text-[12px] font-semibold text-[var(--issm-ink)]">
+              Successful {report.jobs.sent + report.jobs.delivered + report.jobs.read} · failed {report.jobs.failed}
+            </p>
+          ) : null}
           <p className="m-0 text-[12px] text-[var(--issm-muted)]">
             Pending {report.jobs.pending} · processing {report.jobs.processing} · sent {report.jobs.sent} · delivered{" "}
             {report.jobs.delivered} · read {report.jobs.read} · failed {report.jobs.failed} · cancelled {report.jobs.cancelled}

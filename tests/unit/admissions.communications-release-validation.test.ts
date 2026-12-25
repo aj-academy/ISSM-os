@@ -84,7 +84,8 @@ describe("Communications release validation", () => {
     expect(allowlist).toContain("20261225120000_admissions_communication_recipient_snapshots.sql");
     expect(allowlist).toContain("20261225133000_admissions_email_campaigns.sql");
     expect(allowlist).toContain("20261225160000_admissions_campaign_service_role_grants.sql");
-    expect(allowlist).not.toContain("20261225143000");
+    expect(allowlist).toContain("20261225143000_admissions_whatsapp_campaigns.sql");
+    expect(allowlist).toContain("20261225170000_admissions_whatsapp_campaign_service_role_grants.sql");
     const grants = read("supabase/migrations/20261225160000_admissions_campaign_service_role_grants.sql");
     expect(grants).toContain("grant select, update on table public.admission_email_campaigns to service_role");
     expect(grants).toContain("grant select on table public.admission_communication_recipient_snapshot_rows to service_role");

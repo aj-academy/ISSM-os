@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   campaignJobIdempotencyPrefix,
+  campaignOutcomeCounts,
   emptyCampaignReportJobCounts,
   isRecordedEmailBounce,
 } from "@/lib/admissions/communications/campaign-report-policy";
@@ -28,6 +29,16 @@ describe("campaign report policy", () => {
     ).toBe(true);
     expect(isRecordedEmailBounce({ status: "SENT", lastErrorMessage: null })).toBe(false);
   });
+
+  it("counts successful and failed recipients even when every job failed", () => {
+    expect(campaignOutcomeCounts([{ status: "FAILED" }, { status: "FAILED" }])).toEqual({
+      successful: 0,
+      failed: 2,
+    });
+    expect(
+      campaignOutcomeCounts([{ status: "SENT" }, { status: "DELIVERED" }, { status: "FAILED" }]),
+    ).toEqual({ successful: 2, failed: 1 });
+  });
 });
 
 describe("campaign report wiring", () => {
@@ -40,5 +51,11 @@ describe("campaign report wiring", () => {
     expect(service).not.toContain("deliveryRate");
     expect(emailApi).toContain('action === "report"');
     expect(whatsappApi).toContain('action === "report"');
+    const emailCompose = read("src/components/admissions/communications/email-campaign-compose.tsx");
+    const whatsappCompose = read("src/components/admissions/communications/whatsapp-campaign-compose.tsx");
+    const panel = read("src/components/admissions/communications/campaign-report-panel.tsx");
+    expect(emailCompose).toContain("successful ${campaign.successful_count ?? 0} · failed ${campaign.failed_count ?? 0}");
+    expect(whatsappCompose).toContain("successful ${campaign.successful_count ?? 0} · failed ${campaign.failed_count ?? 0}");
+    expect(panel).toContain("Successful {report.jobs.sent + report.jobs.delivered + report.jobs.read} · failed {report.jobs.failed}");
   });
 });

@@ -47,6 +47,8 @@ export type EmailCampaignRow = {
   selected_count: number;
   eligible_count: number;
   queued_count: number;
+  successful_count: number;
+  failed_count: number;
   enqueue_offset: number;
   snapshot_id: string | null;
   created_at: string;
@@ -138,7 +140,10 @@ export async function listEmailCampaigns(): Promise<EmailCampaignRow[]> {
       return next ? { ...row, status: next.status, queued_count: next.queued_count } : row;
     }),
   );
-  return reconciled;
+  const { attachCampaignOutcomeCounts } = await import(
+    "@/server/services/admissions/communications/campaign-reports"
+  );
+  return attachCampaignOutcomeCounts("EMAIL", ctx.session.user.institution_id, reconciled);
 }
 
 async function loadEmailCampaignJobs(campaignId: string, institutionId: string) {

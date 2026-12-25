@@ -26,6 +26,8 @@ type CampaignRow = {
   status: string;
   eligible_count: number;
   queued_count: number;
+  successful_count?: number;
+  failed_count?: number;
   created_at: string;
 };
 
@@ -179,7 +181,11 @@ export function WhatsAppCampaignCompose() {
                   <div>
                     <p className="m-0 font-semibold">{campaign.name}</p>
                     <p className="m-0 text-[var(--issm-muted)]">
-                      {campaign.status} · eligible {campaign.eligible_count} · queued {campaign.queued_count} · {formatDisplayDateTime(campaign.created_at)}
+                      {campaign.status} · eligible {campaign.eligible_count} · queued {campaign.queued_count}
+                      {campaign.status === "COMPLETED"
+                        ? ` · successful ${campaign.successful_count ?? 0} · failed ${campaign.failed_count ?? 0}`
+                        : ""}{" "}
+                      · {formatDisplayDateTime(campaign.created_at)}
                     </p>
                   </div>
                   <div className="flex gap-1">
