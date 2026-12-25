@@ -11,6 +11,7 @@ export const WHATSAPP_AUTOMATION_HREF = "/admissions/communications/whatsapp-aut
 
 export const EMAIL_CAMPAIGN_TABS = [
   "overview",
+  "compose",
   "recipients",
   "history",
   "reports",

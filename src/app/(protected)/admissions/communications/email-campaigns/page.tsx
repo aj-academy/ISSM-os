@@ -5,6 +5,7 @@ import { AutomationTemplatesWorkspace } from "@/components/admissions/automation
 import { AutomationChannelsWorkspace } from "@/components/admissions/automation/channels-workspace";
 import { EmailDiagnosticsWorkspace } from "@/components/admissions/automation/email-diagnostics-workspace";
 import { CampaignRecipientSelectorLazy } from "@/components/admissions/communications/campaign-recipient-selector-lazy";
+import { EmailCampaignCompose } from "@/components/admissions/communications/email-campaign-compose";
 import { CommunicationsSectionNav } from "@/components/admissions/communications/communications-section-nav";
 import { EmailCenterFiltersForm } from "@/components/admissions/email-center/email-center-filters";
 import { EmailCenterHistoryPanel } from "@/components/admissions/email-center/email-center-history";
@@ -39,6 +40,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 const TABS = [
   { id: "overview", label: "Overview" },
+  { id: "compose", label: "Compose" },
   { id: "recipients", label: "Recipients" },
   { id: "history", label: "History" },
   { id: "reports", label: "Reports" },
@@ -160,6 +162,7 @@ export default async function AdmissionsEmailCampaignsPage({
             {!loadError && tab === "reports" && report ? (
               <EmailCenterReportsPanel filters={filters} report={report} />
             ) : null}
+            {!loadError && tab === "compose" ? <EmailCampaignCompose /> : null}
             {!loadError && tab === "recipients" ? (
               <CampaignRecipientSelectorLazy channel="EMAIL" />
             ) : null}
@@ -183,6 +186,9 @@ export default async function AdmissionsEmailCampaignsPage({
                     canManage={ctx.canManageLeadOps}
                   />
                 ) : null}
+                <p className="m-0 text-xs text-[var(--issm-muted)]">
+                  Unsubscribe and bounce suppression use the existing email consent ledger and delivery status. Campaign sends revalidate marketing consent before queueing and again before dispatch.
+                </p>
               </div>
             ) : null}
 

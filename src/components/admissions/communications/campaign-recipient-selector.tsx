@@ -59,8 +59,10 @@ const EMPTY_SUMMARY: CountSummary = {
 
 export function CampaignRecipientSelector({
   channel,
+  onSelectionChange,
 }: {
   channel: RecipientSelectorChannel;
+  onSelectionChange?: (selection: { leadIds: string[]; snapshotId: string | null }) => void;
 }) {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -88,6 +90,10 @@ export function CampaignRecipientSelector({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    onSelectionChange?.({ leadIds: selectedIds, snapshotId });
+  }, [onSelectionChange, selectedIds, snapshotId]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);

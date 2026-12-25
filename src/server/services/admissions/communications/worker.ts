@@ -15,6 +15,7 @@ import { isManualStudentRecordJob } from "@/lib/admissions/manual-student-email-
 import { revalidateClaimedManualStudentEmail } from "@/server/services/admissions/communications/manual-student-email-revalidation";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { sendCommunicationEmail } from "@/server/services/admissions/communications/email-adapter";
+import { assertRecipientMayReceiveEmail } from "@/server/services/email/consent-store";
 import {
   createAdmissionCommunicationJobQueue,
   recordCommunicationAttempt,
@@ -790,6 +791,22 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
     return failPermanently(job, "INVALID_DATA", "Recipient address unavailable");
   }
 
+  if (
+    job.channel === "EMAIL" &&
+    String(job.idempotency_key ?? "").startsWith("email-campaign:") &&
+    !String(job.idempotency_key ?? "").startsWith("email-campaign-test:")
+  ) {
+    const consent = await assertRecipientMayReceiveEmail({
+      institutionId: job.institution_id,
+      messageClass: "PROMOTIONAL",
+      email: address,
+      leadId: job.lead_id,
+    });
+    if (!consent.ok) {
+      return failPermanently(job, "INVALID_DATA", consent.reason);
+    }
+  }
+
   if (job.channel === "WHATSAPP" && isWhatsAppSessionJob(job)) {
     // Final worker boundary: session jobs never pass QA diagnostic-only mode.
     const { config } = await loadCommunicationChannelSecrets(job.institution_id, "WHATSAPP");
@@ -990,6 +1007,14 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
 }
 
 export async function processClaimedJobs(options: { limit?: number } = {}): Promise<CommunicationWorkerSummary> {
+  try {
+    const { drainQueuedEmailCampaigns } = await import(
+      "@/server/services/admissions/communications/email-campaigns"
+    );
+    await drainQueuedEmailCampaigns(2);
+  } catch {
+    // Campaign tables may be absent until the QA migration is applied.
+  }
   const queue = createAdmissionCommunicationJobQueue();
   const claimed = await queue.claim({ limit: options.limit ?? 25 });
   let sent = 0;

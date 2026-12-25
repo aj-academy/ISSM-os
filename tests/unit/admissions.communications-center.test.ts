@@ -54,6 +54,8 @@ describe("Admissions Communications Center navigation", () => {
     expect(emailCampaigns).toContain('channel: "EMAIL"');
     expect(emailCampaigns).toContain('tab === "recipients"');
     expect(emailCampaigns).toContain("CampaignRecipientSelectorLazy");
+    expect(emailCampaigns).toContain('tab === "compose"');
+    expect(emailCampaigns).toContain("EmailCampaignCompose");
 
     const emailAutomation = read("src/app/(protected)/admissions/communications/email-automation/page.tsx");
     expect(emailAutomation).toContain('listAutomationRules({ channel: "EMAIL" })');

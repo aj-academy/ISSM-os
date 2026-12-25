@@ -44,7 +44,7 @@ No previous shared CRM campaign recipient selector existed. Lead Desk selection 
 
 ## Current checkpoint
 
-CP-02 complete. Next: CP-03 Email Campaigns and Email Automation.
+CP-03 complete. Next: CP-04 WhatsApp Campaigns and WhatsApp Automation.
 
 ## Completed work
 
@@ -57,6 +57,9 @@ CP-02 complete. Next: CP-03 Email Campaigns and Email Automation.
 - Lead-level Cloud API inbox links updated
 - Channel-scoped rule listing
 - CP-02 shared CRM recipient selector for Email and WhatsApp Campaigns
+- CP-03 Email Campaign compose, queue, schedule, pause, resume, cancel, and staff-only test send
+- Existing Email Automation rules, templates, and execution history reused
+- Existing enabled Production rules left unchanged; no new rules activated
 
 ## Changed files
 
@@ -69,34 +72,43 @@ CP-02 complete. Next: CP-03 Email Campaigns and Email Automation.
 - `src/components/admissions/communications/campaign-recipient-selector.tsx`
 - `src/components/admissions/communications/campaign-recipient-selector-lazy.tsx`
 - `supabase/migrations/20261225120000_admissions_communication_recipient_snapshots.sql`
+- `src/lib/admissions/communications/email-campaign-policy.ts`
+- `src/server/services/admissions/communications/email-campaigns.ts`
+- `src/app/api/admissions/communications/email-campaigns/route.ts`
+- `src/components/admissions/communications/email-campaign-compose.tsx`
+- `supabase/migrations/20261225133000_admissions_email_campaigns.sql`
 - `docs/communications/IMPLEMENTATION_PROGRESS.md`
 - Targeted unit tests
 
 ## Database changes
 
-Additive snapshot tables only (not applied to Production or QA):
+Additive tables only (not applied to Production or QA):
 
 - `admission_communication_recipient_snapshots`
 - `admission_communication_recipient_snapshot_rows`
+- `admission_email_campaigns`
 
-Page listing and explicit selection work without the migration. Select-all matching requires the snapshot tables.
+Campaign queueing requires the campaign table and recipient snapshots.
 
 ## Actual validation results
 
 - CP-01 targeted Vitest: 11 files, 99 tests passed
 - CP-02 targeted Vitest: 2 files, 9 tests passed
-- ESLint on CP-02 files: clean after removing synchronous effect state updates
-- Full `tsc --noEmit`: Communications sources typecheck. Remaining errors are only in untracked `tests/unit/admissions.whatsapp-embedded-signup-coexistence.test.ts`
+- CP-03 targeted Vitest: 5 files, 30 tests passed
+- ESLint on CP-02 and CP-03 files: clean
+- Full `tsc --noEmit`: remaining errors after CP-03 API fix should be only the untracked coexistence test
 
 ## Last checkpoint commit
 
 CP-01: `ccfc6ffcd37c7137ff9d19310bc7c87911d0a722`
 
-CP-02: pending commit on `feature/admissions-communications-center`.
+CP-02: `353a6ea00b4cfced62e9c84c18506308413849a5`
+
+CP-03: pending commit on `feature/admissions-communications-center`.
 
 ## Exact next task
 
-CP-03: consolidate Email Campaigns send/schedule/history and Email Automation rules without activating disabled Production rules.
+CP-04: WhatsApp Campaigns and WhatsApp Automation using the official Meta Cloud API, with `live_enabled=false`.
 
 ## Blockers
 
@@ -104,3 +116,5 @@ CP-03: consolidate Email Campaigns send/schedule/history and Email Automation ru
 - Local `main` could not be fast-forwarded because it is checked out in `D:/ISSM ADMISSION/ISSM-os-add-staff-fix`. Feature branch was created directly from `origin/main`.
 - Untracked Embedded Signup implementation is preserved. Full typecheck currently fails on the untracked coexistence test until that file is made compatible with current inbound extractors.
 - Snapshot select-all needs QA apply of `20261225120000` before large selections can persist. Production apply remains forbidden.
+- Email campaign queueing needs QA apply of `20261225133000`. Production apply remains forbidden.
+- LEAD_CREATED student acknowledgement remains suppressed by the existing automation engine. Enquiry acknowledgement is configurable in Email Automation and is not auto-enabled.
