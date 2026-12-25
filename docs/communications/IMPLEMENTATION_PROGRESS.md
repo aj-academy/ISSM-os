@@ -127,6 +127,7 @@ Existing indexes reused: unique `(institution_id, idempotency_key)` on jobs, lea
 - QA Admissions Admin login from the local PR-301 store returned invalid credentials
 - Login, Admissions dashboard, and Lead Desk pages do not import campaign services
 - Email Automation overview is scoped to EMAIL rules, templates, channels, and jobs
+- PR #472 `quality` passed in 9m13s, then again in 7m28s on `7a52e033` (run 51791578845)
 
 ## Last checkpoint commit
 
@@ -140,7 +141,7 @@ CP-04: `7a1477c1f8d46579ee2110b8b7695382bf74ba49`
 
 CP-05: `e486c0bcb4d1db9f30e0e4f870077fe3e7cde89e`
 
-CP-06: `3a57c8986c07ede094759e844848d5b5142d7eea`
+CP-06: `7a52e03321673f714cc1e038c93d3ce4437c23dd`
 
 ## Exact next task
 
@@ -148,7 +149,7 @@ Review https://github.com/aj-academy/ISSM-os/pull/472. Do not merge, deploy, app
 
 ## Blockers
 
-- C: free space is ~8.16 GB. Target 20–25 GB is blocked by Cursor `state.vscdb` (~14.39 GB), which is protected workspace/chat history.
+- C: free space is ~6.87 GB. Target 20–25 GB is blocked by Cursor `state.vscdb` (~14.39 GB), which is protected workspace/chat history.
 - Local `main` could not be fast-forwarded because it is checked out in `D:/ISSM ADMISSION/ISSM-os-add-staff-fix`. Feature branch was created directly from `origin/main`.
 - Untracked Embedded Signup implementation is preserved. Full typecheck currently fails on the untracked coexistence test until that file is made compatible with current inbound extractors.
 - Snapshot select-all needs QA apply of `20261225120000` before large selections can persist. Production apply remains forbidden.
