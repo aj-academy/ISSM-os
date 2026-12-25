@@ -154,3 +154,9 @@
 # Hotfix: single-campus Academics Admin may soft-delete/restore institution-wide masters.
 # Do not re-apply 20261218180000. Apply-one only after owner merge.
 20261218200000_academic_setup_single_campus_admin_soft_delete.sql
+
+# Email Campaign Production apply — owner-approved 2026-12-25 after backup verification.
+# Apply-one only, in this exact order. WhatsApp campaign tables stay unapplied.
+20261225120000_admissions_communication_recipient_snapshots.sql
+20261225133000_admissions_email_campaigns.sql
+20261225160000_admissions_campaign_service_role_grants.sql

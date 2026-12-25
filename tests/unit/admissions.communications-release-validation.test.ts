@@ -80,8 +80,15 @@ describe("Communications release validation", () => {
     expect(jobs).toContain("applyEmailJobDeliveryStatus");
     expect(worker).toContain("email-campaign:");
     expect(leadsPage).not.toContain("listEmailCampaigns");
-    expect(read("scripts/production-migration-allowlist.txt")).not.toContain("20261225120000");
-    expect(read("scripts/production-migration-allowlist.txt")).not.toContain("20261225133000");
-    expect(read("scripts/production-migration-allowlist.txt")).not.toContain("20261225143000");
+    const allowlist = read("scripts/production-migration-allowlist.txt");
+    expect(allowlist).toContain("20261225120000_admissions_communication_recipient_snapshots.sql");
+    expect(allowlist).toContain("20261225133000_admissions_email_campaigns.sql");
+    expect(allowlist).toContain("20261225160000_admissions_campaign_service_role_grants.sql");
+    expect(allowlist).not.toContain("20261225143000");
+    const grants = read("supabase/migrations/20261225160000_admissions_campaign_service_role_grants.sql");
+    expect(grants).toContain("grant select, update on table public.admission_email_campaigns to service_role");
+    expect(grants).toContain("grant select on table public.admission_communication_recipient_snapshot_rows to service_role");
+    expect(grants).not.toContain("to authenticated");
+    expect(grants).not.toContain("disable row level security");
   });
 });
