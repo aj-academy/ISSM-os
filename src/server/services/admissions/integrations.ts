@@ -847,11 +847,16 @@ export async function testIntegrationConnection(integrationId: string): Promise<
         message: "Shiksha API key is not configured.",
       };
     }
+    const liveVerified =
+      integration.enabled &&
+      integration.status === "CONNECTED" &&
+      integration.received_count > 0;
     return {
       ok: true,
-      liveVerified: false,
-      message:
-        "API key is saved. Partner contract is still PROPOSED. Keep the connection disabled until QA tests and Shiksha confirmation are complete.",
+      liveVerified,
+      message: liveVerified
+        ? "Shiksha is connected and incoming lead delivery is confirmed."
+        : "API key is saved. Connection status will be confirmed when Shiksha lead delivery is received.",
     };
   }
 

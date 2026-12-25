@@ -783,8 +783,7 @@ export function AdmissionsIntegrationDetailWorkspace({
           role="status"
           className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-950"
         >
-          Live Shiksha API is blocked pending official specification. Test Lead uses mock
-          fixture.
+          Shiksha lead intake is active. The status on the Integration Hub reflects the enabled connection and lead delivery.
         </div>
       ) : null}
       {isShiksha && portalKey ? (

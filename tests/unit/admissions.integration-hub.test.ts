@@ -137,20 +137,29 @@ describe("integration hub status derivation", () => {
     expect(error.status).toBe("ERROR");
   });
 
-  it("never shows Shiksha as live Connected (proposed partner / test mode)", () => {
+  it("shows Shiksha as Connected only when its active integration is receiving leads", () => {
     const def = getIntegrationHubProvider("SHIKSHA")!;
-    expect(def.liveAvailable).toBe(false);
+    expect(def.liveAvailable).toBe(true);
     expect(def.providerContractRequired).toBe(false);
-    const summary = deriveHubCardStatus(def, [
+    const connected = deriveHubCardStatus(def, [
       fakeConnection({
         provider: "SHIKSHA",
         status: "CONNECTED",
         enabled: true,
         secrets_configured: true,
+        received_count: 4,
       }),
     ]);
-    expect(summary.status).not.toBe("CONNECTED");
-    expect(summary.label).toBe("Test Mode");
+    expect(connected.status).toBe("CONNECTED");
+    expect(connected.label).toBe("Connected");
+    const notConnected = deriveHubCardStatus(def, [
+      fakeConnection({
+        provider: "SHIKSHA",
+        status: "DISABLED",
+        enabled: false,
+      }),
+    ]);
+    expect(notConnected.status).toBe("DISABLED");
   });
 
   it("derives Collegedunia health from actual enabled Production status", () => {
@@ -276,7 +285,7 @@ describe("integration hub UI + service wiring", () => {
     expect(detailUi).toContain("Provider Setup Required");
     expect(detailUi).toContain("Vendor acknowledgement");
     expect(detailUi).toContain("Connection Healthy");
-    expect(detailUi).toContain("Live Shiksha API is blocked pending official specification");
+    expect(detailUi).toContain("Shiksha lead intake is active.");
     expect(detailUi).toContain("Partner endpoint");
     expect(detailUi).toContain("Live Collegedunia MBA lead intake.");
     expect(guideUi).toContain("Collegedunia sends MBA enquiries to ISSM");

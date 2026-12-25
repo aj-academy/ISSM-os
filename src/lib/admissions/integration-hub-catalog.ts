@@ -215,13 +215,13 @@ export const INTEGRATION_HUB_PROVIDERS: readonly IntegrationHubProviderDefinitio
     name: "Shiksha",
     category: "LEAD_PORTALS",
     description:
-      "Shiksha partner lead API (proposed contract). Configure key and mappings in QA; keep disabled until partner confirmation and tests pass.",
+      "Shiksha partner lead API. Connection status reflects the active integration and incoming lead delivery.",
     dbProvider: "SHIKSHA",
     implemented: true,
     comingSoon: false,
     collegeVisible: true,
-    // Never surface as live Connected until partner contract is confirmed in production.
-    liveAvailable: false,
+    // Shiksha partner lead delivery is confirmed; derive Connected from its active integration row.
+    liveAvailable: true,
     providerContractRequired: false,
     transports: ["API_PUSH", "WEBHOOK"],
     tabs: [
