@@ -41,10 +41,11 @@ No previous shared CRM campaign recipient selector existed. Lead Desk selection 
 - Existing permission gate `canManageLeadOps` / `requireAdmissionsLeadOpsManager`
 - Lead read access, REAL/TEST scopes, email and WhatsApp consent ledgers
 - Existing communication queue, templates, channels, consents, jobs
+- Lead Profile communication job history
 
 ## Current checkpoint
 
-CP-04 complete. Next: CP-05 performance, security, and reporting.
+CP-05 complete. Next: CP-06 validation, release guide, and PR prep.
 
 ## Completed work
 
@@ -62,6 +63,9 @@ CP-04 complete. Next: CP-05 performance, security, and reporting.
 - Existing enabled Production rules left unchanged; no new rules activated
 - CP-04 WhatsApp Campaign compose using Meta-approved templates, with live sending left off
 - Existing WhatsApp inbox, journeys, ops, templates, and connection settings reused
+- CP-05 page isolation, lazy campaign composers, channel-scoped Email Automation overview
+- Bounded campaign enqueue with batched lead and consent revalidation
+- On-demand campaign and recipient reports using stored job statuses only
 
 ## Changed files
 
@@ -78,12 +82,18 @@ CP-04 complete. Next: CP-05 performance, security, and reporting.
 - `src/server/services/admissions/communications/email-campaigns.ts`
 - `src/app/api/admissions/communications/email-campaigns/route.ts`
 - `src/components/admissions/communications/email-campaign-compose.tsx`
+- `src/components/admissions/communications/email-campaign-compose-lazy.tsx`
 - `supabase/migrations/20261225133000_admissions_email_campaigns.sql`
 - `src/lib/admissions/communications/whatsapp-campaign-policy.ts`
 - `src/server/services/admissions/communications/whatsapp-campaigns.ts`
 - `src/app/api/admissions/communications/whatsapp-campaigns/route.ts`
 - `src/components/admissions/communications/whatsapp-campaign-compose.tsx`
+- `src/components/admissions/communications/whatsapp-campaign-compose-lazy.tsx`
 - `supabase/migrations/20261225143000_admissions_whatsapp_campaigns.sql`
+- `src/lib/admissions/communications/campaign-report-policy.ts`
+- `src/server/services/admissions/communications/campaign-reports.ts`
+- `src/components/admissions/communications/campaign-report-panel.tsx`
+- `src/server/services/admissions/communications/automation-overview.ts`
 - `docs/communications/IMPLEMENTATION_PROGRESS.md`
 - Targeted unit tests
 
@@ -98,14 +108,20 @@ Additive tables only (not applied to Production or QA):
 
 Campaign queueing requires the campaign tables and recipient snapshots.
 
+Existing indexes reused: unique `(institution_id, idempotency_key)` on jobs, lead/job indexes, Email Center indexes. WhatsApp campaign drain index added on the unapplied `20261225143000` migration.
+
 ## Actual validation results
 
 - CP-01 targeted Vitest: 11 files, 99 tests passed
 - CP-02 targeted Vitest: 2 files, 9 tests passed
 - CP-03 targeted Vitest: 5 files, 30 tests passed
 - CP-04 targeted Vitest: 2 files, 7 tests passed
-- ESLint on CP-02 and CP-03 files: clean
-- Full `tsc --noEmit`: remaining errors after CP-03 API fix should be only the untracked coexistence test
+- CP-05 targeted Vitest: 7 files, 26 tests passed
+- ESLint on CP-05 files: clean
+- Full `tsc --noEmit`: only the preserved untracked coexistence test fails (`coexistenceFields`)
+- Login, Admissions dashboard, and Lead Desk pages do not import campaign services
+- Email Automation overview is scoped to EMAIL rules, templates, channels, and jobs
+- Browser timings are not yet measured; no development server was running during CP-05
 
 ## Last checkpoint commit
 
@@ -115,18 +131,21 @@ CP-02: `353a6ea00b4cfced62e9c84c18506308413849a5`
 
 CP-03: `abbdf77c231aa8c55059a06d478e8f777abbc6d2`
 
-CP-04: pending commit on `feature/admissions-communications-center`.
+CP-04: `7a1477c1f8d46579ee2110b8b7695382bf74ba49`
+
+CP-05: pending commit on `feature/admissions-communications-center`.
 
 ## Exact next task
 
-CP-05: verify page isolation, bounded campaign processing, permissions, and reporting without enabling live WhatsApp.
+CP-06: targeted validation, `RELEASE_AND_USER_GUIDE.md`, migration/rollback notes, and one consolidated PR. Do not apply Production migrations or enable live WhatsApp.
 
 ## Blockers
 
-- C: free space is ~7.5 GB. Target 20–25 GB is blocked by Cursor `state.vscdb` (~14.39 GB), which is protected workspace/chat history.
+- C: free space is ~8.16 GB. Target 20–25 GB is blocked by Cursor `state.vscdb` (~14.39 GB), which is protected workspace/chat history.
 - Local `main` could not be fast-forwarded because it is checked out in `D:/ISSM ADMISSION/ISSM-os-add-staff-fix`. Feature branch was created directly from `origin/main`.
 - Untracked Embedded Signup implementation is preserved. Full typecheck currently fails on the untracked coexistence test until that file is made compatible with current inbound extractors.
 - Snapshot select-all needs QA apply of `20261225120000` before large selections can persist. Production apply remains forbidden.
 - Email campaign queueing needs QA apply of `20261225133000`. Production apply remains forbidden.
 - WhatsApp campaign queueing needs QA apply of `20261225143000` and remains blocked while `live_enabled=false`. Production apply remains forbidden.
 - LEAD_CREATED student acknowledgement remains suppressed by the existing automation engine. Enquiry acknowledgement is configurable in Email Automation and is not auto-enabled.
+- Authenticated page-load and contact-filter timings need a running app and Lead Ops session. Those measurements belong in CP-06 if a local or QA session is available.

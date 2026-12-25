@@ -40,8 +40,9 @@ describe("email campaign wiring", () => {
     const worker = read("src/server/services/admissions/communications/worker.ts");
     const api = read("src/app/api/admissions/communications/email-campaigns/route.ts");
     expect(service).toContain("PROMOTIONAL");
-    expect(service).toContain("assertRecipientMayReceiveEmail");
+    expect(service).toContain("evaluateOutboundConsent");
     expect(service).toContain("EMAIL_CAMPAIGN_ENQUEUE_BATCH");
+    expect(service).toContain('.in("id", leadIds)');
     expect(service).toContain("email-campaign-test:");
     expect(worker).toContain("drainQueuedEmailCampaigns");
     expect(worker).toContain("email-campaign:");

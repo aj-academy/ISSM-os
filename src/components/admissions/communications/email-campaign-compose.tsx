@@ -8,6 +8,7 @@ import {
   AdmissionsSectionCard,
 } from "@/components/admissions/ui";
 import { CampaignRecipientSelector } from "@/components/admissions/communications/campaign-recipient-selector";
+import { CampaignReportPanel } from "@/components/admissions/communications/campaign-report-panel";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 type CampaignRow = {
@@ -206,6 +207,11 @@ export function EmailCampaignCompose() {
                     </Button>
                   </div>
                 </div>
+                <CampaignReportPanel
+                  channel="EMAIL"
+                  campaignId={campaign.id}
+                  endpoint="/api/admissions/communications/email-campaigns"
+                />
               </li>
             ))}
           </ul>

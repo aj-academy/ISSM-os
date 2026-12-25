@@ -8,6 +8,7 @@ import {
   AdmissionsSectionCard,
 } from "@/components/admissions/ui";
 import { CampaignRecipientSelector } from "@/components/admissions/communications/campaign-recipient-selector";
+import { CampaignReportPanel } from "@/components/admissions/communications/campaign-report-panel";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 type TemplateOption = {
@@ -169,6 +170,11 @@ export function WhatsAppCampaignCompose() {
                     <Button type="button" size="row" variant="destructive" onClick={() => void run("cancel", { campaignId: campaign.id })}>Cancel</Button>
                   </div>
                 </div>
+                <CampaignReportPanel
+                  channel="WHATSAPP"
+                  campaignId={campaign.id}
+                  endpoint="/api/admissions/communications/whatsapp-campaigns"
+                />
               </li>
             ))}
           </ul>

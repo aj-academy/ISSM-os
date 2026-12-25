@@ -36,6 +36,10 @@ create table if not exists public.admission_whatsapp_campaigns (
 create index if not exists admission_whatsapp_campaigns_inst_created_idx
   on public.admission_whatsapp_campaigns (institution_id, created_at desc);
 
+create index if not exists admission_whatsapp_campaigns_status_idx
+  on public.admission_whatsapp_campaigns (status, updated_at)
+  where status in ('QUEUING', 'SENDING', 'SCHEDULED');
+
 alter table public.admission_whatsapp_campaigns enable row level security;
 alter table public.admission_whatsapp_campaigns force row level security;
 

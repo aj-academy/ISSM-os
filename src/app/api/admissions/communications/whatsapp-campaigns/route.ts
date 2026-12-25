@@ -16,6 +16,15 @@ export async function POST(request: Request) {
       const workspace = await service.getWhatsAppCampaignWorkspace();
       return NextResponse.json({ ok: true as const, ...workspace }, { headers: NO_STORE_HEADERS });
     }
+    if (action === "report") {
+      const { getCampaignReport } = await import("@/server/services/admissions/communications/campaign-reports");
+      const report = await getCampaignReport({
+        channel: "WHATSAPP",
+        campaignId: String(body.campaignId ?? ""),
+        page: Number(body.page ?? 1) || 1,
+      });
+      return NextResponse.json({ ok: true as const, report }, { headers: NO_STORE_HEADERS });
+    }
     if (action === "preview") {
       const result = await service.previewWhatsAppCampaign(body);
       return NextResponse.json({ ok: true as const, ...result }, { headers: NO_STORE_HEADERS });

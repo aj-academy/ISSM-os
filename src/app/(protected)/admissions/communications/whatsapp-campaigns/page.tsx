@@ -5,7 +5,7 @@ import { AutomationTemplatesWorkspace } from "@/components/admissions/automation
 import { WhatsAppDiagnosticsWorkspace } from "@/components/admissions/automation/whatsapp-diagnostics-workspace";
 import { WhatsAppOpsWorkspace } from "@/components/admissions/automation/whatsapp-ops-workspace";
 import { CampaignRecipientSelectorLazy } from "@/components/admissions/communications/campaign-recipient-selector-lazy";
-import { WhatsAppCampaignCompose } from "@/components/admissions/communications/whatsapp-campaign-compose";
+import { WhatsAppCampaignComposeLazy } from "@/components/admissions/communications/whatsapp-campaign-compose-lazy";
 import { CommunicationsSectionNav } from "@/components/admissions/communications/communications-section-nav";
 import { WhatsAppInboxWorkspace } from "@/components/admissions/whatsapp/whatsapp-inbox-workspace";
 import { AdmissionsEmptyState } from "@/components/admissions/ui";
@@ -189,7 +189,7 @@ export default async function AdmissionsWhatsAppCampaignsPage({
                 basePath={WHATSAPP_CAMPAIGNS_HREF}
               />
             ) : null}
-            {tab === "compose" ? <WhatsAppCampaignCompose /> : null}
+            {tab === "compose" ? <WhatsAppCampaignComposeLazy /> : null}
             {tab === "recipients" ? <CampaignRecipientSelectorLazy channel="WHATSAPP" /> : null}
             {tab === "templates" ? (
               <AutomationTemplatesWorkspace

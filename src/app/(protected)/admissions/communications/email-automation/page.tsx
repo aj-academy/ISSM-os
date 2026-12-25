@@ -55,7 +55,7 @@ export default async function AdmissionsEmailAutomationPage({
   if (configured && ctx.canManageLeadOps) {
     try {
       if (tab === "overview") {
-        overview = await getAutomationOverviewStatus();
+        overview = await getAutomationOverviewStatus({ channel: "EMAIL" });
       } else if (tab === "rules") {
         [rules, templates] = await Promise.all([
           listAutomationRules({ channel: "EMAIL" }),

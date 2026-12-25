@@ -16,8 +16,10 @@ import { renderTemplate } from "@/lib/admissions/communications/policy";
 import {
   MANUAL_EMAIL_BODY_MAX,
   MANUAL_EMAIL_SUBJECT_MAX,
+  normalizeEmailAddress,
   sanitizeManualEmailHtml,
 } from "@/lib/email/manual-composer-policy";
+import { evaluateOutboundConsent, type EmailConsentRecord } from "@/lib/email/consent-policy";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -27,7 +29,6 @@ import {
   evaluateCampaignRecipientSelection,
   revalidateCampaignRecipientSnapshot,
 } from "@/server/services/admissions/communications/recipient-selector";
-import { assertRecipientMayReceiveEmail } from "@/server/services/email/consent-store";
 import type { RecipientDecision } from "@/lib/admissions/communications/recipient-selector-policy";
 
 const UUID_RE =
@@ -220,22 +221,92 @@ async function enqueueCampaignBatch(campaignId: string, actorUserId?: string | n
     campaign.scheduled_for && Date.parse(String(campaign.scheduled_for)) > Date.now()
       ? String(campaign.scheduled_for)
       : new Date().toISOString();
+  const leadIds = recipients.map((row) => row.leadId);
+  if (leadIds.length === 0) {
+    const nextOffset = Number(campaign.enqueue_offset ?? 0);
+    const remaining = Math.max(0, Number(campaign.eligible_count ?? 0) - nextOffset);
+    return { queued: 0, remaining };
+  }
+  const { data: leads, error: leadsError } = await service
+    .from("admission_leads")
+    .select("id, email, deleted_at")
+    .eq("institution_id", institutionId)
+    .in("id", leadIds);
+  if (leadsError) throw new AppError("INTERNAL_ERROR", "Unable to revalidate campaign recipients.");
+  const leadById = new Map((leads ?? []).map((row) => [String(row.id), row]));
+  const emails = (leads ?? [])
+    .map((row) => normalizeEmailAddress(String(row.email ?? "")))
+    .filter(Boolean);
+  const consentByKey = new Map<string, EmailConsentRecord[]>();
+  if (emails.length > 0) {
+    const { data: emailConsents, error: emailConsentError } = await service
+      .from("institution_email_consents")
+      .select("purpose, channel, status, source, granted_at, revoked_at, evidence_ref, email_normalized, lead_id")
+      .eq("institution_id", institutionId)
+      .in("email_normalized", emails)
+      .limit(500);
+    if (emailConsentError && emailConsentError.code !== "PGRST205") {
+      throw new AppError("INTERNAL_ERROR", "Unable to revalidate campaign email consent.");
+    }
+    for (const row of emailConsents ?? []) {
+      const record: EmailConsentRecord = {
+        purpose: row.purpose as EmailConsentRecord["purpose"],
+        channel: "EMAIL",
+        status: row.status as EmailConsentRecord["status"],
+        source: row.source as EmailConsentRecord["source"],
+        grantedAt: (row.granted_at as string | null) ?? null,
+        revokedAt: (row.revoked_at as string | null) ?? null,
+        evidenceRef: (row.evidence_ref as string | null) ?? null,
+      };
+      const email = normalizeEmailAddress(String(row.email_normalized ?? ""));
+      if (email) {
+        const list = consentByKey.get(`e:${email}`) ?? [];
+        list.push(record);
+        consentByKey.set(`e:${email}`, list);
+      }
+      if (row.lead_id) {
+        const list = consentByKey.get(`l:${String(row.lead_id)}`) ?? [];
+        list.push(record);
+        consentByKey.set(`l:${String(row.lead_id)}`, list);
+      }
+    }
+  }
+  if (leadIds.length > 0) {
+    const { data: leadConsents, error: leadConsentError } = await service
+      .from("institution_email_consents")
+      .select("purpose, channel, status, source, granted_at, revoked_at, evidence_ref, email_normalized, lead_id")
+      .eq("institution_id", institutionId)
+      .in("lead_id", leadIds)
+      .limit(500);
+    if (leadConsentError && leadConsentError.code !== "PGRST205") {
+      throw new AppError("INTERNAL_ERROR", "Unable to revalidate campaign email consent.");
+    }
+    for (const row of leadConsents ?? []) {
+      const record: EmailConsentRecord = {
+        purpose: row.purpose as EmailConsentRecord["purpose"],
+        channel: "EMAIL",
+        status: row.status as EmailConsentRecord["status"],
+        source: row.source as EmailConsentRecord["source"],
+        grantedAt: (row.granted_at as string | null) ?? null,
+        revokedAt: (row.revoked_at as string | null) ?? null,
+        evidenceRef: (row.evidence_ref as string | null) ?? null,
+      };
+      if (row.lead_id) {
+        const list = consentByKey.get(`l:${String(row.lead_id)}`) ?? [];
+        list.push(record);
+        consentByKey.set(`l:${String(row.lead_id)}`, list);
+      }
+    }
+  }
+
   let queued = 0;
   for (const recipient of recipients) {
-    const { data: lead } = await service
-      .from("admission_leads")
-      .select("id, email, deleted_at")
-      .eq("id", recipient.leadId)
-      .eq("institution_id", institutionId)
-      .maybeSingle();
+    const lead = leadById.get(recipient.leadId);
     if (!lead || lead.deleted_at || !lead.email) continue;
-    const consent = await assertRecipientMayReceiveEmail({
-      institutionId,
-      messageClass: "PROMOTIONAL",
-      email: String(lead.email),
-      leadId: recipient.leadId,
-    });
-    if (!consent.ok) continue;
+    const email = normalizeEmailAddress(String(lead.email));
+    const records = [...(consentByKey.get(`e:${email}`) ?? []), ...(consentByKey.get(`l:${recipient.leadId}`) ?? [])];
+    const consent = evaluateOutboundConsent({ messageClass: "PROMOTIONAL", records });
+    if (!consent.allowed) continue;
     const insert = await service.from("admission_communication_jobs").insert({
       institution_id: institutionId,
       template_id: templateId,

@@ -277,10 +277,45 @@ async function enqueueWhatsAppCampaignBatch(campaignId: string, actorUserId?: st
     .from("admission_communication_recipient_snapshot_rows")
     .select("lead_id, address_normalized")
     .eq("snapshot_id", snapshotId)
+    .eq("institution_id", institutionId)
     .eq("eligible", true)
     .order("lead_id")
     .range(offset, offset + EMAIL_CAMPAIGN_ENQUEUE_BATCH - 1);
   if (rowsError) throw new AppError("INTERNAL_ERROR", "Unable to load WhatsApp campaign recipients.");
+  const leadIds = (rows ?? []).map((row) => String(row.lead_id));
+  if (leadIds.length === 0) {
+    return { queued: 0, remaining: Math.max(0, Number(campaign.eligible_count ?? 0) - offset) };
+  }
+  const { data: leads, error: leadsError } = await service
+    .from("admission_leads")
+    .select("id, mobile, deleted_at")
+    .eq("institution_id", institutionId)
+    .in("id", leadIds);
+  if (leadsError) throw new AppError("INTERNAL_ERROR", "Unable to revalidate WhatsApp campaign recipients.");
+  const leadById = new Map((leads ?? []).map((row) => [String(row.id), row]));
+  const { data: consents, error: consentError } = await service
+    .from("admission_whatsapp_consent")
+    .select("lead_id, status, marketing_status")
+    .eq("institution_id", institutionId)
+    .in("lead_id", leadIds);
+  if (consentError && consentError.code !== "PGRST205") {
+    throw new AppError("INTERNAL_ERROR", "Unable to revalidate WhatsApp campaign consent.");
+  }
+  const consentByLead = new Map(
+    (consents ?? []).map((row) => [
+      String(row.lead_id),
+      {
+        status: (row.status as string | null) ?? null,
+        marketingStatus: (row.marketing_status as string | null) ?? "UNKNOWN",
+      },
+    ]),
+  );
+  const { data: template } = await service
+    .from("admission_communication_templates")
+    .select("id, meta_status, meta_category, active, channel")
+    .eq("id", campaign.template_id)
+    .eq("institution_id", institutionId)
+    .maybeSingle();
   const scheduledFor =
     campaign.scheduled_for && Date.parse(String(campaign.scheduled_for)) > Date.now()
       ? String(campaign.scheduled_for)
@@ -288,13 +323,22 @@ async function enqueueWhatsAppCampaignBatch(campaignId: string, actorUserId?: st
   let queued = 0;
   for (const row of rows ?? []) {
     const leadId = String(row.lead_id);
-    const { data: lead } = await service
-      .from("admission_leads")
-      .select("id, mobile, deleted_at")
-      .eq("id", leadId)
-      .eq("institution_id", institutionId)
-      .maybeSingle();
+    const lead = leadById.get(leadId);
     if (!lead || lead.deleted_at || !lead.mobile) continue;
+    const consent = consentByLead.get(leadId);
+    const decision = evaluateWhatsAppSendGate({
+      channelEnabled: gate.enabled,
+      liveEnabled: gate.liveEnabled,
+      consentStatus: (consent?.status as "UNKNOWN" | "GRANTED" | "DENIED" | "OPTED_OUT" | null) ?? null,
+      marketingConsentStatus:
+        (consent?.marketingStatus as "UNKNOWN" | "GRANTED" | "DENIED" | "OPTED_OUT" | null) ?? "UNKNOWN",
+      hasAccessToken: gate.hasAccessToken,
+      hasPhoneNumberId: gate.hasPhoneNumberId,
+      metaCategory: typeof template?.meta_category === "string" ? template.meta_category : null,
+      metaStatus: typeof template?.meta_status === "string" ? template.meta_status : null,
+      requireMetaApproved: true,
+    });
+    if (!decision.allowed) continue;
     const insert = await service.from("admission_communication_jobs").insert({
       institution_id: institutionId,
       template_id: campaign.template_id,

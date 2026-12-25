@@ -16,6 +16,15 @@ export async function POST(request: Request) {
       const campaigns = await service.listEmailCampaigns();
       return NextResponse.json({ ok: true as const, campaigns }, { headers: NO_STORE_HEADERS });
     }
+    if (action === "report") {
+      const { getCampaignReport } = await import("@/server/services/admissions/communications/campaign-reports");
+      const report = await getCampaignReport({
+        channel: "EMAIL",
+        campaignId: String(body.campaignId ?? ""),
+        page: Number(body.page ?? 1) || 1,
+      });
+      return NextResponse.json({ ok: true as const, report }, { headers: NO_STORE_HEADERS });
+    }
     if (action === "draft") {
       const result = await service.saveEmailCampaignDraft(body);
       return NextResponse.json({ ok: true as const, ...result }, { headers: NO_STORE_HEADERS });
