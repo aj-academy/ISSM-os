@@ -4,6 +4,7 @@ import { AutomationChannelsWorkspace } from "@/components/admissions/automation/
 import { AutomationTemplatesWorkspace } from "@/components/admissions/automation/templates-workspace";
 import { WhatsAppDiagnosticsWorkspace } from "@/components/admissions/automation/whatsapp-diagnostics-workspace";
 import { WhatsAppOpsWorkspace } from "@/components/admissions/automation/whatsapp-ops-workspace";
+import { CampaignRecipientSelectorLazy } from "@/components/admissions/communications/campaign-recipient-selector-lazy";
 import { CommunicationsSectionNav } from "@/components/admissions/communications/communications-section-nav";
 import { WhatsAppInboxWorkspace } from "@/components/admissions/whatsapp/whatsapp-inbox-workspace";
 import { AdmissionsEmptyState } from "@/components/admissions/ui";
@@ -34,6 +35,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 const TABS = [
   { id: "inbox", label: "Inbox" },
+  { id: "recipients", label: "Recipients" },
   { id: "templates", label: "Templates" },
   { id: "history", label: "Delivery reports" },
   { id: "settings", label: "Connection settings" },
@@ -185,6 +187,7 @@ export default async function AdmissionsWhatsAppCampaignsPage({
                 basePath={WHATSAPP_CAMPAIGNS_HREF}
               />
             ) : null}
+            {tab === "recipients" ? <CampaignRecipientSelectorLazy channel="WHATSAPP" /> : null}
             {tab === "templates" ? (
               <AutomationTemplatesWorkspace
                 templates={templates}

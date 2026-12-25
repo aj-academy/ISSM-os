@@ -11,6 +11,7 @@ export const WHATSAPP_AUTOMATION_HREF = "/admissions/communications/whatsapp-aut
 
 export const EMAIL_CAMPAIGN_TABS = [
   "overview",
+  "recipients",
   "history",
   "reports",
   "templates",
@@ -21,7 +22,7 @@ export type EmailCampaignTab = (typeof EMAIL_CAMPAIGN_TABS)[number];
 export const EMAIL_AUTOMATION_TABS = ["overview", "rules", "templates", "history"] as const;
 export type EmailAutomationTab = (typeof EMAIL_AUTOMATION_TABS)[number];
 
-export const WHATSAPP_CAMPAIGN_TABS = ["inbox", "templates", "history", "settings"] as const;
+export const WHATSAPP_CAMPAIGN_TABS = ["inbox", "recipients", "templates", "history", "settings"] as const;
 export type WhatsAppCampaignTab = (typeof WHATSAPP_CAMPAIGN_TABS)[number];
 
 export const WHATSAPP_AUTOMATION_TABS = ["journeys", "rules", "ops", "templates"] as const;

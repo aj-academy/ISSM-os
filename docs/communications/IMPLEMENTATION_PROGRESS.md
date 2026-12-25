@@ -29,9 +29,9 @@ Inspected on `feature/admissions-communications-center` based on `origin/main` `
 | Diagnostics | `/admissions/automation/diagnostics` | Email + WhatsApp internal QA sends. |
 | Lead composers | Lead Desk / Lead Profile | Contextual email and WhatsApp actions. Keep in CRM. |
 
-Untracked WhatsApp Embedded Signup files are present and preserved. They are **not** wired in yet: `getServerEnv()` on `origin/main` does not declare `ADMISSIONS_WHATSAPP_EMBEDDED_SIGNUP_QA_ONLY`.
+Untracked WhatsApp Embedded Signup files are present and preserved. They are **not** wired in yet.
 
-No shared CRM campaign recipient selector exists yet. Bulk email/WhatsApp to selected CRM contacts is CP-02/CP-03/CP-04.
+No previous shared CRM campaign recipient selector existed. Lead Desk selection was page-local only.
 
 ## Components reused
 
@@ -39,11 +39,12 @@ No shared CRM campaign recipient selector exists yet. Bulk email/WhatsApp to sel
 - WhatsApp inbox workspace and inbox services
 - Automation rules, templates, channels, operations, journeys, ops, diagnostics workspaces
 - Existing permission gate `canManageLeadOps` / `requireAdmissionsLeadOpsManager`
+- Lead read access, REAL/TEST scopes, email and WhatsApp consent ledgers
 - Existing communication queue, templates, channels, consents, jobs
 
 ## Current checkpoint
 
-CP-01 complete. Next: CP-02 shared CRM contact selector.
+CP-02 complete. Next: CP-03 Email Campaigns and Email Automation.
 
 ## Completed work
 
@@ -55,34 +56,51 @@ CP-01 complete. Next: CP-02 shared CRM contact selector.
 - Legacy Email Center / WhatsApp / Automation redirects
 - Lead-level Cloud API inbox links updated
 - Channel-scoped rule listing
+- CP-02 shared CRM recipient selector for Email and WhatsApp Campaigns
 
 ## Changed files
 
 - `src/app/(protected)/admissions/communications/**`
 - Legacy admissions email/whatsapp/automation pages now redirect
 - Navigation, chrome, Email Center, inbox, automation workspaces
+- `src/lib/admissions/communications/recipient-selector-policy.ts`
+- `src/server/services/admissions/communications/recipient-selector.ts`
+- `src/app/api/admissions/communications/recipients/route.ts`
+- `src/components/admissions/communications/campaign-recipient-selector.tsx`
+- `src/components/admissions/communications/campaign-recipient-selector-lazy.tsx`
+- `supabase/migrations/20261225120000_admissions_communication_recipient_snapshots.sql`
 - `docs/communications/IMPLEMENTATION_PROGRESS.md`
 - Targeted unit tests
 
 ## Database changes
 
-None in CP-01.
+Additive snapshot tables only (not applied to Production or QA):
+
+- `admission_communication_recipient_snapshots`
+- `admission_communication_recipient_snapshot_rows`
+
+Page listing and explicit selection work without the migration. Select-all matching requires the snapshot tables.
 
 ## Actual validation results
 
-- Targeted Vitest: 11 files, 99 tests passed
-- Full `tsc --noEmit`: CP-01 sources typecheck. Remaining errors are only in untracked `tests/unit/admissions.whatsapp-embedded-signup-coexistence.test.ts` (`coexistenceFields` missing on inbound extractor)
+- CP-01 targeted Vitest: 11 files, 99 tests passed
+- CP-02 targeted Vitest: 2 files, 9 tests passed
+- ESLint on CP-02 files: clean after removing synchronous effect state updates
+- Full `tsc --noEmit`: Communications sources typecheck. Remaining errors are only in untracked `tests/unit/admissions.whatsapp-embedded-signup-coexistence.test.ts`
 
 ## Last checkpoint commit
 
-Pending CP-01 commit on `feature/admissions-communications-center`.
+CP-01: `ccfc6ffcd37c7137ff9d19310bc7c87911d0a722`
+
+CP-02: pending commit on `feature/admissions-communications-center`.
 
 ## Exact next task
 
-CP-02: implement one shared CRM recipient selector for Email Campaigns and WhatsApp Campaigns.
+CP-03: consolidate Email Campaigns send/schedule/history and Email Automation rules without activating disabled Production rules.
 
 ## Blockers
 
-- C: free space is ~8.3 GB. Target 20–25 GB is blocked by Cursor `state.vscdb` (~14.39 GB), which is protected workspace/chat history.
+- C: free space is ~7.5 GB. Target 20–25 GB is blocked by Cursor `state.vscdb` (~14.39 GB), which is protected workspace/chat history.
 - Local `main` could not be fast-forwarded because it is checked out in `D:/ISSM ADMISSION/ISSM-os-add-staff-fix`. Feature branch was created directly from `origin/main`.
 - Untracked Embedded Signup implementation is preserved. Full typecheck currently fails on the untracked coexistence test until that file is made compatible with current inbound extractors.
+- Snapshot select-all needs QA apply of `20261225120000` before large selections can persist. Production apply remains forbidden.

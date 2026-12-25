@@ -4,6 +4,7 @@ import { AutomationShell } from "@/components/admissions/automation/automation-s
 import { AutomationTemplatesWorkspace } from "@/components/admissions/automation/templates-workspace";
 import { AutomationChannelsWorkspace } from "@/components/admissions/automation/channels-workspace";
 import { EmailDiagnosticsWorkspace } from "@/components/admissions/automation/email-diagnostics-workspace";
+import { CampaignRecipientSelectorLazy } from "@/components/admissions/communications/campaign-recipient-selector-lazy";
 import { CommunicationsSectionNav } from "@/components/admissions/communications/communications-section-nav";
 import { EmailCenterFiltersForm } from "@/components/admissions/email-center/email-center-filters";
 import { EmailCenterHistoryPanel } from "@/components/admissions/email-center/email-center-history";
@@ -38,6 +39,7 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 const TABS = [
   { id: "overview", label: "Overview" },
+  { id: "recipients", label: "Recipients" },
   { id: "history", label: "History" },
   { id: "reports", label: "Reports" },
   { id: "templates", label: "Templates" },
@@ -157,6 +159,9 @@ export default async function AdmissionsEmailCampaignsPage({
             ) : null}
             {!loadError && tab === "reports" && report ? (
               <EmailCenterReportsPanel filters={filters} report={report} />
+            ) : null}
+            {!loadError && tab === "recipients" ? (
+              <CampaignRecipientSelectorLazy channel="EMAIL" />
             ) : null}
             {!loadError && tab === "templates" ? (
               <AutomationTemplatesWorkspace

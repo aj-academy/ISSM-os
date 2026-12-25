@@ -52,6 +52,8 @@ describe("Admissions Communications Center navigation", () => {
     expect(emailCampaigns).toContain('tab === "overview"');
     expect(emailCampaigns).toContain("getEmailCenterOverview");
     expect(emailCampaigns).toContain('channel: "EMAIL"');
+    expect(emailCampaigns).toContain('tab === "recipients"');
+    expect(emailCampaigns).toContain("CampaignRecipientSelectorLazy");
 
     const emailAutomation = read("src/app/(protected)/admissions/communications/email-automation/page.tsx");
     expect(emailAutomation).toContain('listAutomationRules({ channel: "EMAIL" })');
@@ -61,6 +63,8 @@ describe("Admissions Communications Center navigation", () => {
     expect(waCampaigns).toContain('tab === "inbox"');
     expect(waCampaigns).toContain("listWhatsAppInbox");
     expect(waCampaigns).toContain('channel: "WHATSAPP"');
+    expect(waCampaigns).toContain('tab === "recipients"');
+    expect(waCampaigns).toContain("CampaignRecipientSelectorLazy");
 
     const waAutomation = read("src/app/(protected)/admissions/communications/whatsapp-automation/page.tsx");
     expect(waAutomation).toContain("listWhatsAppJourneys");
