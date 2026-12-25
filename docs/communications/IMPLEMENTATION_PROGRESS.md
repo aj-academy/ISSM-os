@@ -45,7 +45,7 @@ No previous shared CRM campaign recipient selector existed. Lead Desk selection 
 
 ## Current checkpoint
 
-CP-06 validation complete except authenticated QA login. Next: open the consolidated PR. Do not merge or deploy.
+CP-06 complete. PR #472 is open. Do not merge or deploy without explicit approval.
 
 ## Completed work
 

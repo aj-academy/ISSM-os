@@ -149,7 +149,7 @@ Branch: `feature/admissions-communications-center`
 
 PR: https://github.com/aj-academy/ISSM-os/pull/472
 
-CI: `quality` in progress on PR #472 at last check. Vercel preview was skipped by Ignored Build Step.
+CI: `quality` passed on PR #472 in 9m13s. Vercel preview was skipped by Ignored Build Step.
 
 ## Deployment instructions
 
