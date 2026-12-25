@@ -45,7 +45,7 @@ No previous shared CRM campaign recipient selector existed. Lead Desk selection 
 
 ## Current checkpoint
 
-CP-05 complete. Next: CP-06 validation, release guide, and PR prep.
+CP-06 validation complete except authenticated QA login. Next: open the consolidated PR. Do not merge or deploy.
 
 ## Completed work
 
@@ -66,6 +66,7 @@ CP-05 complete. Next: CP-06 validation, release guide, and PR prep.
 - CP-05 page isolation, lazy campaign composers, channel-scoped Email Automation overview
 - Bounded campaign enqueue with batched lead and consent revalidation
 - On-demand campaign and recipient reports using stored job statuses only
+- CP-06 targeted validation, production build, release guide, and unauthenticated route timings
 
 ## Changed files
 
@@ -95,6 +96,7 @@ CP-05 complete. Next: CP-06 validation, release guide, and PR prep.
 - `src/components/admissions/communications/campaign-report-panel.tsx`
 - `src/server/services/admissions/communications/automation-overview.ts`
 - `docs/communications/IMPLEMENTATION_PROGRESS.md`
+- `docs/communications/RELEASE_AND_USER_GUIDE.md`
 - Targeted unit tests
 
 ## Database changes
@@ -117,11 +119,14 @@ Existing indexes reused: unique `(institution_id, idempotency_key)` on jobs, lea
 - CP-03 targeted Vitest: 5 files, 30 tests passed
 - CP-04 targeted Vitest: 2 files, 7 tests passed
 - CP-05 targeted Vitest: 7 files, 26 tests passed
-- ESLint on CP-05 files: clean
-- Full `tsc --noEmit`: only the preserved untracked coexistence test fails (`coexistenceFields`)
+- CP-06 targeted Vitest: 17 files, 162 tests passed
+- ESLint on `src` and `tests/unit`: 0 errors, 1 pre-existing warning in `met-runner.tsx`
+- `tsc --noEmit`: passed with the preserved untracked coexistence test parked; that test still fails when present
+- Production build: passed against QA Supabase
+- Unauthenticated QA `next start` redirected Communications routes to login
+- QA Admissions Admin login from the local PR-301 store returned invalid credentials
 - Login, Admissions dashboard, and Lead Desk pages do not import campaign services
 - Email Automation overview is scoped to EMAIL rules, templates, channels, and jobs
-- Browser timings are not yet measured; no development server was running during CP-05
 
 ## Last checkpoint commit
 
@@ -133,11 +138,13 @@ CP-03: `abbdf77c231aa8c55059a06d478e8f777abbc6d2`
 
 CP-04: `7a1477c1f8d46579ee2110b8b7695382bf74ba49`
 
-CP-05: pending commit on `feature/admissions-communications-center`.
+CP-05: `e486c0bcb4d1db9f30e0e4f870077fe3e7cde89e`
+
+CP-06: pending commit on `feature/admissions-communications-center`.
 
 ## Exact next task
 
-CP-06: targeted validation, `RELEASE_AND_USER_GUIDE.md`, migration/rollback notes, and one consolidated PR. Do not apply Production migrations or enable live WhatsApp.
+Open one consolidated PR for `feature/admissions-communications-center`. Do not merge, deploy, apply Production migrations, or enable live WhatsApp.
 
 ## Blockers
 
@@ -148,4 +155,5 @@ CP-06: targeted validation, `RELEASE_AND_USER_GUIDE.md`, migration/rollback note
 - Email campaign queueing needs QA apply of `20261225133000`. Production apply remains forbidden.
 - WhatsApp campaign queueing needs QA apply of `20261225143000` and remains blocked while `live_enabled=false`. Production apply remains forbidden.
 - LEAD_CREATED student acknowledgement remains suppressed by the existing automation engine. Enquiry acknowledgement is configurable in Email Automation and is not auto-enabled.
-- Authenticated page-load and contact-filter timings need a running app and Lead Ops session. Those measurements belong in CP-06 if a local or QA session is available.
+- Authenticated page-load and contact-filter timings were not collected because QA Admissions Admin login returned invalid credentials.
+- Unauthenticated login loaded in 130 ms. Authenticated Communications, contact-filter, and campaign-acknowledgement targets remain unmeasured.
