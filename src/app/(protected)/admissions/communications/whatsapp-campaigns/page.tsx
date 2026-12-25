@@ -1,5 +1,6 @@
+import { MessageCircle } from "lucide-react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
-import { AutomationShell } from "@/components/admissions/automation/automation-shell";
+import { CommunicationsShell } from "@/components/admissions/communications/communications-shell";
 import { AutomationChannelsWorkspace } from "@/components/admissions/automation/channels-workspace";
 import { AutomationTemplatesWorkspace } from "@/components/admissions/automation/templates-workspace";
 import { WhatsAppDiagnosticsWorkspace } from "@/components/admissions/automation/whatsapp-diagnostics-workspace";
@@ -8,7 +9,7 @@ import { CampaignRecipientSelectorLazy } from "@/components/admissions/communica
 import { WhatsAppCampaignComposeLazy } from "@/components/admissions/communications/whatsapp-campaign-compose-lazy";
 import { CommunicationsSectionNav } from "@/components/admissions/communications/communications-section-nav";
 import { WhatsAppInboxWorkspace } from "@/components/admissions/whatsapp/whatsapp-inbox-workspace";
-import { AdmissionsEmptyState } from "@/components/admissions/ui";
+import { AdmissionsEmptyState, AdmissionsPageHeader } from "@/components/admissions/ui";
 import {
   WHATSAPP_CAMPAIGN_TABS,
   WHATSAPP_CAMPAIGNS_HREF,
@@ -130,11 +131,11 @@ export default async function AdmissionsWhatsAppCampaignsPage({
           offset: 0,
         });
       } else if (tab === "settings") {
-        const [allChannels, status] = await Promise.all([
-          ensureDefaultCommunicationChannels(),
+        const [whatsappChannels, status] = await Promise.all([
+          ensureDefaultCommunicationChannels({ channel: "WHATSAPP" }),
           getWhatsAppDiagnosticsStatus(),
         ]);
-        channels = allChannels.filter((channel) => channel.channel === "WHATSAPP");
+        channels = whatsappChannels;
         diagnostics = status;
       }
     } catch (error) {
@@ -152,7 +153,12 @@ export default async function AdmissionsWhatsAppCampaignsPage({
         pageTitle="WhatsApp Campaigns"
         pageSubtitle="Official Meta Cloud API inbox, templates, and delivery reports"
       />
-      <AutomationShell className="space-y-4">
+      <CommunicationsShell>
+        <AdmissionsPageHeader
+          title="WhatsApp Campaigns"
+          description="WhatsApp inbox, approved templates, campaigns, delivery reports, and connection settings."
+          leading={<MessageCircle className="size-5 text-[var(--issm-brand)]" aria-hidden />}
+        />
         <CommunicationsSectionNav
           baseHref={WHATSAPP_CAMPAIGNS_HREF}
           current={tab}
@@ -226,7 +232,7 @@ export default async function AdmissionsWhatsAppCampaignsPage({
             ) : null}
           </>
         )}
-      </AutomationShell>
+      </CommunicationsShell>
     </>
   );
 }

@@ -63,15 +63,19 @@ function toPublic(row: AdmissionCommunicationChannelRow): AdmissionCommunication
   };
 }
 
-export async function listCommunicationChannels(): Promise<AdmissionCommunicationChannelPublic[]> {
+export async function listCommunicationChannels(options?: {
+  channel?: "EMAIL" | "WHATSAPP";
+}): Promise<AdmissionCommunicationChannelPublic[]> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase
+  let query = supabase
     .from("admission_communication_channels")
     .select("*")
     .eq("institution_id", ctx.session.user.institution_id)
     .order("channel", { ascending: true });
+  if (options?.channel) query = query.eq("channel", options.channel);
+  const { data, error } = await query;
   if (error) {
     logger.error("listCommunicationChannels failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
@@ -79,16 +83,17 @@ export async function listCommunicationChannels(): Promise<AdmissionCommunicatio
   return (data ?? []).map((row) => toPublic(asChannel(row)));
 }
 
-export async function ensureDefaultCommunicationChannels(): Promise<
-  AdmissionCommunicationChannelPublic[]
-> {
+export async function ensureDefaultCommunicationChannels(options?: {
+  channel?: "EMAIL" | "WHATSAPP";
+}): Promise<AdmissionCommunicationChannelPublic[]> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
-  const existing = await listCommunicationChannels();
+  const existing = await listCommunicationChannels(options);
   const have = new Set(existing.map((row) => row.channel));
-  for (const channel of ADMISSION_COMMUNICATION_CHANNELS) {
+  const channels = options?.channel ? [options.channel] : ADMISSION_COMMUNICATION_CHANNELS;
+  for (const channel of channels) {
     if (have.has(channel)) continue;
     const { error } = await supabase.from("admission_communication_channels").insert({
       institution_id: institutionId,
@@ -103,7 +108,7 @@ export async function ensureDefaultCommunicationChannels(): Promise<
       throw new AppError("INTERNAL_ERROR");
     }
   }
-  return listCommunicationChannels();
+  return listCommunicationChannels(options);
 }
 
 export async function cancelPendingWhatsAppJobs(input: {

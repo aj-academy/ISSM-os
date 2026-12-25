@@ -1,5 +1,6 @@
+import { MessageCircle } from "lucide-react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
-import { AutomationShell } from "@/components/admissions/automation/automation-shell";
+import { CommunicationsShell } from "@/components/admissions/communications/communications-shell";
 import { AutomationRulesWorkspace } from "@/components/admissions/automation/rules-workspace";
 import { AutomationTemplatesWorkspace } from "@/components/admissions/automation/templates-workspace";
 import { WhatsAppJourneysWorkspace } from "@/components/admissions/automation/whatsapp-journeys-workspace";
@@ -83,11 +84,11 @@ export default async function AdmissionsWhatsAppAutomationPage({
   return (
     <>
       <ShellPageChrome pageTitle="WhatsApp Automation" />
-      <AutomationShell>
+      <CommunicationsShell>
         <AdmissionsPageHeader
-          size="compact"
           title="WhatsApp Automation"
-          description="Journeys, rules, and operations. Live Meta sending stays off until explicit approval."
+          description="WhatsApp journeys, rules, templates, and execution history. Live Meta sending stays off until explicit approval."
+          leading={<MessageCircle className="size-5 text-[var(--issm-brand)]" aria-hidden />}
         />
         <CommunicationsSectionNav
           baseHref={WHATSAPP_AUTOMATION_HREF}
@@ -138,7 +139,7 @@ export default async function AdmissionsWhatsAppAutomationPage({
             ) : null}
           </>
         )}
-      </AutomationShell>
+      </CommunicationsShell>
     </>
   );
 }

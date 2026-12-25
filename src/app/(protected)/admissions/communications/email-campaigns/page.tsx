@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { Mail } from "lucide-react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
-import { AutomationShell } from "@/components/admissions/automation/automation-shell";
+import { CommunicationsShell } from "@/components/admissions/communications/communications-shell";
 import { AutomationTemplatesWorkspace } from "@/components/admissions/automation/templates-workspace";
 import { AutomationChannelsWorkspace } from "@/components/admissions/automation/channels-workspace";
 import { EmailDiagnosticsWorkspace } from "@/components/admissions/automation/email-diagnostics-workspace";
@@ -11,7 +12,7 @@ import { EmailCenterFiltersForm } from "@/components/admissions/email-center/ema
 import { EmailCenterHistoryPanel } from "@/components/admissions/email-center/email-center-history";
 import { EmailCenterOverviewPanel } from "@/components/admissions/email-center/email-center-overview";
 import { EmailCenterReportsPanel } from "@/components/admissions/email-center/email-center-reports";
-import { AdmissionsEmptyState, AdmissionsErrorState } from "@/components/admissions/ui";
+import { AdmissionsEmptyState, AdmissionsErrorState, AdmissionsPageHeader } from "@/components/admissions/ui";
 import {
   EMAIL_CAMPAIGN_TABS,
   EMAIL_CAMPAIGNS_HREF,
@@ -82,11 +83,11 @@ export default async function AdmissionsEmailCampaignsPage({
       } else if (tab === "templates") {
         templates = await listCommunicationTemplates({ channel: "EMAIL" });
       } else if (tab === "settings") {
-        const [allChannels, diagnostics] = await Promise.all([
-          ensureDefaultCommunicationChannels(),
+        const [emailChannels, diagnostics] = await Promise.all([
+          ensureDefaultCommunicationChannels({ channel: "EMAIL" }),
           getEmailDiagnosticsStatus(),
         ]);
-        channels = allChannels.filter((channel) => channel.channel === "EMAIL");
+        channels = emailChannels;
         emailDiagnostics = diagnostics;
       }
     } catch (error) {
@@ -99,13 +100,12 @@ export default async function AdmissionsEmailCampaignsPage({
   return (
     <>
       <ShellPageChrome pageTitle="Email Campaigns" />
-      <AutomationShell className="space-y-4 max-w-6xl px-1 sm:px-0">
-        <div className="space-y-0.5">
-          <h1 className="m-0 text-lg font-semibold text-[var(--issm-ink)] sm:text-xl">Email Campaigns</h1>
-          <p className="m-0 text-xs text-[var(--issm-muted)] sm:text-sm">
-            Email Center history, reports, templates, and provider settings. Individual lead emails stay on the CRM lead.
-          </p>
-        </div>
+      <CommunicationsShell>
+        <AdmissionsPageHeader
+          title="Email Campaigns"
+          description="Email contacts, templates, composer, drafts, history, reports, and provider settings."
+          leading={<Mail className="size-5 text-[var(--issm-brand)]" aria-hidden />}
+        />
 
         <CommunicationsSectionNav
           baseHref={EMAIL_CAMPAIGNS_HREF}
@@ -199,7 +199,7 @@ export default async function AdmissionsEmailCampaignsPage({
             ) : null}
           </>
         )}
-      </AutomationShell>
+      </CommunicationsShell>
     </>
   );
 }

@@ -10,7 +10,11 @@ import {
   AdmissionsSectionCard,
 } from "@/components/admissions/ui";
 import { IssmLoader } from "@/components/ux/issm-loader";
-import type { RecipientSelectorChannel } from "@/lib/admissions/communications/recipient-selector-policy";
+import {
+  formatRecipientExclusionReason,
+  type RecipientExclusionReason,
+  type RecipientSelectorChannel,
+} from "@/lib/admissions/communications/recipient-selector-policy";
 import { ADMISSION_LEAD_STATUS_LABELS, type AdmissionLeadStatus } from "@/types/admissions";
 
 type Catalogue = {
@@ -62,7 +66,12 @@ export function CampaignRecipientSelector({
   onSelectionChange,
 }: {
   channel: RecipientSelectorChannel;
-  onSelectionChange?: (selection: { leadIds: string[]; snapshotId: string | null }) => void;
+  onSelectionChange?: (selection: {
+    leadIds: string[];
+    snapshotId: string | null;
+    eligible: number;
+    selected: number;
+  }) => void;
 }) {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -85,15 +94,23 @@ export function CampaignRecipientSelector({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [summary, setSummary] = useState<CountSummary>(EMPTY_SUMMARY);
   const [preview, setPreview] = useState<RecipientRow[]>([]);
+  const [excluded, setExcluded] = useState<RecipientRow[]>([]);
   const [snapshotId, setSnapshotId] = useState<string | null>(null);
+  const [evidenceNote, setEvidenceNote] = useState("");
+  const [consentMessage, setConsentMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    onSelectionChange?.({ leadIds: selectedIds, snapshotId });
-  }, [onSelectionChange, selectedIds, snapshotId]);
+    onSelectionChange?.({
+      leadIds: selectedIds,
+      snapshotId,
+      eligible: summary.eligible,
+      selected: summary.selected,
+    });
+  }, [onSelectionChange, selectedIds, snapshotId, summary.eligible, summary.selected]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
@@ -198,18 +215,21 @@ export function CampaignRecipientSelector({
         const payload = await postSelector({ action: "revalidate", snapshotId: nextSnapshot });
         setSummary((payload.summary as CountSummary) ?? EMPTY_SUMMARY);
         setPreview((payload.preview as RecipientRow[]) ?? []);
+        setExcluded(((payload.decisions as RecipientRow[]) ?? []).filter((row) => !row.eligible));
         setSnapshotId(nextSnapshot);
         return;
       }
       if (nextIds.length === 0) {
         setSummary(EMPTY_SUMMARY);
         setPreview([]);
+        setExcluded([]);
         setSnapshotId(null);
         return;
       }
       const payload = await postSelector({ action: "evaluate", channel, leadIds: nextIds });
       setSummary((payload.summary as CountSummary) ?? EMPTY_SUMMARY);
       setPreview((payload.preview as RecipientRow[]) ?? []);
+      setExcluded(((payload.decisions as RecipientRow[]) ?? []).filter((row) => !row.eligible));
       setSnapshotId(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to evaluate the selection.");
@@ -239,6 +259,7 @@ export function CampaignRecipientSelector({
       const payload = await postSelector({ action: "snapshot", ...filters });
       setSummary((payload.summary as CountSummary) ?? EMPTY_SUMMARY);
       setPreview((payload.preview as RecipientRow[]) ?? []);
+      setExcluded((payload.excludedPreview as RecipientRow[]) ?? []);
       setSnapshotId(typeof payload.snapshotId === "string" ? payload.snapshotId : null);
       setSelectedIds([]);
     } catch (err) {
@@ -253,6 +274,32 @@ export function CampaignRecipientSelector({
     setSnapshotId(null);
     setSummary(EMPTY_SUMMARY);
     setPreview([]);
+    setExcluded([]);
+    setConsentMessage(null);
+  }
+
+  async function recordVerifiedConsent() {
+    setBusy(true);
+    setError(null);
+    setConsentMessage(null);
+    try {
+      const payload = await postSelector({
+        action: "recordEmailConsent",
+        leadIds: selectedIds,
+        snapshotId,
+        evidenceNote,
+      });
+      setSummary((payload.summary as CountSummary) ?? EMPTY_SUMMARY);
+      setPreview((payload.preview as RecipientRow[]) ?? []);
+      setExcluded(((payload.decisions as RecipientRow[]) ?? []).filter((row) => !row.eligible));
+      setConsentMessage(
+        `Recorded verified email consent for ${Number(payload.recorded ?? 0)} selected contact${Number(payload.recorded ?? 0) === 1 ? "" : "s"}.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to record email consent.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -307,14 +354,21 @@ export function CampaignRecipientSelector({
           </Button>
         </div>
 
-        <dl className="mt-3 grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4 lg:grid-cols-6">
+        <dl className="mt-3 grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4 xl:grid-cols-8">
           <CountChip label="Matching" value={total} />
           <CountChip label="Selected" value={summary.selected} />
           <CountChip label="Eligible" value={summary.eligible} />
           <CountChip label="Excluded" value={summary.excluded} />
+          <CountChip label="Consent required" value={summary.noConsent} />
+          <CountChip label="Opted out" value={summary.optedOut} />
           <CountChip label="Invalid" value={summary.invalid} />
           <CountChip label="Duplicate" value={summary.duplicate} />
         </dl>
+        {summary.selected > 0 && summary.eligible === 0 ? (
+          <p className="mt-2 m-0 text-[12px] text-[var(--issm-danger)]">
+            No eligible recipients remain. Review the exclusion reasons below before sending.
+          </p>
+        ) : null}
         {snapshotId ? (
           <p className="mt-2 m-0 text-[12px] text-[var(--issm-muted)]">
             Large selection stored as a server snapshot. Eligibility is revalidated before send.
@@ -370,7 +424,14 @@ export function CampaignRecipientSelector({
                 <td>{row.displayName}</td>
                 <td>{row.address || "—"}</td>
                 <td>{row.status}</td>
-                <td>{row.eligible ? "Eligible" : row.reason ?? "Excluded"}</td>
+                <td>
+                  {row.eligible
+                    ? "Eligible"
+                    : formatRecipientExclusionReason(
+                        row.reason as RecipientExclusionReason | null,
+                        channel,
+                      )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -400,6 +461,52 @@ export function CampaignRecipientSelector({
               </li>
             ))}
           </ul>
+        </AdmissionsSectionCard>
+      ) : null}
+
+      {excluded.length > 0 ? (
+        <AdmissionsSectionCard
+          title="Why contacts were excluded"
+          description="Consent, opt-out, and duplicate checks stay in force. Nothing is sent to excluded contacts."
+        >
+          <ul className="m-0 list-none space-y-1 p-0 text-[12px]">
+            {excluded.slice(0, 25).map((row) => (
+              <li key={row.leadId}>
+                {row.displayName} · {row.leadNumber} ·{" "}
+                {formatRecipientExclusionReason(row.reason as RecipientExclusionReason | null, channel)}
+              </li>
+            ))}
+          </ul>
+        </AdmissionsSectionCard>
+      ) : null}
+
+      {channel === "EMAIL" && summary.noConsent > 0 ? (
+        <AdmissionsSectionCard
+          title="Record verified email consent"
+          description="Use this only after the selected contacts have given marketing email consent. Opted-out contacts stay excluded."
+        >
+          <label className="grid gap-1 text-[12px] font-semibold text-[var(--issm-ink)]">
+            Verification note
+            <textarea
+              value={evidenceNote}
+              onChange={(event) => setEvidenceNote(event.target.value)}
+              rows={3}
+              placeholder="Example: Written consent collected on the enquiry form dated 25/12/26."
+              className="rounded-md border border-[var(--issm-line)] px-2 py-1.5 text-[12px] font-normal"
+            />
+          </label>
+          <div className="mt-3">
+            <Button
+              type="button"
+              size="compact"
+              loading={busy}
+              disabled={evidenceNote.trim().length < 8 || (selectedIds.length === 0 && !snapshotId)}
+              onClick={() => void recordVerifiedConsent()}
+            >
+              Record consent for selected contacts
+            </Button>
+          </div>
+          {consentMessage ? <p className="mt-2 m-0 text-[12px] text-[var(--issm-ink)]">{consentMessage}</p> : null}
         </AdmissionsSectionCard>
       ) : null}
     </div>

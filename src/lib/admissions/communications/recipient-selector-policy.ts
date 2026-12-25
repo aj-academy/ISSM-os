@@ -139,6 +139,28 @@ export function evaluateWhatsAppCampaignRecipient(input: {
   return { ...base, address: mobile, eligible: true, reason: null };
 }
 
+export function formatRecipientExclusionReason(
+  reason: RecipientExclusionReason | null | undefined,
+  channel: RecipientSelectorChannel = "EMAIL",
+): string {
+  switch (reason) {
+    case "NO_CONSENT":
+      return channel === "WHATSAPP" ? "WhatsApp consent required" : "Email consent required";
+    case "OPTED_OUT":
+      return channel === "WHATSAPP" ? "Opted out of WhatsApp" : "Opted out of email";
+    case "INVALID":
+      return channel === "WHATSAPP" ? "Invalid mobile number" : "Invalid email address";
+    case "DUPLICATE":
+      return "Duplicate contact";
+    case "DELETED":
+      return "Lead is deleted";
+    case "UNAUTHORIZED":
+      return "Not available in your scope";
+    default:
+      return "Excluded";
+  }
+}
+
 export function summarizeRecipientDecisions(
   decisions: readonly RecipientDecision[],
 ): RecipientCountSummary {

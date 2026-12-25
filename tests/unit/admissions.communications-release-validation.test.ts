@@ -35,6 +35,17 @@ describe("Communications release validation", () => {
     expect(
       buildCommunicationsRedirect(EMAIL_CAMPAIGNS_HREF, { q: "ada" }, { tab: "history" }),
     ).toBe(`${EMAIL_CAMPAIGNS_HREF}?q=ada&tab=history`);
+    for (const page of [
+      "src/app/(protected)/admissions/communications/email-campaigns/page.tsx",
+      "src/app/(protected)/admissions/communications/email-automation/page.tsx",
+      "src/app/(protected)/admissions/communications/whatsapp-campaigns/page.tsx",
+      "src/app/(protected)/admissions/communications/whatsapp-automation/page.tsx",
+    ]) {
+      const source = read(page);
+      expect(source).toContain("CommunicationsShell");
+      expect(source).toContain("AdmissionsPageHeader");
+      expect(source).not.toContain("max-w-6xl");
+    }
   });
 
   it("renders templates, keeps campaign idempotency, and refuses live WhatsApp", () => {

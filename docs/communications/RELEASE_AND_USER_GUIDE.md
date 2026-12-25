@@ -46,17 +46,22 @@ Lead Desk and Lead Profile keep contextual email, WhatsApp, consent, and communi
 - On-demand campaign and recipient reports from stored job statuses
 - Lazy-loaded composers and recipient selector
 - Channel-scoped Email Automation overview
+- Readable recipient exclusion reasons such as “Email consent required”
+- Authorized staff capture of verified marketing email consent for selected contacts only
+- Channel-scoped provider settings queries
+- Full-width Communications page layout
 
 ## User operating instructions
 
 1. Sign in as Admissions Admin, Admissions Manager, or a global / module administrator.
 2. Open **Communications** and choose one of the four children.
 3. Use **Recipients** or the Compose selector to filter CRM contacts. Do not export to Excel.
-4. Review eligible, excluded, invalid, duplicate, opted-out, and no-consent counts before sending.
-5. Email campaigns send individually through the existing provider. Recipient lists are not placed in the message body.
-6. WhatsApp campaigns use official Meta templates only. Queueing stays disabled until live sending is explicitly approved.
-7. Open **View report** on a campaign to load recipient-level status. Reports load on demand.
-8. Keep individual lead emails and chats on the lead record.
+4. Review eligible, excluded, invalid, duplicate, opted-out, and consent-required counts before sending. If a selected contact shows **Email consent required**, record verified consent for those selected contacts only. Do not grant consent to the whole CRM.
+5. **Send now** stays disabled until at least one selected contact is eligible. **Send test to me** uses the signed-in staff email and does not depend on CRM recipients.
+6. Email campaigns send individually through the existing provider. Recipient lists are not placed in the message body.
+7. WhatsApp campaigns use official Meta templates only. Queueing stays disabled until live sending is explicitly approved.
+8. Open **View report** on a campaign to load recipient-level status. Reports load on demand.
+9. Keep individual lead emails and chats on the lead record.
 
 ## Role permissions
 
@@ -98,18 +103,14 @@ Existing tables reused: communication jobs, templates, channels, consents, Whats
 
 ## Actual test results
 
-- Targeted Vitest: 17 files, 162 tests passed
-- Additional CP-06 release validation: 3 tests passed
-- ESLint on `src` and `tests/unit`: 0 errors, 1 pre-existing warning in `src/components/admissions/met-runner.tsx`
-- Full `eslint .` was stopped after 12 minutes because it scanned untracked worktrees and QA artifacts
+- Targeted Communications Vitest: 6 files, 20 tests passed
+- Email consent policy Vitest: 6 tests passed
+- ESLint on the changed Communications files: 0 errors
 - `tsc --noEmit`: passed after parking the preserved untracked coexistence test; that test still fails typecheck when present
-- Production build: passed against QA Supabase `wfjfqrhrvfxhtehipnwv`
-- Build includes the four Communications routes and campaign APIs
-- Unauthenticated QA server on `127.0.0.1:3015` redirected all four Communications routes to `/admissions/login`
-- QA Admissions Admin login from `.env.qa-pr301-logins.local` returned `invalid_credentials`
 - No REAL messages were sent
 - WhatsApp live sending was not enabled
 - Production migrations were not applied
+- Authenticated browser walkthrough was not completed because the stored QA Admissions Admin login previously returned `invalid_credentials`
 
 ## Actual performance results
 
@@ -145,11 +146,11 @@ Login itself does not fetch campaign data. Lead Desk and dashboard pages do not 
 
 ## PR link and CI status
 
-Branch: `feature/admissions-communications-center`
+Branch: `feature/admissions-communications-targeted-fix`
 
-PR: https://github.com/aj-academy/ISSM-os/pull/472
+PR: pending
 
-CI: `quality` passed on PR #472. First pass: 9m13s. Latest HEAD `7a52e033` pass: 7m28s (https://github.com/aj-academy/ISSM-os/actions/runs/51791578845). Vercel preview was skipped by Ignored Build Step. Do not merge or deploy without explicit approval.
+CI: pending. Do not merge or deploy without explicit approval.
 
 ## Deployment instructions
 

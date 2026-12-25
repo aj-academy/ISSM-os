@@ -1,11 +1,12 @@
+import { Mail } from "lucide-react";
 import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
 import { AutomationOverviewCards } from "@/components/admissions/automation/automation-nav";
-import { AutomationShell } from "@/components/admissions/automation/automation-shell";
+import { CommunicationsShell } from "@/components/admissions/communications/communications-shell";
 import { AutomationOperationsWorkspace } from "@/components/admissions/automation/operations-workspace";
 import { AutomationRulesWorkspace } from "@/components/admissions/automation/rules-workspace";
 import { AutomationTemplatesWorkspace } from "@/components/admissions/automation/templates-workspace";
 import { CommunicationsSectionNav } from "@/components/admissions/communications/communications-section-nav";
-import { AdmissionsEmptyState } from "@/components/admissions/ui";
+import { AdmissionsEmptyState, AdmissionsPageHeader } from "@/components/admissions/ui";
 import {
   EMAIL_AUTOMATION_HREF,
   EMAIL_AUTOMATION_TABS,
@@ -80,13 +81,12 @@ export default async function AdmissionsEmailAutomationPage({
   return (
     <>
       <ShellPageChrome pageTitle="Email Automation" />
-      <AutomationShell>
-        <div className="space-y-0.5">
-          <h1 className="m-0 text-lg font-semibold text-[var(--issm-ink)] sm:text-xl">Email Automation</h1>
-          <p className="m-0 text-xs text-[var(--issm-muted)] sm:text-sm">
-            Existing email rules, templates, and execution history. Disabled rules stay disabled.
-          </p>
-        </div>
+      <CommunicationsShell>
+        <AdmissionsPageHeader
+          title="Email Automation"
+          description="Email rules, email templates, and email execution history. Disabled rules stay disabled."
+          leading={<Mail className="size-5 text-[var(--issm-brand)]" aria-hidden />}
+        />
         <CommunicationsSectionNav
           baseHref={EMAIL_AUTOMATION_HREF}
           current={tab}
@@ -134,7 +134,7 @@ export default async function AdmissionsEmailAutomationPage({
             ) : null}
           </>
         )}
-      </AutomationShell>
+      </CommunicationsShell>
     </>
   );
 }

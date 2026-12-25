@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   AdmissionsEmptyState,
   AdmissionsErrorState,
+  AdmissionsField,
   AdmissionsSectionCard,
 } from "@/components/admissions/ui";
 import { CampaignRecipientSelector } from "@/components/admissions/communications/campaign-recipient-selector";
@@ -28,9 +30,16 @@ type CampaignRow = {
 };
 
 export function WhatsAppCampaignCompose() {
-  const [selection, setSelection] = useState<{ leadIds: string[]; snapshotId: string | null }>({
+  const [selection, setSelection] = useState<{
+    leadIds: string[];
+    snapshotId: string | null;
+    eligible: number;
+    selected: number;
+  }>({
     leadIds: [],
     snapshotId: null,
+    eligible: 0,
+    selected: 0,
   });
   const [name, setName] = useState("");
   const [templateId, setTemplateId] = useState("");
@@ -124,28 +133,37 @@ export function WhatsAppCampaignCompose() {
         <p className="m-0 text-[12px] text-[var(--issm-muted)]">
           Live sending is {liveEnabled ? "enabled" : "switched off"}. Campaign queueing stays blocked while the kill switch is off.
         </p>
-        <div className="mt-2 grid gap-2">
-          <input value={name} onChange={(event) => setName(event.target.value)} placeholder="Campaign name" className="h-8 rounded-md border border-[var(--issm-line)] px-2 text-[12px]" />
-          <select value={templateId} onChange={(event) => setTemplateId(event.target.value)} className="h-8 rounded-md border border-[var(--issm-line)] px-2 text-[12px]">
-            <option value="">Select an approved Meta template</option>
-            {approved.map((template) => (
-              <option key={template.id} value={template.id}>
-                {template.name} · {template.meta_category ?? "category pending"} · {template.meta_status}
-              </option>
-            ))}
-          </select>
-          <label className="grid max-w-xs gap-1 text-[11px] font-semibold text-[var(--issm-muted)]">
-            Schedule (optional)
-            <input type="datetime-local" value={scheduledFor} onChange={(event) => setScheduledFor(event.target.value)} className="h-8 rounded-md border border-[var(--issm-line)] px-2 text-[12px]" />
-          </label>
+        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+          <AdmissionsField label="Campaign name" id="whatsapp-campaign-name">
+            <input id="whatsapp-campaign-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Interview reminder" className="h-9 w-full rounded-md border border-[var(--issm-line)] px-2 text-sm" />
+          </AdmissionsField>
+          <AdmissionsField label="Approved WhatsApp template" id="whatsapp-campaign-template" help="Only Meta-approved WhatsApp templates are listed.">
+            <select id="whatsapp-campaign-template" value={templateId} onChange={(event) => setTemplateId(event.target.value)} className="h-9 w-full rounded-md border border-[var(--issm-line)] px-2 text-sm">
+              <option value="">Select an approved Meta template</option>
+              {approved.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name} · {template.meta_category ?? "category pending"} · {template.meta_status}
+                </option>
+              ))}
+            </select>
+          </AdmissionsField>
+          <AdmissionsField label="Schedule (optional)" id="whatsapp-campaign-schedule">
+            <input id="whatsapp-campaign-schedule" type="datetime-local" value={scheduledFor} onChange={(event) => setScheduledFor(event.target.value)} className="h-9 w-full max-w-xs rounded-md border border-[var(--issm-line)] px-2 text-sm" />
+          </AdmissionsField>
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-4 flex flex-wrap gap-2">
           <Button type="button" size="compact" variant="outline" loading={busy} onClick={() => void run("preview")}>Preview</Button>
           <Button type="button" size="compact" variant="outline" loading={busy} onClick={() => void run("draft")}>Save draft</Button>
-          <Button type="button" size="compact" loading={busy} disabled={!liveEnabled} onClick={() => void run("queue")}>
+          <Button type="button" size="compact" loading={busy} disabled={!liveEnabled || selection.eligible === 0 || !templateId} onClick={() => void run("queue")}>
+            <Send className="size-3.5" aria-hidden />
             {scheduledFor ? "Schedule campaign" : "Send now"}
           </Button>
         </div>
+        {selection.eligible === 0 ? (
+          <p className="mt-2 m-0 text-[12px] text-[var(--issm-muted)]">
+            Send now stays disabled until at least one selected contact has WhatsApp consent.
+          </p>
+        ) : null}
         {estimate ? <p className="mt-2 m-0 text-[12px]">{estimate}</p> : null}
         {message ? <p className="mt-2 m-0 text-[12px]">{message}</p> : null}
         {error ? <AdmissionsErrorState title="WhatsApp campaign" description={error} /> : null}

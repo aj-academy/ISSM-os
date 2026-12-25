@@ -37,5 +37,15 @@ describe("Communications page-level isolation", () => {
     expect(emailAutomation).not.toContain("listWhatsAppJourneys");
     expect(whatsappAutomation).not.toContain("getEmailCenterOverview");
     expect(whatsappAutomation).toContain('listAutomationRules({ channel: "WHATSAPP" })');
+    expect(email).toContain('ensureDefaultCommunicationChannels({ channel: "EMAIL" })');
+    expect(email).toContain('listCommunicationTemplates({ channel: "EMAIL" })');
+    expect(whatsapp).toContain('ensureDefaultCommunicationChannels({ channel: "WHATSAPP" })');
+    expect(whatsapp).toContain('listCommunicationTemplates({ channel: "WHATSAPP" })');
+    expect(emailAutomation).toContain('listCommunicationTemplates({ channel: "EMAIL" })');
+    expect(whatsappAutomation).toContain('listCommunicationTemplates({ channel: "WHATSAPP" })');
+    expect(email).not.toContain("WHATSAPP");
+    expect(emailAutomation).not.toContain("WHATSAPP");
+    expect(whatsapp).not.toContain('channel: "EMAIL"');
+    expect(whatsappAutomation).not.toContain('channel: "EMAIL"');
   });
 });
