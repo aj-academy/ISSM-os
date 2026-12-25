@@ -148,9 +148,9 @@ Login itself does not fetch campaign data. Lead Desk and dashboard pages do not 
 
 Branch: `feature/admissions-communications-targeted-fix`
 
-PR: pending
+PR: https://github.com/aj-academy/ISSM-os/pull/474
 
-CI: pending. Do not merge or deploy without explicit approval.
+CI: pending on PR #474. Do not merge or deploy without explicit approval.
 
 ## Deployment instructions
 

@@ -146,7 +146,7 @@ CP-06: `7a52e03321673f714cc1e038c93d3ce4437c23dd`
 
 ## Exact next task
 
-Review the targeted-fix PR. Do not merge, deploy, apply Production migrations, or enable live WhatsApp.
+Review https://github.com/aj-academy/ISSM-os/pull/474. Do not merge, deploy, apply Production migrations, or enable live WhatsApp.
 
 ## Blockers
 
