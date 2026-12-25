@@ -140,11 +140,11 @@ CP-04: `7a1477c1f8d46579ee2110b8b7695382bf74ba49`
 
 CP-05: `e486c0bcb4d1db9f30e0e4f870077fe3e7cde89e`
 
-CP-06: pending commit on `feature/admissions-communications-center`.
+CP-06: `3a57c8986c07ede094759e844848d5b5142d7eea`
 
 ## Exact next task
 
-Open one consolidated PR for `feature/admissions-communications-center`. Do not merge, deploy, apply Production migrations, or enable live WhatsApp.
+Review https://github.com/aj-academy/ISSM-os/pull/472. Do not merge, deploy, apply Production migrations, or enable live WhatsApp.
 
 ## Blockers
 

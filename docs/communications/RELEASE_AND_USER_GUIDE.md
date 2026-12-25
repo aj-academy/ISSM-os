@@ -147,9 +147,9 @@ Login itself does not fetch campaign data. Lead Desk and dashboard pages do not 
 
 Branch: `feature/admissions-communications-center`
 
-PR: pending creation from this branch
+PR: https://github.com/aj-academy/ISSM-os/pull/472
 
-CI: pending after PR open
+CI: `quality` in progress on PR #472 at last check. Vercel preview was skipped by Ignored Build Step.
 
 ## Deployment instructions
 
