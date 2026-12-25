@@ -3244,19 +3244,21 @@ export function LeadCrmWorkspace({
           }}
         />
       ) : null}
-      <EditLeadModal
-        open={editOpen}
-        lead={lead}
-        institutionId={institutionId}
-        onClose={() => setEditOpen(false)}
-        onSaved={(result) => {
-          if (result.ok && result.delta?.lead) {
-            setLead(result.delta.lead);
-          }
-          applyCrmDelta(result.ok ? result.delta : undefined);
-          report(result);
-        }}
-      />
+      {editOpen ? (
+        <EditLeadModal
+          open={editOpen}
+          lead={lead}
+          institutionId={institutionId}
+          onClose={() => setEditOpen(false)}
+          onSaved={(result) => {
+            if (result.ok && result.delta?.lead) {
+              setLead(result.delta.lead);
+            }
+            applyCrmDelta(result.ok ? result.delta : undefined);
+            report(result);
+          }}
+        />
+      ) : null}
       <LeadDeleteDialog
         open={deleteOpen}
         onClose={() => setDeleteOpen(false)}

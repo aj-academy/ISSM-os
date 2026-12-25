@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AdmissionsModal } from "@/components/admissions/ui/modal";
@@ -40,15 +40,13 @@ export function EditLeadModal({
   onClose: () => void;
   onSaved: (result: AdmissionsLeadsActionResult) => void;
 }) {
-  const initialDraft = useMemo(() => leadEditDraftFromLead(lead), [lead]);
-  const [draft, setDraft] = useState<LeadEditDraft>(initialDraft);
+  const [draft, setDraft] = useState<LeadEditDraft>(() => leadEditDraftFromLead(lead));
   const [fieldErrors, setFieldErrors] = useState<LeadEditFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [programmes, setProgrammes] = useState<ProgrammeOption[]>([]);
   const [offerings, setOfferings] = useState<OfferingOption[]>([]);
-  const [cataloguesLoading, setCataloguesLoading] = useState(false);
+  const [cataloguesLoading, setCataloguesLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [, startTransition] = useTransition();
 
   const offeringsForProgramme = draft.programmeId
     ? offerings.filter((row) => !row.programmeId || row.programmeId === draft.programmeId)
@@ -56,23 +54,24 @@ export function EditLeadModal({
 
   useEffect(() => {
     if (!open) return;
-    setDraft(leadEditDraftFromLead(lead));
-    setFieldErrors({});
-    setFormError(null);
-    setCataloguesLoading(true);
-    startTransition(() => {
-      void loadLeadEditCataloguesAction(lead.id)
-        .then((result) => {
-          if (result.ok && result.catalogues) {
-            setProgrammes(result.catalogues.programmes);
-            setOfferings(result.catalogues.offerings);
-          } else {
-            setFormError(result.message || "Unable to load programme options.");
-          }
-        })
-        .finally(() => setCataloguesLoading(false));
-    });
-  }, [open, lead]);
+    let cancelled = false;
+    void loadLeadEditCataloguesAction(lead.id)
+      .then((result) => {
+        if (cancelled) return;
+        if (result.ok && result.catalogues) {
+          setProgrammes(result.catalogues.programmes);
+          setOfferings(result.catalogues.offerings);
+        } else {
+          setFormError(result.message || "Unable to load programme options.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCataloguesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, lead.id]);
 
   function updateField<K extends keyof LeadEditDraft>(key: K, value: LeadEditDraft[K]) {
     setDraft((prev) => {
