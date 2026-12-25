@@ -45,7 +45,7 @@ No previous shared CRM campaign recipient selector existed. Lead Desk selection 
 
 ## Current checkpoint
 
-CP-06 complete. PR #472 is open. Do not merge or deploy without explicit approval.
+Targeted Communications fix complete on `feature/admissions-communications-targeted-fix`. PR #474 is open. Do not merge or deploy without explicit approval.
 
 ## Completed work
 
@@ -67,6 +67,7 @@ CP-06 complete. PR #472 is open. Do not merge or deploy without explicit approva
 - Bounded campaign enqueue with batched lead and consent revalidation
 - On-demand campaign and recipient reports using stored job statuses only
 - CP-06 targeted validation, production build, release guide, and unauthenticated route timings
+- Targeted fix: readable recipient exclusion reasons, selected-contact email consent recording, channel-scoped settings queries, and full-width Communications pages
 
 ## Changed files
 
@@ -145,7 +146,7 @@ CP-06: `7a52e03321673f714cc1e038c93d3ce4437c23dd`
 
 ## Exact next task
 
-Review https://github.com/aj-academy/ISSM-os/pull/472. Do not merge, deploy, apply Production migrations, or enable live WhatsApp.
+Review https://github.com/aj-academy/ISSM-os/pull/474. Do not merge, deploy, apply Production migrations, or enable live WhatsApp.
 
 ## Blockers
 

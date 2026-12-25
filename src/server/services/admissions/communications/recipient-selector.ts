@@ -19,6 +19,7 @@ import {
 import type { EmailConsentRecord } from "@/lib/email/consent-policy";
 import { normalizeEmailAddress } from "@/lib/email/manual-composer-policy";
 import { requireAdmissionsLeadOpsManager } from "@/server/authz/admissions";
+import { recordEmailConsent } from "@/server/services/email/consent-store";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient, isServiceRoleConfigured } from "@/server/db/service-role-client";
 import {
@@ -570,6 +571,7 @@ async function persistSnapshot(input: {
     summary,
     truncated: input.truncated,
     preview: input.decisions.filter((row) => row.eligible).slice(0, RECIPIENT_PREVIEW_LIMIT),
+    excludedPreview: input.decisions.filter((row) => !row.eligible).slice(0, RECIPIENT_PREVIEW_LIMIT),
   };
 }
 
@@ -665,4 +667,95 @@ export async function revalidateCampaignRecipientSnapshot(snapshotId: string) {
     channel: snapshot.channel === "WHATSAPP" ? "WHATSAPP" : "EMAIL",
     leadIds,
   });
+}
+
+async function loadSnapshotLeadIds(snapshotId: string, institutionId: string): Promise<string[]> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase
+    .from("admission_communication_recipient_snapshot_rows")
+    .select("lead_id")
+    .eq("snapshot_id", snapshotId)
+    .eq("institution_id", institutionId)
+    .limit(RECIPIENT_SNAPSHOT_MAX);
+  if (error) {
+    if (snapshotTablesMissing(error)) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Recipient snapshots need the QA migration 20261225120000 before consent can be recorded for a large selection.",
+      );
+    }
+    throw new AppError("INTERNAL_ERROR", "Unable to load snapshot recipients.");
+  }
+  return (data ?? []).map((row) => String(row.lead_id));
+}
+
+/**
+ * Record verified marketing email consent for selected CRM contacts only.
+ * Does not grant consent to the whole institution and does not override opt-out.
+ */
+export async function recordSelectedEmailMarketingConsent(input: {
+  leadIds?: string[];
+  snapshotId?: string | null;
+  evidenceNote: string;
+}) {
+  requireConfigured();
+  const ctx = await requireAdmissionsLeadOpsManager();
+  const institutionId = ctx.session.user.institution_id;
+  const actorUserId = ctx.session.user.id;
+  if (!actorUserId) throw new AppError("UNAUTHENTICATED");
+  const evidenceNote = String(input.evidenceNote ?? "").trim().slice(0, 400);
+  if (evidenceNote.length < 8) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "Record how consent was verified before saving it.",
+    );
+  }
+
+  let leadIds = Array.from(new Set((input.leadIds ?? []).filter((id) => UUID_RE.test(id))));
+  const snapshotId =
+    typeof input.snapshotId === "string" && UUID_RE.test(input.snapshotId) ? input.snapshotId : "";
+  if (snapshotId) {
+    const supabase = await createAuthenticatedServerClient();
+    const { data: snapshot, error } = await supabase
+      .from("admission_communication_recipient_snapshots")
+      .select("id, channel")
+      .eq("id", snapshotId)
+      .eq("institution_id", institutionId)
+      .maybeSingle();
+    if (error || !snapshot) throw new AppError("FORBIDDEN", "Recipient snapshot was not found.");
+    if (snapshot.channel !== "EMAIL") {
+      throw new AppError("VALIDATION_ERROR", "Email consent can be recorded only for email selections.");
+    }
+    leadIds = await loadSnapshotLeadIds(snapshotId, institutionId);
+  }
+  if (leadIds.length === 0) {
+    throw new AppError("VALIDATION_ERROR", "Select contacts before recording email consent.");
+  }
+
+  const evaluated = await evaluateCampaignRecipientSelection({ channel: "EMAIL", leadIds });
+  const missingConsent = evaluated.decisions.filter(
+    (row) => row.reason === "NO_CONSENT" && row.address,
+  );
+  if (missingConsent.length === 0) {
+    return { recorded: 0, skipped: evaluated.decisions.length, ...evaluated };
+  }
+
+  let recorded = 0;
+  for (const row of missingConsent) {
+    await recordEmailConsent({
+      institutionId,
+      actorUserId,
+      purpose: "MARKETING",
+      status: "GRANTED",
+      source: "STAFF_CAPTURE",
+      email: row.address,
+      leadId: row.leadId,
+      evidenceRef: evidenceNote.slice(0, 500),
+      auditNote: evidenceNote,
+    });
+    recorded += 1;
+  }
+
+  const refreshed = await evaluateCampaignRecipientSelection({ channel: "EMAIL", leadIds });
+  return { recorded, skipped: evaluated.decisions.length - recorded, ...refreshed };
 }

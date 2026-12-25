@@ -48,5 +48,16 @@ describe("email campaign wiring", () => {
     expect(worker).toContain("email-campaign:");
     expect(api).toContain("queueEmailCampaign");
     expect(api).not.toContain("sendCommunicationEmail");
+    expect(service).toContain("email-campaign-test:");
+    expect(service).toContain("CUSTOM_EMAIL");
+    expect(service).toContain("TRANSACTIONAL");
+    const compose = read("src/components/admissions/communications/email-campaign-compose.tsx");
+    expect(compose).toContain("disabled={!canSend}");
+    expect(compose).toContain('channel="EMAIL"');
+    expect(compose).toContain('action: "workspace"');
+    expect(compose).toContain("Send test to me");
+    const consentStore = read("src/server/services/email/consent-store.ts");
+    expect(consentStore).toContain("email_normalized.eq.");
+    expect(consentStore).toContain("lead_id.eq.");
   });
 });

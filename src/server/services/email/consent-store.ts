@@ -53,8 +53,14 @@ export async function listEmailConsentsForRecipient(input: {
     .limit(50);
 
   const email = input.email ? normalizeEmailAddress(input.email) : null;
-  if (email) query = query.eq("email_normalized", email);
-  else if (input.leadId) query = query.eq("lead_id", input.leadId);
+  const leadId = input.leadId && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.leadId)
+    ? input.leadId
+    : null;
+  // Campaign dispatch supplies both email and leadId. Looking up only email
+  // misses consent captured against the lead record.
+  if (email && leadId) query = query.or(`email_normalized.eq.${email},lead_id.eq.${leadId}`);
+  else if (email) query = query.eq("email_normalized", email);
+  else if (leadId) query = query.eq("lead_id", leadId);
   else if (input.applicationId) query = query.eq("application_id", input.applicationId);
   else if (input.studentUserId) query = query.eq("student_user_id", input.studentUserId);
   else if (input.employerId) query = query.eq("employer_id", input.employerId);

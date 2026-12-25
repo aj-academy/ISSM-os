@@ -43,6 +43,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true as const, ...result }, { headers: NO_STORE_HEADERS });
     }
 
+    if (action === "recordEmailConsent") {
+      const leadIds = Array.isArray(body.leadIds)
+        ? body.leadIds.filter((id): id is string => typeof id === "string")
+        : [];
+      const result = await service.recordSelectedEmailMarketingConsent({
+        leadIds,
+        snapshotId: typeof body.snapshotId === "string" ? body.snapshotId : null,
+        evidenceNote: typeof body.evidenceNote === "string" ? body.evidenceNote : "",
+      });
+      return NextResponse.json({ ok: true as const, ...result }, { headers: NO_STORE_HEADERS });
+    }
+
     const includeCatalogues = body.includeCatalogues === true;
     const [page, catalogues] = await Promise.all([
       service.listCampaignRecipientPage(body),

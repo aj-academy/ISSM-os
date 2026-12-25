@@ -12,9 +12,9 @@ export async function POST(request: Request) {
     const action = typeof body.action === "string" ? body.action : "list";
     const service = await import("@/server/services/admissions/communications/email-campaigns");
 
-    if (action === "list") {
-      const campaigns = await service.listEmailCampaigns();
-      return NextResponse.json({ ok: true as const, campaigns }, { headers: NO_STORE_HEADERS });
+    if (action === "list" || action === "workspace") {
+      const workspace = await service.getEmailCampaignWorkspace();
+      return NextResponse.json({ ok: true as const, ...workspace }, { headers: NO_STORE_HEADERS });
     }
     if (action === "report") {
       const { getCampaignReport } = await import("@/server/services/admissions/communications/campaign-reports");

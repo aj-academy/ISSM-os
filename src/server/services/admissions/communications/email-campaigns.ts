@@ -29,6 +29,7 @@ import {
   evaluateCampaignRecipientSelection,
   revalidateCampaignRecipientSnapshot,
 } from "@/server/services/admissions/communications/recipient-selector";
+import { listCommunicationTemplates } from "@/server/services/admissions/communications/templates";
 import type { RecipientDecision } from "@/lib/admissions/communications/recipient-selector-policy";
 
 const UUID_RE =
@@ -91,6 +92,23 @@ async function resolveEligibleRecipients(input: {
   const leadIds = (input.leadIds ?? []).filter((id) => UUID_RE.test(id));
   const result = await evaluateCampaignRecipientSelection({ channel: "EMAIL", leadIds });
   return result.decisions.filter((row) => row.eligible && row.address);
+}
+
+export async function getEmailCampaignWorkspace() {
+  const [campaigns, templates] = await Promise.all([
+    listEmailCampaigns(),
+    listCommunicationTemplates({ channel: "EMAIL", activeOnly: true }),
+  ]);
+  return {
+    campaigns,
+    templates: templates.map((row) => ({
+      id: row.id,
+      name: row.name,
+      code: row.code,
+      subject: row.subject,
+      body_text: row.body_text,
+    })),
+  };
 }
 
 export async function listEmailCampaigns(): Promise<EmailCampaignRow[]> {

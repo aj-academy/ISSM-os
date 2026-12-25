@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   evaluateEmailCampaignRecipient,
   evaluateWhatsAppCampaignRecipient,
+  formatRecipientExclusionReason,
   normalizeRecipientEmail,
   normalizeRecipientMobile,
   summarizeRecipientDecisions,
@@ -127,6 +128,39 @@ describe("shared campaign recipient selector policy", () => {
     expect(missing.reason).toBe("NO_CONSENT");
     expect(granted.eligible).toBe(true);
   });
+
+  it("shows readable exclusion labels and keeps marketing consent required", () => {
+    expect(formatRecipientExclusionReason("NO_CONSENT", "EMAIL")).toBe("Email consent required");
+    expect(formatRecipientExclusionReason("NO_CONSENT", "WHATSAPP")).toBe("WhatsApp consent required");
+    expect(formatRecipientExclusionReason("OPTED_OUT", "EMAIL")).toBe("Opted out of email");
+    const transactionalOnly = evaluateEmailCampaignRecipient({
+      candidate: {
+        leadId: "4",
+        leadNumber: "L4",
+        displayName: "Transactional only",
+        email: "txn@example.com",
+        mobile: "9876543213",
+        status: "NEW",
+      },
+      consents: [{ ...marketingGrant, purpose: "TRANSACTIONAL" }],
+      seenAddresses: new Set(),
+    });
+    expect(transactionalOnly.eligible).toBe(false);
+    expect(transactionalOnly.reason).toBe("NO_CONSENT");
+    const granted = evaluateEmailCampaignRecipient({
+      candidate: {
+        leadId: "5",
+        leadNumber: "L5",
+        displayName: "Granted",
+        email: "ok@example.com",
+        mobile: "9876543214",
+        status: "NEW",
+      },
+      consents: [marketingGrant],
+      seenAddresses: new Set(),
+    });
+    expect(granted.eligible).toBe(true);
+  });
 });
 
 describe("shared campaign recipient selector wiring", () => {
@@ -142,7 +176,13 @@ describe("shared campaign recipient selector wiring", () => {
     expect(ui).toContain("/api/admissions/communications/recipients");
     expect(ui).toContain("Select all matching");
     expect(ui).toContain("AbortController");
+    expect(ui).toContain("formatRecipientExclusionReason");
+    expect(ui).toContain("recordEmailConsent");
+    expect(ui).not.toContain("NO_CONSENT");
     expect(ui).not.toContain("xlsx");
+    expect(service).toContain("recordSelectedEmailMarketingConsent");
+    expect(service).toContain("STAFF_CAPTURE");
+    expect(api).toContain("recordEmailConsent");
   });
 
   it("adds the snapshot tables without rewriting existing communication data", () => {
