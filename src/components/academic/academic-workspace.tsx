@@ -63,8 +63,11 @@ import {
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
+import { DeleteImpactPreviewDetails } from "@/components/academic/delete-impact-preview-details";
 import { Button } from "@/components/ui/button";
+import { IssmLoader } from "@/components/ux/issm-loader";
 import { SelectField } from "@/components/academic/fields";
+import type { AcademicSetupDeleteImpact } from "@/server/services/academic-masters/write";
 import {
   createAcademicYearAction,
   createBatchAction,
@@ -73,6 +76,7 @@ import {
   createSemesterAction,
   createSpecializationAction,
   createSubjectAction,
+  previewAcademicSetupDeleteImpactAction,
   linkProgrammeAcademicYearAction,
   deleteAcademicSetupMasterAction,
   setAcademicYearStatusAction,
@@ -1769,6 +1773,10 @@ function StatusButton({
   const toast = useAcademicToast();
   const { ask } = useGuardedMutation();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [finalConfirmOpen, setFinalConfirmOpen] = useState(false);
+  const [impact, setImpact] = useState<AcademicSetupDeleteImpact | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [impactError, setImpactError] = useState<string | null>(null);
   const [transitionPending, startActionTransition] = useTransition();
   const [result, formAction, actionPending] = useActionState(
     async (_prev: MasterActionResult | null, formData: FormData) => {
@@ -1780,6 +1788,7 @@ function StatusButton({
       if (next.ok) {
         toast.success(mode === "RESTORE" ? SUCCESS_ACTIVATE[tab] : SUCCESS_DELETE[tab]);
         setConfirmOpen(false);
+        setFinalConfirmOpen(false);
         onDone?.();
       } else {
         toast.error(
@@ -1803,7 +1812,11 @@ function StatusButton({
     formData.set("mode", "DELETE");
     formData.set("tab", tab);
     formData.set("id", id);
-    if (campusId) formData.set("campusId", campusId);
+    if (!campusId) {
+      toast.error("Select a campus before deleting this Academic Setup record.");
+      return null;
+    }
+    formData.set("campusId", campusId);
     return formData;
   }
 
@@ -1848,24 +1861,75 @@ function StatusButton({
         data-record-id={id}
         disabled={pending}
         onClick={() => {
-          if (!pending) setConfirmOpen(true);
+          if (pending) return;
+          if (!campusId) {
+            toast.error("Select a campus before deleting this Academic Setup record.");
+            return;
+          }
+          setImpact(null);
+          setImpactError(null);
+          setImpactLoading(true);
+          setConfirmOpen(true);
+          const fd = new FormData();
+          fd.set("tab", tab);
+          fd.set("id", id);
+          fd.set("campusId", campusId);
+          void previewAcademicSetupDeleteImpactAction(fd)
+            .then((res) => {
+              if (res.ok) {
+                setImpact(res.impact);
+              } else {
+                setImpactError(res.message);
+              }
+            })
+            .catch(() => {
+              setImpactError("Delete impact preview could not be loaded.");
+            })
+            .finally(() => {
+              setImpactLoading(false);
+            });
         }}
       />
       {confirmOpen ? (
         <AcademicConfirmDialog
-          title={`Delete ${recordName}?`}
-          message="This deletes the Academic Setup record from active use. You can restore it later from Deleted Records."
-          confirmLabel="Delete"
+          title={`Review removal of ${recordName}`}
+          message={
+            impact
+              ? `Review the campus-scoped impact in ${impact.campusName} before continuing. Other campuses will not be affected, and this removal can be reversed from Deleted Records.`
+              : `Checking campus-scoped impact for ${recordName}. Other campuses will not be affected, and recoverable archival never deletes protected academic history.`
+          }
+          confirmLabel="Review final confirmation"
+          pending={pending}
+          confirmDisabled={impactLoading || !impact || !impact.canDelete}
+          onClose={() => { if (!pending) setConfirmOpen(false); }}
+          onConfirm={() => { if (!pending && impact?.canDelete) { setConfirmOpen(false); setFinalConfirmOpen(true); } }}
+        >
+          <div className="mt-3 space-y-2.5 text-[12px]">
+            {impactLoading ? (
+              <IssmLoader variant="inline" label="Loading campus impact counts…" />
+            ) : impactError ? (
+              <p className="rounded-md border border-[var(--issm-danger)]/30 bg-[var(--issm-danger-soft)] px-2.5 py-2 text-[var(--issm-danger)]">
+                {impactError}
+              </p>
+            ) : impact ? (
+              <DeleteImpactPreviewDetails impact={impact} />
+            ) : null}
+          </div>
+        </AcademicConfirmDialog>
+      ) : null}
+      {finalConfirmOpen ? (
+        <AcademicConfirmDialog
+          title={`Final confirmation: remove ${recordName}?`}
+          message={`This will archive ${recordName} and its related setup records from active use in ${impact?.campusName ?? "the selected campus"} only. ${impact?.preserved.attendanceSessions ? `${impact.preserved.attendanceSessions} historical attendance session(s) will remain preserved and viewable in reports. ` : ""}The other campus remains unchanged, and you can restore these records later from Deleted Records. Do you want to proceed?`}
+          confirmLabel="Confirm Delete"
           destructive
           pending={pending}
-          onClose={() => {
-            if (!pending) setConfirmOpen(false);
-          }}
+          onClose={() => { if (!pending) setFinalConfirmOpen(false); }}
           onConfirm={() => {
             if (pending) return;
-            startActionTransition(() => {
-              formAction(buildDeleteFormData());
-            });
+            const formData = buildDeleteFormData();
+            if (!formData) return;
+            startActionTransition(() => { formAction(formData); });
           }}
         />
       ) : null}

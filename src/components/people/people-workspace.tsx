@@ -14,6 +14,7 @@ import {
   StudentAcademicActionModal,
   StudentProfileActionModal,
 } from "@/components/academic/people-action-modals";
+import { FacultyAssignmentsEditorModal } from "@/components/academic/faculty-assignments-editor-modal";
 import {
   StudentEditDialog,
   type StudentEditorTab,
@@ -426,6 +427,10 @@ export function PeopleWorkspace({
   });
   const selected = selection.scope === selectionScope ? selection.ids : [];
   const [confirmDelete, setConfirmDelete] = useState<Row | null>(null);
+  const [editAssignmentsTarget, setEditAssignmentsTarget] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
   const [viewId, setViewId] = useState<string | null>(null);
   const [academicId, setAcademicId] = useState<string | null>(null);
   const [createdStudent, setCreatedStudent] = useState<{
@@ -1506,6 +1511,15 @@ export function PeopleWorkspace({
               setEditInitialTab("basic");
               setMode("edit");
             }}
+            onEditAssignments={
+              kind === "faculty"
+                ? (row) =>
+                    setEditAssignmentsTarget({
+                      id: String(row.id),
+                      name: String(row.full_name ?? "Faculty"),
+                    })
+                : undefined
+            }
             onView={(id) => setViewId(id)}
             onAcademic={kind === "students" ? (id) => setAcademicId(id) : undefined}
             onDocuments={
@@ -1808,7 +1822,11 @@ export function PeopleWorkspace({
       {confirmDelete ? (
         <AcademicDialog
           title={`Deactivate ${kind === "students" ? "student" : "faculty"}?`}
-          description="This record will be deactivated and kept in history. It will no longer be available for active Academic operations."
+          description={
+            kind === "faculty"
+              ? "This deactivates the faculty profile and login account. It does NOT end teaching, class teacher, or mentorship assignments. To remove an assignment without deactivating the faculty member, use Edit Assignments instead."
+              : "This record will be deactivated and kept in history. It will no longer be available for active Academic operations."
+          }
           size="sm"
           onClose={() => setConfirmDelete(null)}
           footer={
@@ -1816,6 +1834,23 @@ export function PeopleWorkspace({
               <Button type="button" size="compact" variant="outline" onClick={() => setConfirmDelete(null)}>
                 Cancel
               </Button>
+              {kind === "faculty" ? (
+                <Button
+                  type="button"
+                  size="compact"
+                  variant="outline"
+                  onClick={() => {
+                    const target = confirmDelete;
+                    setConfirmDelete(null);
+                    setEditAssignmentsTarget({
+                      id: String(target.id),
+                      name: String(target.full_name ?? "Faculty"),
+                    });
+                  }}
+                >
+                  Edit Assignments Instead
+                </Button>
+              ) : null}
               <DeleteConfirmButton
                 kind={kind}
                 id={String(confirmDelete.id)}
@@ -1834,6 +1869,14 @@ export function PeopleWorkspace({
             )}
           </p>
         </AcademicDialog>
+      ) : null}
+
+      {editAssignmentsTarget && kind === "faculty" ? (
+        <FacultyAssignmentsEditorModal
+          facultyId={editAssignmentsTarget.id}
+          initialName={editAssignmentsTarget.name}
+          onClose={() => setEditAssignmentsTarget(null)}
+        />
       ) : null}
 
       {viewId && kind === "students" ? (
@@ -1882,7 +1925,16 @@ export function PeopleWorkspace({
             </AcademicDialog>
           );
         }
-        return <FacultyProfileActionModal facultyId={viewId} onClose={() => setViewId(null)} />;
+        return (
+          <FacultyProfileActionModal
+            facultyId={viewId}
+            onClose={() => setViewId(null)}
+            onEditAssignments={(id, name) => {
+              setViewId(null);
+              setEditAssignmentsTarget({ id, name });
+            }}
+          />
+        );
       })() : null}
       {academicId ? (
         <StudentAcademicActionModal

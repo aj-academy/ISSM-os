@@ -32,12 +32,68 @@ function requireConfigured() {
  * Read-only operational snapshot for Automation Overview.
  * Counts are institution-scoped. Does not invent delivery percentages.
  */
-export async function getAutomationOverviewStatus(): Promise<AutomationOverviewStatus> {
+export async function getAutomationOverviewStatus(options?: {
+  channel?: "EMAIL" | "WHATSAPP";
+}): Promise<AutomationOverviewStatus> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;
   const supabase = await createAuthenticatedServerClient();
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const channel = options?.channel;
+
+  let rulesEnabledQuery = supabase
+    .from("admission_automation_rules")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .eq("enabled", true);
+  let rulesTotalQuery = supabase
+    .from("admission_automation_rules")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId);
+  let templatesActiveQuery = supabase
+    .from("admission_communication_templates")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .eq("active", true);
+  let channelsEnabledQuery = supabase
+    .from("admission_communication_channels")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .eq("enabled", true);
+  let pendingJobsQuery = supabase
+    .from("admission_communication_jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .eq("status", "PENDING");
+  let failedJobsQuery = supabase
+    .from("admission_communication_jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .eq("status", "FAILED")
+    .gte("created_at", since);
+  let sentJobsQuery = supabase
+    .from("admission_communication_jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("institution_id", institutionId)
+    .eq("status", "SENT")
+    .gte("created_at", since);
+  let recentJobsQuery = supabase
+    .from("admission_communication_jobs")
+    .select("id, channel, status, recipient_address_redacted, created_at, sent_at, last_error_message, trigger_source")
+    .eq("institution_id", institutionId)
+    .order("created_at", { ascending: false })
+    .limit(8);
+  if (channel) {
+    rulesEnabledQuery = rulesEnabledQuery.eq("channel", channel);
+    rulesTotalQuery = rulesTotalQuery.eq("channel", channel);
+    templatesActiveQuery = templatesActiveQuery.eq("channel", channel);
+    channelsEnabledQuery = channelsEnabledQuery.eq("channel", channel);
+    pendingJobsQuery = pendingJobsQuery.eq("channel", channel);
+    failedJobsQuery = failedJobsQuery.eq("channel", channel);
+    sentJobsQuery = sentJobsQuery.eq("channel", channel);
+    recentJobsQuery = recentJobsQuery.eq("channel", channel);
+  }
 
   const [
     rulesEnabled,
@@ -49,48 +105,14 @@ export async function getAutomationOverviewStatus(): Promise<AutomationOverviewS
     sentJobsRecent,
     recentJobsRes,
   ] = await Promise.all([
-    supabase
-      .from("admission_automation_rules")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("enabled", true),
-    supabase
-      .from("admission_automation_rules")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId),
-    supabase
-      .from("admission_communication_templates")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("active", true),
-    supabase
-      .from("admission_communication_channels")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("enabled", true),
-    supabase
-      .from("admission_communication_jobs")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("status", "PENDING"),
-    supabase
-      .from("admission_communication_jobs")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("status", "FAILED")
-      .gte("created_at", since),
-    supabase
-      .from("admission_communication_jobs")
-      .select("id", { count: "exact", head: true })
-      .eq("institution_id", institutionId)
-      .eq("status", "SENT")
-      .gte("created_at", since),
-    supabase
-      .from("admission_communication_jobs")
-      .select("*")
-      .eq("institution_id", institutionId)
-      .order("created_at", { ascending: false })
-      .limit(8),
+    rulesEnabledQuery,
+    rulesTotalQuery,
+    templatesActiveQuery,
+    channelsEnabledQuery,
+    pendingJobsQuery,
+    failedJobsQuery,
+    sentJobsQuery,
+    recentJobsQuery,
   ]);
 
   for (const result of [

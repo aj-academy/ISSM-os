@@ -47,6 +47,7 @@ export function EmailCenterFiltersForm({
   showReport = false,
   showTrend = false,
   compactPrimary = true,
+  basePath,
 }: {
   filters: EmailCenterFilters;
   showSearch?: boolean;
@@ -54,8 +55,10 @@ export function EmailCenterFiltersForm({
   showTrend?: boolean;
   /** Mobile-first: date + apply first; advanced filters collapsed. */
   compactPrimary?: boolean;
+  basePath?: string;
 }) {
   const router = useRouter();
+  const resolvedBasePath = basePath ?? "/admissions/communications/email-campaigns";
   const hasAdvanced =
     filters.status !== "ALL" ||
     filters.emailType !== "ALL" ||
@@ -72,7 +75,7 @@ export function EmailCenterFiltersForm({
     const data = new FormData(event.currentTarget);
     const params = emailCenterFiltersToParams(buildNextFilters(filters, data));
     const qs = params.toString();
-    router.push(qs ? `/admissions/email-center?${qs}` : "/admissions/email-center");
+    router.push(qs ? `${resolvedBasePath}?${qs}` : resolvedBasePath);
   }
 
   return (

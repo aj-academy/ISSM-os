@@ -45,6 +45,12 @@ import {
   resolveSetupCampus,
   visibleInNormalSetupList,
 } from "@/server/services/academic-mapping/campus-setup";
+import {
+  assertSharedMasterAvailableOnCampus,
+  isMissingCampusRemovalRelation,
+  isSharedMasterHiddenOnCampus,
+  type SharedAcademicSetupEntity,
+} from "@/server/services/academic-masters/campus-visibility";
 
 type Client = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
 
@@ -667,6 +673,20 @@ export async function createBatch(input: unknown, requestedInstitutionId?: strin
       : Promise.resolve({ data: null }),
   ]);
   assertBatchAcademicYear(institutionId, programme, yearResult.data);
+  await assertSharedMasterAvailableOnCampus({
+    entity: "PROGRAMME",
+    id: data.programmeId,
+    campusId: setupCampus.id,
+    label: "Programme",
+  });
+  if (data.academicYearId) {
+    await assertSharedMasterAvailableOnCampus({
+      entity: "ACADEMIC_YEAR",
+      id: data.academicYearId,
+      campusId: setupCampus.id,
+      label: "Academic year",
+    });
+  }
   const { data: row, error } = await supabase
     .from("batches")
     .insert({
@@ -774,6 +794,7 @@ export async function createSemester(input: unknown, requestedInstitutionId?: st
   const session = await requireManager();
   const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
   const data = parseOrThrow(semesterInputSchema, input);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
   const { data: programme } = await supabase
     .from("programmes")
@@ -781,6 +802,12 @@ export async function createSemester(input: unknown, requestedInstitutionId?: st
     .eq("id", data.programmeId)
     .maybeSingle();
   assertBatchAcademicYear(institutionId, programme, null);
+  await assertSharedMasterAvailableOnCampus({
+    entity: "PROGRAMME",
+    id: data.programmeId,
+    campusId: setupCampus.id,
+    label: "Programme",
+  });
   const { data: row, error } = await supabase
     .from("semesters")
     .insert({
@@ -868,6 +895,14 @@ export async function createSection(input: unknown, requestedInstitutionId?: str
     supabase.from("semesters").select("id, institution_id, programme_id, status").eq("id", data.semesterId).maybeSingle(),
   ]);
   assertSectionCompatibility(institutionId, batch, semester);
+  if (data.semesterId) {
+    await assertSharedMasterAvailableOnCampus({
+      entity: "SEMESTER",
+      id: data.semesterId,
+      campusId: setupCampus.id,
+      label: "Semester",
+    });
+  }
   const campusId = inheritSectionCampus({
     actorCampusId: setupCampus.id,
     batchCampusId: batch?.campus_id ?? null,
@@ -1014,6 +1049,21 @@ export async function createSubject(input: unknown, requestedInstitutionId?: str
       : Promise.resolve({ data: null }),
   ]);
   assertSubjectSemester(institutionId, programme, semesterResult.data);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
+  await assertSharedMasterAvailableOnCampus({
+    entity: "PROGRAMME",
+    id: data.programmeId,
+    campusId: setupCampus.id,
+    label: "Programme",
+  });
+  if (data.semesterId) {
+    await assertSharedMasterAvailableOnCampus({
+      entity: "SEMESTER",
+      id: data.semesterId,
+      campusId: setupCampus.id,
+      label: "Semester",
+    });
+  }
   const { data: row, error } = await supabase
     .from("subjects")
     .insert({
@@ -1116,6 +1166,13 @@ export async function createSpecialization(input: unknown, requestedInstitutionI
     .eq("id", data.programmeId)
     .maybeSingle();
   assertBatchAcademicYear(institutionId, programme, null);
+  const setupCampus = await resolveSetupCampus(readClientCampusId(input));
+  await assertSharedMasterAvailableOnCampus({
+    entity: "PROGRAMME",
+    id: data.programmeId,
+    campusId: setupCampus.id,
+    label: "Programme",
+  });
   const { data: row, error } = await supabase
     .from("specializations")
     .insert({
@@ -1253,61 +1310,39 @@ const TABLE_BY_DELETABLE_TAB: Record<DeletableAcademicTab, string> = {
   specializations: "specializations",
 };
 
-const DELETED_RECORD_SOURCES = [
-  {
-    table: "programmes",
-    entity: "PROGRAMME",
-    category: "Programme",
-    campusScoped: false,
-    select: "id, name, code, deleted_at, deleted_by, deletion_reason",
-  },
-  {
-    table: "academic_years",
-    entity: "ACADEMIC_YEAR",
-    category: "Academic Year",
-    campusScoped: false,
-    select: "id, name, code, deleted_at, deleted_by, deletion_reason",
-  },
+const SHARED_DELETE_TABS = new Set<DeletableAcademicTab>([
+  "programmes",
+  "academic-years",
+  "semesters",
+  "subjects",
+  "specializations",
+]);
+
+const SHARED_DELETED_SOURCES = [
+  { table: "programmes", entity: "PROGRAMME", category: "Programme", select: "id, name, code" },
+  { table: "academic_years", entity: "ACADEMIC_YEAR", category: "Academic Year", select: "id, name, code" },
+  { table: "semesters", entity: "SEMESTER", category: "Semester", select: "id, name" },
+  { table: "subjects", entity: "SUBJECT", category: "Subject", select: "id, name, code" },
+  { table: "specializations", entity: "SPECIALIZATION", category: "Specialization", select: "id, name, code" },
+] as const;
+
+const CAMPUS_DELETED_SOURCES = [
   {
     table: "batches",
     entity: "BATCH",
     category: "Cohort",
-    campusScoped: true,
     select: "id, name, code, campus_id, deleted_at, deleted_by, deletion_reason",
-  },
-  {
-    table: "semesters",
-    entity: "SEMESTER",
-    category: "Semester",
-    campusScoped: false,
-    select: "id, name, deleted_at, deleted_by, deletion_reason",
   },
   {
     table: "sections",
     entity: "SECTION",
     category: "Section",
-    campusScoped: true,
     select: "id, name, code, campus_id, deleted_at, deleted_by, deletion_reason",
-  },
-  {
-    table: "subjects",
-    entity: "SUBJECT",
-    category: "Subject",
-    campusScoped: false,
-    select: "id, name, code, deleted_at, deleted_by, deletion_reason",
-  },
-  {
-    table: "specializations",
-    entity: "SPECIALIZATION",
-    category: "Specialization",
-    campusScoped: false,
-    select: "id, name, code, deleted_at, deleted_by, deletion_reason",
   },
   {
     table: "academic_houses",
     entity: "HOUSE",
     category: "House",
-    campusScoped: true,
     select: "id, name, code, campus_id, deleted_at, deleted_by, deletion_reason",
   },
 ] as const;
@@ -1318,7 +1353,163 @@ type SoftDeleteRpcPayload = {
   name?: string;
   entity?: string;
   deleted_at?: string;
+  preserved_attendance_sessions?: number;
 };
+
+export type AcademicSetupDeleteBlockerDetails = {
+  facultyAssignments: Array<{
+    id: string;
+    facultyProfileId?: string | null;
+    facultyName: string;
+    employeeId?: string | null;
+    programmeName?: string | null;
+    academicYearName?: string | null;
+    batchName?: string | null;
+    semesterName?: string | null;
+    sectionName?: string | null;
+    subjectName?: string | null;
+    status?: string | null;
+    effectiveFrom?: string | null;
+  }>;
+  classTeacherAssignments: Array<{
+    id: string;
+    facultyUserId?: string | null;
+    facultyProfileId?: string | null;
+    facultyName: string;
+    employeeId?: string | null;
+    programmeName?: string | null;
+    academicYearName?: string | null;
+    batchName?: string | null;
+    semesterName?: string | null;
+    sectionName?: string | null;
+    sectionId?: string | null;
+    status?: string | null;
+    effectiveFrom?: string | null;
+  }>;
+  assessments: Array<{
+    id: string;
+    title: string;
+    programmeName?: string | null;
+    academicYearName?: string | null;
+    batchName?: string | null;
+    semesterName?: string | null;
+    sectionName?: string | null;
+    subjectName?: string | null;
+    status?: string | null;
+    marksCount?: number;
+  }>;
+  timetableEntries: Array<{
+    id: string;
+    dayOrDate?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+    facultyName?: string | null;
+    programmeName?: string | null;
+    semesterName?: string | null;
+    sectionName?: string | null;
+    subjectName?: string | null;
+    status?: string | null;
+  }>;
+  teachingMaterials: Array<{
+    id: string;
+    title: string;
+    programmeName?: string | null;
+    semesterName?: string | null;
+    subjectName?: string | null;
+    status?: string | null;
+  }>;
+  studentEnrolments: Array<{
+    id: string;
+    studentName: string;
+    registerNumber?: string | null;
+    programmeName?: string | null;
+    semesterName?: string | null;
+    sectionName?: string | null;
+    status?: string | null;
+  }>;
+  houseStudents: Array<{
+    id: string;
+    studentName: string;
+    registerNumber?: string | null;
+  }>;
+  houseMentors: Array<{
+    id: string;
+    facultyName: string;
+    employeeId?: string | null;
+    effectiveFrom?: string | null;
+  }>;
+};
+
+export type AcademicSetupDeleteImpact = {
+  entity: string;
+  id: string;
+  name: string;
+  campusId: string;
+  campusName: string;
+  shared: boolean;
+  canDelete: boolean;
+  willArchive: {
+    programmes: number;
+    academicYears: number;
+    batches: number;
+    sections: number;
+    semesters: number;
+    subjects: number;
+    specializations: number;
+    houses: number;
+  };
+  preserved: {
+    attendanceSessions: number;
+  };
+  blockers: {
+    studentEnrolments: number;
+    facultyAssignments: number;
+    classTeacherAssignments: number;
+    assessments: number;
+    assessmentMarks: number;
+    teachingMaterials: number;
+    timetableEntries: number;
+    admissionHandovers: number;
+    houseStudents: number;
+    houseMentors: number;
+  };
+  blockerDetails?: AcademicSetupDeleteBlockerDetails;
+};
+
+/** Read-only campus-scoped delete impact preview via SECURITY DEFINER RPC. */
+export async function previewAcademicSetupDeleteImpact(
+  tab: DeletableAcademicTab | "houses",
+  input: unknown,
+): Promise<AcademicSetupDeleteImpact> {
+  await requireManager();
+  const data = parseOrThrow(deleteMasterInputSchema, input);
+  const campus = await resolveSetupCampus(readClientCampusId(input));
+  const entity = tab === "houses" ? "HOUSE" : DELETE_ENTITY_BY_TAB[tab];
+  const supabase = await createAuthenticatedServerClient();
+  const { data: rpcResult, error } = await supabase.rpc(
+    "preview_academic_setup_delete_impact",
+    {
+      p_entity: entity,
+      p_id: data.id,
+      p_campus_id: campus.id,
+    },
+  );
+  if (error) {
+    mapCampusSetupError(error);
+    mapMasterWriteError(error);
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Delete impact preview could not be loaded for this campus.",
+    );
+  }
+  if (!rpcResult || typeof rpcResult !== "object") {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Delete impact preview returned an invalid response.",
+    );
+  }
+  return rpcResult as AcademicSetupDeleteImpact;
+}
 
 /** Recoverable soft-delete via SECURITY DEFINER RPC (no table DELETE grant). */
 export async function deleteAcademicSetupMaster(
@@ -1327,14 +1518,13 @@ export async function deleteAcademicSetupMaster(
 ) {
   const session = await requireManager();
   const data = parseOrThrow(deleteMasterInputSchema, input);
-  if (tab === "batches" || tab === "sections") {
-    await resolveSetupCampus(readClientCampusId(input));
-  }
+  const campus = await resolveSetupCampus(readClientCampusId(input));
   const entity = DELETE_ENTITY_BY_TAB[tab];
   const supabase = await createAuthenticatedServerClient();
   const { data: rpcResult, error } = await supabase.rpc("soft_delete_academic_setup_record", {
     p_entity: entity,
     p_id: data.id,
+    p_campus_id: campus.id,
     p_reason: data.reason ?? null,
   });
   if (error) {
@@ -1361,7 +1551,26 @@ export async function deleteAcademicSetupMaster(
     mapCampusSetupError(verifyError);
     mapMasterWriteError(verifyError);
   }
-  if (!verified || verified.deleted_at == null) {
+  if (!verified) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Deletion did not complete. The record may still be active.",
+    );
+  }
+  if (SHARED_DELETE_TABS.has(tab)) {
+    if (verified.deleted_at != null) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Deletion did not complete. The shared Academic Setup record must stay available to other campuses.",
+      );
+    }
+    if (!(await isSharedMasterHiddenOnCampus(entity as SharedAcademicSetupEntity, data.id, campus.id))) {
+      throw new AppError(
+        "INTERNAL_ERROR",
+        "Deletion did not complete. The record may still be active on this campus.",
+      );
+    }
+  } else if (verified.deleted_at == null) {
     throw new AppError(
       "INTERNAL_ERROR",
       "Deletion did not complete. The record may still be active.",
@@ -1375,8 +1584,8 @@ export async function deleteAcademicSetupMaster(
     action: "MASTER_DELETED",
     entityType: entity,
     entityId: data.id,
-    before: { id: data.id, name: payload.name ?? null },
-    after: { deleted_at: verified.deleted_at },
+    before: { id: data.id, name: payload.name ?? null, campus_id: campus.id },
+    after: { deleted_at: payload.deleted_at ?? verified.deleted_at, campus_id: campus.id },
   });
 
   return { id: data.id, name: payload.name ?? null, entity };
@@ -1385,11 +1594,12 @@ export async function deleteAcademicSetupMaster(
 export async function deleteAcademicHouseRecord(input: unknown) {
   const session = await requireManager();
   const data = parseOrThrow(deleteMasterInputSchema, input);
-  await resolveSetupCampus(readClientCampusId(input));
+  const campus = await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
   const { data: rpcResult, error } = await supabase.rpc("soft_delete_academic_setup_record", {
     p_entity: "HOUSE",
     p_id: data.id,
+    p_campus_id: campus.id,
     p_reason: data.reason ?? null,
   });
   if (error) {
@@ -1438,14 +1648,13 @@ export async function restoreAcademicSetupMaster(
 ) {
   const session = await requireManager();
   const data = parseOrThrow(restoreMasterInputSchema, input);
-  if (tab === "batches" || tab === "sections") {
-    await resolveSetupCampus(readClientCampusId(input));
-  }
+  const campus = await resolveSetupCampus(readClientCampusId(input));
   const entity = DELETE_ENTITY_BY_TAB[tab];
   const supabase = await createAuthenticatedServerClient();
   const { data: rpcResult, error } = await supabase.rpc("restore_academic_setup_record", {
     p_entity: entity,
     p_id: data.id,
+    p_campus_id: campus.id,
   });
   if (error) {
     mapCampusSetupError(error);
@@ -1479,6 +1688,15 @@ export async function restoreAcademicSetupMaster(
       "Restore did not complete. The record may still be deleted.",
     );
   }
+  if (
+    SHARED_DELETE_TABS.has(tab) &&
+    (await isSharedMasterHiddenOnCampus(entity as SharedAcademicSetupEntity, data.id, campus.id))
+  ) {
+    throw new AppError(
+      "INTERNAL_ERROR",
+      "Restore did not complete. The record may still be deleted on this campus.",
+    );
+  }
 
   await writeAuditLog({
     institutionId: session.user.institution_id,
@@ -1487,8 +1705,8 @@ export async function restoreAcademicSetupMaster(
     action: "MASTER_RESTORED",
     entityType: entity,
     entityId: data.id,
-    before: { id: data.id, name: payload.name ?? null, deleted_at: true },
-    after: { deleted_at: null },
+    before: { id: data.id, name: payload.name ?? null, deleted_at: true, campus_id: campus.id },
+    after: { deleted_at: null, campus_id: campus.id },
   });
 
   return { id: data.id, name: payload.name ?? null, entity };
@@ -1497,11 +1715,12 @@ export async function restoreAcademicSetupMaster(
 export async function restoreAcademicHouseRecord(input: unknown) {
   const session = await requireManager();
   const data = parseOrThrow(restoreMasterInputSchema, input);
-  await resolveSetupCampus(readClientCampusId(input));
+  const campus = await resolveSetupCampus(readClientCampusId(input));
   const supabase = await createAuthenticatedServerClient();
   const { data: rpcResult, error } = await supabase.rpc("restore_academic_setup_record", {
     p_entity: "HOUSE",
     p_id: data.id,
+    p_campus_id: campus.id,
   });
   if (error) {
     mapCampusSetupError(error);
@@ -1551,25 +1770,31 @@ export async function listDeletedAcademicSetupRecords(): Promise<DeletedAcademic
   const supabase = await createAuthenticatedServerClient();
   const institutionId = session.user.institution_id;
 
-  const queries = DELETED_RECORD_SOURCES.map((source) => {
-    let request = supabase
+  const campusQueries = CAMPUS_DELETED_SOURCES.map((source) =>
+    supabase
       .from(source.table)
       .select(source.select as string)
       .eq("institution_id", institutionId)
+      .eq("campus_id", campus.id)
       .not("deleted_at", "is", null)
-      .limit(500);
-    if (source.campusScoped) {
-      request = request.eq("campus_id", campus.id);
-    }
-    return request.then((result) => ({
-      source,
-      data: ((result.data ?? []) as unknown) as Array<Record<string, unknown>>,
-      error: result.error,
-    }));
-  });
+      .limit(500)
+      .then((result) => ({
+        source,
+        data: ((result.data ?? []) as unknown) as Array<Record<string, unknown>>,
+        error: result.error,
+      })),
+  );
 
-  const results = await Promise.all(queries);
-  for (const result of results) {
+  const [campusResults, hideResult] = await Promise.all([
+    Promise.all(campusQueries),
+    supabase
+      .from("academic_setup_campus_removals")
+      .select("entity, entity_id, deleted_at, deleted_by, deletion_reason")
+      .eq("institution_id", institutionId)
+      .eq("campus_id", campus.id)
+      .limit(500),
+  ]);
+  for (const result of campusResults) {
     if (result.error) {
       logger.error("Deleted Academic Setup list failed", {
         table: result.source.table,
@@ -1579,6 +1804,10 @@ export async function listDeletedAcademicSetupRecords(): Promise<DeletedAcademic
       mapMasterWriteError(result.error);
       throw new AppError("INTERNAL_ERROR", "Deleted Academic Setup records could not be loaded.");
     }
+  }
+  if (hideResult.error && !isMissingCampusRemovalRelation(hideResult.error)) {
+    logger.error("Deleted Academic Setup campus hide list failed", { code: hideResult.error.code });
+    throw new AppError("INTERNAL_ERROR", "Deleted Academic Setup records could not be loaded.");
   }
 
   const rows: Array<{
@@ -1593,7 +1822,7 @@ export async function listDeletedAcademicSetupRecords(): Promise<DeletedAcademic
     deletionReason: string | null;
   }> = [];
 
-  for (const result of results) {
+  for (const result of campusResults) {
     for (const record of result.data) {
       const deletedAt = record.deleted_at;
       if (typeof deletedAt !== "string" || !deletedAt) continue;
@@ -1601,9 +1830,7 @@ export async function listDeletedAcademicSetupRecords(): Promise<DeletedAcademic
         typeof record.campus_id === "string" && record.campus_id.length > 0
           ? record.campus_id
           : null;
-      if (result.source.campusScoped && !visibleInNormalSetupList(campusId, campus.id)) {
-        continue;
-      }
+      if (!visibleInNormalSetupList(campusId, campus.id)) continue;
       rows.push({
         id: String(record.id),
         entity: result.source.entity,
@@ -1615,6 +1842,44 @@ export async function listDeletedAcademicSetupRecords(): Promise<DeletedAcademic
         deletedBy: typeof record.deleted_by === "string" ? record.deleted_by : null,
         deletionReason:
           typeof record.deletion_reason === "string" ? record.deletion_reason : null,
+      });
+    }
+  }
+
+  const hides = (hideResult.data ?? []).filter((row) => row.deleted_at != null);
+  for (const source of SHARED_DELETED_SOURCES) {
+    const ids = hides
+      .filter((row) => row.entity === source.entity)
+      .map((row) => String(row.entity_id));
+    if (ids.length === 0) continue;
+    const { data, error } = await supabase
+      .from(source.table)
+      .select(source.select as string)
+      .eq("institution_id", institutionId)
+      .in("id", ids);
+    if (error) {
+      logger.error("Deleted shared Academic Setup lookup failed", {
+        table: source.table,
+        code: error.code,
+      });
+      throw new AppError("INTERNAL_ERROR", "Deleted Academic Setup records could not be loaded.");
+    }
+    const byId = new Map(
+      ((data ?? []) as unknown as Array<Record<string, unknown>>).map((row) => [String(row.id), row]),
+    );
+    for (const hide of hides.filter((row) => row.entity === source.entity)) {
+      const master = byId.get(String(hide.entity_id));
+      if (!master || typeof hide.deleted_at !== "string") continue;
+      rows.push({
+        id: String(master.id),
+        entity: source.entity,
+        category: source.category,
+        name: String(master.name ?? "—"),
+        code: typeof master.code === "string" ? master.code : null,
+        campusId: campus.id,
+        deletedAt: hide.deleted_at,
+        deletedBy: typeof hide.deleted_by === "string" ? hide.deleted_by : null,
+        deletionReason: typeof hide.deletion_reason === "string" ? hide.deletion_reason : null,
       });
     }
   }

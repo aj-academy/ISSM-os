@@ -94,13 +94,14 @@ export async function previewLeadImportAction(
       columnMapping,
       assignmentStrategy,
       fixedAssigneeUserId,
+      discardOptionalWarnings: formData.get("discardOptionalWarnings") === "true",
     });
     revalidateImportPaths(summary.batchId);
     const needsReview =
       summary.needsReviewRows > 0 ? `, ${summary.needsReviewRows} need review` : "";
     return {
       ok: true,
-      message: `Previewed ${summary.totalRows} row(s): ${summary.validRows} ready, ${summary.duplicateRows} existing${needsReview}, ${summary.invalidRows} invalid.`,
+      message: `Previewed ${summary.totalRows} row(s): ${summary.validRows} ready, ${summary.duplicateRows} duplicates${needsReview}, ${summary.invalidRows} invalid.`,
       batchId: summary.batchId,
     };
   } catch (error) {

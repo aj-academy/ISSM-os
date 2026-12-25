@@ -22,6 +22,10 @@ import {
 import { getAttendanceThresholdPercent } from "@/server/services/attendance/settings";
 import { resolveActorCampusId } from "@/server/services/campuses/access";
 import {
+  excludeHiddenIds,
+  loadCampusHiddenAcademicSetupIds,
+} from "@/server/services/academic-masters/campus-visibility";
+import {
   listStudentCampusTransferHistory,
   sessionMayInitiateAcademicCampusTransfer,
 } from "@/server/services/campuses/transfer";
@@ -1058,12 +1062,19 @@ async function loadCampusScopedAcademicOptions(
     throw new AppError("INTERNAL_ERROR", "Academic options could not be loaded.");
   }
 
-  const activeProgrammes = (programmes.data ?? []).filter(
-    (row) => !isProvenDummyProgrammeCode(String(row.code ?? "")),
+  const hidden = await loadCampusHiddenAcademicSetupIds(targetCampusId);
+  const activeProgrammes = excludeHiddenIds(
+    (programmes.data ?? []).filter(
+      (row) => !isProvenDummyProgrammeCode(String(row.code ?? "")),
+    ),
+    hidden.PROGRAMME,
   );
   const activeProgrammeIds = new Set(activeProgrammes.map((row) => row.id));
   const yearLabelById = new Map(
-    (years.data ?? []).map((row) => [row.id, `${row.code} — ${row.name}`]),
+    excludeHiddenIds(years.data ?? [], hidden.ACADEMIC_YEAR).map((row) => [
+      row.id,
+      `${row.code} — ${row.name}`,
+    ]),
   );
   const batchYearById = new Map(
     (batches.data ?? []).map((row) => [row.id, textOrNull(row.academic_year_id)]),
@@ -1076,7 +1087,7 @@ async function loadCampusScopedAcademicOptions(
         id: row.id,
         label: `${row.code} — ${row.name}`,
       })),
-      academicYears: (years.data ?? []).map((row) => ({
+      academicYears: excludeHiddenIds(years.data ?? [], hidden.ACADEMIC_YEAR).map((row) => ({
         id: row.id,
         label: `${row.code} — ${row.name}`,
       })),
@@ -1092,9 +1103,10 @@ async function loadCampusScopedAcademicOptions(
             academicYearLabel: yearId ? (yearLabelById.get(yearId) ?? null) : null,
           };
         }),
-      semesters: (semesters.data ?? [])
-        .filter((row) => activeProgrammeIds.has(row.programme_id))
-        .map((row) => ({
+      semesters: excludeHiddenIds(
+        (semesters.data ?? []).filter((row) => activeProgrammeIds.has(row.programme_id)),
+        hidden.SEMESTER,
+      ).map((row) => ({
           id: row.id,
           label: row.name,
           programmeId: row.programme_id,
@@ -1107,9 +1119,10 @@ async function loadCampusScopedAcademicOptions(
         semesterId: row.semester_id,
         academicYearId: batchYearById.get(row.batch_id) ?? null,
       })),
-      specializations: (specializations.data ?? [])
-        .filter((row) => activeProgrammeIds.has(row.programme_id))
-        .map((row) => ({
+      specializations: excludeHiddenIds(
+        (specializations.data ?? []).filter((row) => activeProgrammeIds.has(row.programme_id)),
+        hidden.SPECIALIZATION,
+      ).map((row) => ({
           id: row.id,
           label: row.name,
           programmeId: row.programme_id,

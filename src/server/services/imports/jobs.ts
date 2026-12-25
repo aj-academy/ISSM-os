@@ -9,6 +9,10 @@ import { requireAcademicAdmin } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { sanitizeImportRaw } from "@/lib/imports/sanitize";
 import { resolveActorCampusIdForSession } from "@/server/services/campuses/access";
+import {
+  excludeHiddenIds,
+  loadCampusHiddenAcademicSetupIds,
+} from "@/server/services/academic-masters/campus-visibility";
 import { parseImportFile } from "@/server/services/imports/parse-file";
 import {
   validateFacultyImportRow,
@@ -287,18 +291,32 @@ async function loadMasterLookup(
     campusMap.set(c.name.trim().toLowerCase(), entry);
   }
 
+  const hidden = await loadCampusHiddenAcademicSetupIds(actorCampusId);
+  const visibleProgrammes = excludeHiddenIds(programmes.data ?? [], hidden.PROGRAMME);
+  const visibleYears = excludeHiddenIds(years.data ?? [], hidden.ACADEMIC_YEAR);
+  const visibleSemesters = excludeHiddenIds(semesters.data ?? [], hidden.SEMESTER).filter(
+    (row) => !hidden.PROGRAMME.includes(row.programme_id),
+  );
+  const visibleSpecializations = excludeHiddenIds(
+    specializations.data ?? [],
+    hidden.SPECIALIZATION,
+  ).filter((row) => !hidden.PROGRAMME.includes(row.programme_id));
+  const visibleBatches = (batches.data ?? []).filter(
+    (row) => !hidden.PROGRAMME.includes(row.programme_id),
+  );
+
   return {
     programmes: new Map(
-      (programmes.data ?? []).map((row) => [
+      visibleProgrammes.map((row) => [
         row.code.trim().toLowerCase(),
         { id: row.id, name: row.name },
       ]),
     ),
     academicYears: new Map(
-      (years.data ?? []).map((row) => [row.code.trim().toLowerCase(), { id: row.id }]),
+      visibleYears.map((row) => [row.code.trim().toLowerCase(), { id: row.id }]),
     ),
     batches: new Map(
-      (batches.data ?? []).map((row) => [
+      visibleBatches.map((row) => [
         `${row.programme_id}:${row.name.trim().toLowerCase()}`,
         {
           id: row.id,
@@ -308,7 +326,7 @@ async function loadMasterLookup(
       ]),
     ),
     semesters: new Map(
-      (semesters.data ?? []).map((row) => [
+      visibleSemesters.map((row) => [
         `${row.programme_id}:${row.name.trim().toLowerCase()}`,
         { id: row.id, programmeId: row.programme_id },
       ]),
@@ -325,7 +343,7 @@ async function loadMasterLookup(
       ]),
     ),
     specializations: new Map(
-      (specializations.data ?? []).map((row) => [
+      visibleSpecializations.map((row) => [
         `${row.programme_id}:${row.name.trim().toLowerCase()}`,
         { id: row.id, programmeId: row.programme_id },
       ]),

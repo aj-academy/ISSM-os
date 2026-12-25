@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyLeadImportOptionalPolicy,
   discardLeadImportOptionalWarnings,
   LEAD_IMPORT_DEFAULT_SOURCE,
   LEAD_IMPORT_SINGLE_NAME_LAST,
@@ -7,7 +8,7 @@ import {
   validateLeadImportRow,
   type LeadImportLookupMaps,
 } from "@/lib/admissions/lead-import-validation";
-import { validateImportColumnMapping } from "@/lib/admissions/import-column-mapping";
+import { applyImportColumnMapping, suggestImportColumnMapping, validateImportColumnMapping } from "@/lib/admissions/import-column-mapping";
 import { admissionLeadDisplayName } from "@/types/admissions";
 
 function emptyLookups(): LeadImportLookupMaps {
@@ -77,6 +78,22 @@ describe("college lead import validation", () => {
     const discarded = discardLeadImportOptionalWarnings(unknown.normalized);
     expect(discarded.unresolved).toBeUndefined();
     expect(discarded.programmeId).toBeNull();
+  });
+
+  it("clears only unresolved optional fields when explicitly selected during preview", () => {
+    const warnings = validateLeadImportRow({
+      student_name: "Ravi", mobile: "9361489738", email: "invalid", programme_code: "unknown",
+      college_name: "Example College", college_degree: "B.Com",
+    }, emptyLookups(), null);
+    expect(applyLeadImportOptionalPolicy(warnings, false)).toBe(warnings);
+    const ready = applyLeadImportOptionalPolicy(warnings, true);
+    expect(ready.status).toBe("VALID");
+    expect(ready.normalized).toMatchObject({ firstName: "Ravi", mobile: "9361489738", email: null, programmeId: null, collegeName: "Example College", collegeDegree: "B.Com" });
+    expect(ready.normalized.unresolved).toBeUndefined();
+    expect(ready.reason).toContain("Optional values cleared");
+    const blocked = validateLeadImportRow({ student_name: "Ravi", email: "invalid" }, emptyLookups(), null);
+    expect(applyLeadImportOptionalPolicy(blocked, true)).toBe(blocked);
+    expect(blocked.status).toBe("INVALID");
   });
 
   it("treats unknown offering and counsellor as NEEDS_REVIEW, not INVALID", () => {
@@ -161,6 +178,24 @@ describe("college lead import validation", () => {
     expect(result.status).toBe("VALID");
     expect(result.normalized.collegeName).toBe("Loyola College");
     expect(result.normalized.collegeDegree).toBe("B.Com");
+  });
+
+  it("automatically maps the downloadable template, degree and department header variants without losing data", () => {
+    for (const departmentHeader of ["College Degree / Dept", "College Degree / Department", "Degree / Dept", "Department / Degree", "Department", "Departments", "College Degree"]) {
+      const raw = { Name: "Example Student", "Mobile Number": "9876543210", "College Name": "Example College", [departmentHeader]: "Commerce" };
+      const mapping = suggestImportColumnMapping(Object.keys(raw));
+      expect(mapping["College Name"]).toBe("college_name");
+      expect(mapping[departmentHeader]).toBe("college_degree");
+      expect(validateImportColumnMapping(mapping)).toBeNull();
+      const result = validateLeadImportRow(applyImportColumnMapping(raw, mapping), emptyLookups(), null);
+      expect(result.status).toBe("VALID");
+      expect(result.normalized).toMatchObject({ collegeName: "Example College", collegeDegree: "Commerce" });
+    }
+    const legacy = validateLeadImportRow({ student_name: "Example Student", mobile: "9876543210", college_name: "Example College", college_degree_dept: "Commerce" }, emptyLookups(), null);
+    expect(legacy.normalized).toMatchObject({ collegeName: "Example College", collegeDegree: "Commerce" });
+    const missing = suggestImportColumnMapping(["Student Name", "Mobile Number", "status", "reason", "existing_lead_id"]);
+    expect(Object.values(missing)).not.toContain("college_name");
+    expect(Object.values(missing)).not.toContain("college_degree");
   });
 
   it("maps College Name and Degree/Dept headers for import", () => {

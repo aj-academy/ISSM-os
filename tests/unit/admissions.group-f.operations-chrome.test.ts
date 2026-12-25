@@ -12,7 +12,7 @@ const integrations = read("src/components/admissions/integration-hub-workspace.t
 const integrationDetail = read("src/components/admissions/integration-detail-workspace.tsx");
 const integrationPanel = read("src/components/admissions/integration-connection-panel.tsx");
 const imports = read("src/components/admissions/lead-imports-workspace.tsx");
-const automationPage = read("src/app/(protected)/admissions/automation/page.tsx");
+const automationPage = read("src/app/(protected)/admissions/communications/email-automation/page.tsx");
 const documents = read("src/components/admissions/documents-setup-panel.tsx");
 
 describe("admissions Group F premium operations chrome", () => {

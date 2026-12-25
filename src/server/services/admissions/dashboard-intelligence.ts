@@ -716,7 +716,7 @@ async function loadCommunicationHealth(
     available: true,
     emailJobsPending: pending,
     emailJobsFailedRecent: failed,
-    href: "/admissions/automation/operations",
+    href: "/admissions/communications/email-automation?tab=history",
   };
 }
 

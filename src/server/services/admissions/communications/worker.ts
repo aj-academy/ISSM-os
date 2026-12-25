@@ -15,6 +15,7 @@ import { isManualStudentRecordJob } from "@/lib/admissions/manual-student-email-
 import { revalidateClaimedManualStudentEmail } from "@/server/services/admissions/communications/manual-student-email-revalidation";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import { sendCommunicationEmail } from "@/server/services/admissions/communications/email-adapter";
+import { assertRecipientMayReceiveEmail } from "@/server/services/email/consent-store";
 import {
   createAdmissionCommunicationJobQueue,
   recordCommunicationAttempt,
@@ -709,7 +710,9 @@ async function maybeAlertTerminalCommunicationFailure(
       bodyText: isWhatsApp
         ? "An outbound WhatsApp message failed permanently. Open WhatsApp Ops to review."
         : "An outbound admissions email failed permanently. Open Email Center to review.",
-      ctaPath: isWhatsApp ? "/admissions/automation/whatsapp-ops" : "/admissions/email-center",
+      ctaPath: isWhatsApp
+        ? "/admissions/communications/whatsapp-automation?tab=ops"
+        : "/admissions/communications/email-campaigns",
       targetType: isWhatsApp ? "WHATSAPP_OPS" : "EMAIL_CENTER",
       cooldownKey: `${isWhatsApp ? "wa" : "email"}-fail:${job.institution_id}`,
     });
@@ -786,6 +789,22 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
   const address = await resolveDeliveryAddress(service, job);
   if (!address) {
     return failPermanently(job, "INVALID_DATA", "Recipient address unavailable");
+  }
+
+  if (
+    job.channel === "EMAIL" &&
+    String(job.idempotency_key ?? "").startsWith("email-campaign:") &&
+    !String(job.idempotency_key ?? "").startsWith("email-campaign-test:")
+  ) {
+    const consent = await assertRecipientMayReceiveEmail({
+      institutionId: job.institution_id,
+      messageClass: "PROMOTIONAL",
+      email: address,
+      leadId: job.lead_id,
+    });
+    if (!consent.ok) {
+      return failPermanently(job, "INVALID_DATA", consent.reason);
+    }
   }
 
   if (job.channel === "WHATSAPP" && isWhatsAppSessionJob(job)) {
@@ -988,6 +1007,18 @@ async function processOneJob(job: AdmissionCommunicationJobClaimed) {
 }
 
 export async function processClaimedJobs(options: { limit?: number } = {}): Promise<CommunicationWorkerSummary> {
+  try {
+    const { drainQueuedEmailCampaigns } = await import(
+      "@/server/services/admissions/communications/email-campaigns"
+    );
+    await drainQueuedEmailCampaigns(2);
+    const { drainQueuedWhatsAppCampaigns } = await import(
+      "@/server/services/admissions/communications/whatsapp-campaigns"
+    );
+    await drainQueuedWhatsAppCampaigns(2);
+  } catch {
+    // Campaign tables may be absent until the QA migration is applied.
+  }
   const queue = createAdmissionCommunicationJobQueue();
   const claimed = await queue.claim({ limit: options.limit ?? 25 });
   let sent = 0;

@@ -6,6 +6,7 @@ import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FileSpreadsheet, Upload } from "lucide-react";
+import { LeadImportStepper } from "@/components/admissions/lead-import-stepper";
 import { LeadImportDeleteDialog } from "@/components/admissions/lead-import-delete-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,12 +51,6 @@ import type { ImportColumnMapping } from "@/lib/admissions/import-column-mapping
 import { cn } from "@/lib/utils";
 
 const BASE = "/admissions/imports";
-
-const STEPS = [
-  { key: 1, label: "Upload" },
-  { key: 2, label: "Map Columns" },
-  { key: 3, label: "Validate & Preview" },
-] as const;
 
 function formatDateTime(value: string | null) {
   if (!value) return "—";
@@ -149,6 +144,7 @@ export function AdmissionsLeadImportsWorkspace({
   loadError,
   roleLabel,
   currentUserName = null,
+  initialView = "new",
 }: {
   batches: AdmissionLeadImportBatch[];
   staffNamesById: Record<string, string>;
@@ -165,6 +161,7 @@ export function AdmissionsLeadImportsWorkspace({
   roleLabel: string;
   /** Display name for scoped counsellor importers (forced self-assign). */
   currentUserName?: string | null;
+  initialView?: "new" | "history";
 }) {
   const sourceOptions = sources.map((source) =>
     typeof source === "string"
@@ -192,6 +189,8 @@ export function AdmissionsLeadImportsWorkspace({
   const [previewPending, setPreviewPending] = useState(false);
   const [previewPhase, setPreviewPhase] = useState<"idle" | "uploading" | "validating">("idle");
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [view, setView] = useState<"new" | "history">(initialView);
+  const [discardOptional, setDiscardOptional] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   // Explicit strategies: UNASSIGNED | FIXED_STAFF | COUNSELLOR_COLUMN
   const [assignmentStrategy, setAssignmentStrategy] =
@@ -218,6 +217,10 @@ export function AdmissionsLeadImportsWorkspace({
   const requiredMapped =
     usedTargets.has("student_name") || usedTargets.has("first_name");
   const mobileMapped = usedTargets.has("mobile");
+  const unmappedCollegeFields = [
+    !usedTargets.has("college_name") ? "College Name" : null,
+    !usedTargets.has("college_degree") ? "Department / Degree" : null,
+  ].filter((field): field is string => field !== null);
   // Capability-only importers (counsellors) never choose assignment — server forces self.
   const scopedSelfAssignImporter = canBulkImportLeads && !canAssignLeads;
   const assignmentReady =
@@ -314,6 +317,7 @@ export function AdmissionsLeadImportsWorkspace({
                   ? fixedAssigneeUserId
                   : "",
             fixedSource: fixedSource || null,
+            discardOptionalWarnings: discardOptional,
           }),
         });
       } else {
@@ -333,18 +337,19 @@ export function AdmissionsLeadImportsWorkspace({
               : "",
         );
         if (fixedSource) formData.set("fixedSource", fixedSource);
+        if (discardOptional) formData.set("discardOptionalWarnings", "true");
 
         response = await uploadWithProgress("/api/admissions/imports/preview", formData);
         setPreviewPhase("validating");
       }
 
-      const result = (await response.json()) as {
+      const result = (await response.json().catch(() => null)) as {
         ok: boolean;
         message: string;
         batchId?: string;
-      };
-      if (!result.ok || !result.batchId) {
-        const msg = result.message || "Preview failed. Please retry.";
+      } | null;
+      if (!response.ok || !result?.ok || !result.batchId) {
+        const msg = result?.message || (response.status >= 500 ? "The server could not finish validating the file. No leads were created. Please re-upload." : "The file could not be validated. Please check the file and retry.");
         if (stagingTaskId) finishUploadTask(stagingTaskId, "failed", msg);
         setPreviewError(msg);
         toast.error(msg);
@@ -358,6 +363,7 @@ export function AdmissionsLeadImportsWorkspace({
       setMapping({});
       setLocalRowCount(0);
       setStep(1);
+      setDiscardOptional(false);
       router.push(`${BASE}/${result.batchId}`);
     } catch {
       const msg = "Upload failed. Check your connection and try again.";
@@ -374,9 +380,9 @@ export function AdmissionsLeadImportsWorkspace({
     <div className="space-y-5">
       <AdmissionsPageHeader
         title="Import Leads"
-        description={`Bulk CSV / Excel intake · ${roleLabel}`}
+        description={`Add new leads from a spreadsheet · ${roleLabel}`}
         leading={<AdmissionsBackButton fallbackHref="/admissions/leads" />}
-        actions={
+        actions={view === "new" && (canBulkImportLeads || canManageLeadOps) ? (
           <div className="flex flex-wrap gap-2">
             <Button asChild size="sm" variant="outline">
               <a href={`${BASE}/template?format=csv`} download>
@@ -389,7 +395,7 @@ export function AdmissionsLeadImportsWorkspace({
               </a>
             </Button>
           </div>
-        }
+        ) : undefined}
       />
 
       {!configured ? (
@@ -398,59 +404,20 @@ export function AdmissionsLeadImportsWorkspace({
           description="Connect Supabase before importing leads."
         />
       ) : null}
-      {loadError ? (
+      {(view === "history" || !(canBulkImportLeads || canManageLeadOps)) && loadError ? (
         <AdmissionsErrorState title="Unable to load import history" description={loadError} />
       ) : null}
 
-      {canBulkImportLeads || canManageLeadOps ? (
-        <AdmissionsSectionCard
-          title="Import wizard"
-          description="Upload → map columns → validate & preview. Confirm and results open on the batch page."
-        >
-          <nav aria-label="Import steps" className="mb-5">
-            <ol className="m-0 flex list-none flex-col gap-2 p-0 sm:flex-row sm:items-center sm:gap-0">
-              {STEPS.map((item, index) => {
-                const active = step === item.key;
-                const done = step > item.key;
-                return (
-                  <li key={item.key} className="flex min-w-0 flex-1 items-center gap-2">
-                    <div
-                      className={cn(
-                        "flex min-w-0 flex-1 items-center gap-3 rounded-[10px] border px-3 py-2.5",
-                        active &&
-                          "border-[var(--issm-navy)] bg-[var(--issm-navy)] text-white shadow-[var(--issm-shadow)]",
-                        done &&
-                          !active &&
-                          "border-[var(--issm-green)]/30 bg-[var(--issm-success-soft)] text-[var(--issm-green)]",
-                        !active &&
-                          !done &&
-                          "border-[var(--issm-line)] bg-[var(--issm-bg)] text-[var(--issm-muted)]",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[12px] font-bold",
-                          active && "bg-white/15 text-white",
-                          done && !active && "bg-[var(--issm-green)] text-white",
-                          !active && !done && "bg-[var(--issm-surface)] text-[var(--issm-muted)]",
-                        )}
-                        aria-hidden
-                      >
-                        {done && !active ? "✓" : item.key}
-                      </span>
-                      <span className="min-w-0 truncate text-[13px] font-semibold">{item.label}</span>
-                    </div>
-                    {index < STEPS.length - 1 ? (
-                      <span
-                        aria-hidden
-                        className="hidden h-px w-3 shrink-0 bg-[var(--issm-line)] sm:block"
-                      />
-                    ) : null}
-                  </li>
-                );
-              })}
-            </ol>
-          </nav>
+      {(canBulkImportLeads || canManageLeadOps) ? (
+        <div className="flex gap-1 border-b border-[var(--issm-line)]" aria-label="Import views">
+          {(["new", "history"] as const).map((item) => (
+            <button key={item} type="button" aria-pressed={view === item} disabled={previewPending || inspectPending} onClick={() => setView(item)} className={cn("border-b-2 px-4 py-2.5 text-sm font-semibold", view === item ? "border-[var(--issm-navy)] text-[var(--issm-ink)]" : "border-transparent text-[var(--issm-muted)]")}>{item === "new" ? "New import" : "Import history"}</button>
+          ))}
+        </div>
+      ) : null}
+      {(canBulkImportLeads || canManageLeadOps) && view === "new" ? (
+        <AdmissionsSectionCard title={step === 1 ? "Upload spreadsheet" : step === 2 ? "Match spreadsheet columns" : "Import settings"}>
+          <div className="mb-5"><LeadImportStepper current={step} /></div>
 
           {/* STEP 1 — Upload */}
           {(step === 1 || headers.length === 0) && (
@@ -481,7 +448,7 @@ export function AdmissionsLeadImportsWorkspace({
                 Drag & drop CSV / XLS / XLSX here
               </p>
               <p className="m-0 mt-1 text-[13px] text-[var(--issm-muted)]">
-                Or choose a file. Headers are inspected on this device — up to{" "}
+                Or choose a file. Up to{" "}
                 {ADMISSIONS_IMPORT_FILE_MAX_ROWS.toLocaleString()} rows /{" "}
                 {admissionsImportFileMaxMbLabel()} per file.
               </p>
@@ -516,7 +483,7 @@ export function AdmissionsLeadImportsWorkspace({
               {inspectPending ? (
                 <AdmissionsProgressLoader
                   label="Reading headers…"
-                  detail="Scanning columns locally — file is not uploaded yet."
+                  detail="Checking spreadsheet columns."
                   className="mt-4 py-4"
                 />
               ) : null}
@@ -544,6 +511,13 @@ export function AdmissionsLeadImportsWorkspace({
                   {mappedCount} mapped · {headers.length} columns
                 </p>
               </div>
+
+              {unmappedCollegeFields.length > 0 ? (
+                <p className="m-0 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-[13px] text-[var(--issm-muted)]" role="status">
+                  <strong className="text-[var(--issm-ink)]">Not mapped: {unmappedCollegeFields.join(", ")}.</strong>{" "}
+                  Map matching file columns or add them to your spreadsheet and upload it again. These fields are optional.
+                </p>
+              ) : null}
 
               <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)]">
                 <div className="hidden grid-cols-[minmax(0,1.1fr)_auto_minmax(0,1.2fr)] gap-3 border-b border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)] sm:grid">
@@ -613,7 +587,7 @@ export function AdmissionsLeadImportsWorkspace({
                   disabled={!requiredMapped || !mobileMapped}
                   onClick={() => setStep(3)}
                 >
-                  Continue to validate
+                  Continue to settings
                 </Button>
                 {!requiredMapped || !mobileMapped ? (
                   <p className="m-0 text-[12px] text-[var(--issm-amber)]" role="status">
@@ -646,8 +620,7 @@ export function AdmissionsLeadImportsWorkspace({
                   </span>
                 </p>
                 <p className="m-0 mt-1 text-[12px] text-[var(--issm-muted)]">
-                  One upload with live transfer progress, then server validation. Duplicates are
-                  matched and kept — never overwritten. Limit{" "}
+                  Existing leads will not be overwritten. Limit{" "}
                   {ADMISSIONS_IMPORT_FILE_MAX_ROWS.toLocaleString()} rows /{" "}
                   {admissionsImportFileMaxMbLabel()}.
                 </p>
@@ -782,6 +755,16 @@ export function AdmissionsLeadImportsWorkspace({
                 </p>
               )}
 
+              <div className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-4">
+                <label className="flex cursor-pointer items-start gap-3 text-sm font-medium text-[var(--issm-ink)]">
+                  <input type="checkbox" checked={discardOptional} disabled={previewPending} onChange={(event) => setDiscardOptional(event.target.checked)} className="mt-1" />
+                  <span>Automatically clear invalid optional values
+                    <span className="mt-1 block text-xs font-normal leading-relaxed text-[var(--issm-muted)]">
+                      Faster review. Keep valid values; clear unmatched programme, offering, email or counsellor values and use the default source when needed. When assigning from the counsellor column, unmatched counsellors remain unassigned. Missing names or invalid mobile numbers are still excluded. Review the final counts before creating leads.
+                    </span>
+                  </span>
+                </label>
+              </div>
               <div className="flex flex-wrap gap-2 border-t border-[var(--issm-line)] pt-4">
                 <Button type="button" size="sm" variant="outline" onClick={() => setStep(2)}>
                   Back
@@ -793,10 +776,10 @@ export function AdmissionsLeadImportsWorkspace({
                   }
                   loading={previewPending}
                   loadingLabel={
-                    previewPhase === "uploading" ? "Uploading…" : "Validating…"
+                    previewPhase === "uploading" ? "Uploading / validating…" : "Validating…"
                   }
                 >
-                  Validate & Preview Import
+                  Validate file
                 </Button>
               </div>
               {previewPending ? (
@@ -808,8 +791,8 @@ export function AdmissionsLeadImportsWorkspace({
                   }
                   detail={
                     previewPhase === "uploading"
-                      ? "Transfer progress appears in the upload dock. Do not close this tab."
-                      : "Checking Name + Mobile, duplicates, and optional mappings on the server."
+                      ? "The file is being transferred or validated. No leads are created until you confirm."
+                      : "Checking names, mobile numbers, duplicates and optional values. No leads are created yet."
                   }
                   className="py-4"
                 />
@@ -822,13 +805,14 @@ export function AdmissionsLeadImportsWorkspace({
             </form>
           ) : null}
         </AdmissionsSectionCard>
-      ) : (
+      ) : !(canBulkImportLeads || canManageLeadOps) ? (
         <AdmissionsEmptyState
           title="Import requires bulk-import access"
           description="Ask an Admissions Admin to grant bulk lead import, or sign in as Admin / Manager."
         />
-      )}
+      ) : null}
 
+      {(view === "history" || !(canBulkImportLeads || canManageLeadOps)) ? (
       <AdmissionsSectionCard
         id="import-history"
         title="Import history"
@@ -938,6 +922,7 @@ export function AdmissionsLeadImportsWorkspace({
           </AdmissionsDataTable>
         )}
       </AdmissionsSectionCard>
+      ) : null}
       {canDeleteHistory && deleting.length > 0 ? (
         <LeadImportDeleteDialog
           batchIds={deleting}

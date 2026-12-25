@@ -50,7 +50,7 @@ function emptyMetrics(): AdmissionsCommandCenterSecondary {
       available: true,
       emailJobsPending: 0,
       emailJobsFailedRecent: 0,
-      href: "/admissions/automation/operations",
+      href: "/admissions/communications/email-automation?tab=history",
     },
   };
 }

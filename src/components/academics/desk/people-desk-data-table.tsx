@@ -52,6 +52,7 @@ export type PeopleDeskDataTableProps = {
     search: string;
   }) => void;
   onEdit: (row: Row) => void;
+  onEditAssignments?: (row: Row) => void;
   onView: (id: string) => void;
   onAcademic?: (id: string) => void;
   onDocuments?: (row: Row) => void;
@@ -84,6 +85,7 @@ export function PeopleDeskDataTable({
   onToggleOne,
   onQueryChange,
   onEdit,
+  onEditAssignments,
   onView,
   onAcademic,
   onDocuments,
@@ -370,6 +372,15 @@ export function PeopleDeskDataTable({
                     data-record-id={id}
                     onClick={() => onView(id)}
                   />
+                  {kind === "faculty" && isTeachingProfile && onEditAssignments ? (
+                    <AcademicIconAction
+                      label={`Edit assignments for ${name}`}
+                      icon="academic"
+                      data-action="EDIT_ASSIGNMENTS"
+                      data-record-id={id}
+                      onClick={() => onEditAssignments(row)}
+                    />
+                  ) : null}
                   {kind === "students" && onAcademic ? (
                     <AcademicIconAction
                       label={`Academic record for ${name}`}

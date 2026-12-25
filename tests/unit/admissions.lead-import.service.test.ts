@@ -125,6 +125,65 @@ describe("admissions bulk lead import service", () => {
     expect(service).toContain("ROW_INSERT_FAILED");
   });
 
+  it("stages bounded chunks using a server client only after authenticated authorization", () => {
+    const preview = service.slice(
+      service.indexOf("export async function previewLeadImport("),
+      service.indexOf("export async function discardLeadImportOptionalFields("),
+    );
+    expect(preview.indexOf("requireAdmissionsBulkLeadImporter()")).toBeLessThan(
+      preview.indexOf("createServiceRoleClient()"),
+    );
+    expect(preview).toContain('loadExistingLeadsByField(supabase, institutionId');
+    expect(preview).toContain('.select("id, scope_id, uploaded_by")');
+    expect(preview).toContain("batch.uploaded_by !== ctx.session.user.id");
+    expect(preview).toContain("scope_id: batch.scope_id");
+    expect(preview).toContain("const ROW_INSERT_CHUNK = 1000");
+    expect(preview).toContain('stagingClient.from("admission_lead_import_rows").insert(slice)');
+    expect(preview).not.toContain("ROW_INSERT_CONCURRENCY");
+    expect(preview).toContain('.update({ status: "FAILED", failure_message: "ROW_INSERT_FAILED" })');
+    expect(preview).toContain('.eq("uploaded_by", ctx.session.user.id)');
+    expect(preview).toContain('.is("confirmed_at", null)');
+    expect(preview).not.toMatch(/\.delete\(/);
+  });
+
+  it("rejects incomplete previews before claiming the batch", () => {
+    const confirm = service.slice(
+      service.indexOf("export async function confirmLeadImport("),
+      service.indexOf("async function reloadImportBatch("),
+    );
+    expect(confirm).toContain("requireAdmissionsBulkLeadImporter()");
+    expect(confirm).toContain('.select("id", { count: "exact", head: true })');
+    expect(confirm).toContain('.eq("batch_id", batch.id)');
+    expect(confirm).toContain('.eq("institution_id", institutionId)');
+    expect(confirm).toContain('.eq("scope_id", batch.scope_id)');
+    expect(confirm).toContain("stagedCount !== Number(batch.total_rows)");
+    expect(confirm.indexOf("stagedCount !== Number(batch.total_rows)")).toBeLessThan(
+      confirm.indexOf('status: "IMPORTING"'),
+    );
+  });
+
+  it("makes optional clearing an explicit preview-time choice and keeps the fast scope-bound path", () => {
+    const route = read("src/app/api/admissions/imports/preview/route.ts");
+    expect(route).toContain("body.discardOptionalWarnings === true");
+    expect(route).toContain('formData.get("discardOptionalWarnings") === "true"');
+    expect(service).toContain("applyLeadImportOptionalPolicy(initial, options.discardOptionalWarnings === true)");
+    expect(service).toContain("__optionalWarningsCleared");
+    expect(service).toContain("optional_warnings_cleared: optionalClearedCount");
+  });
+
+  it("authorizes filtered reads before accessing the exact batch scope and acknowledges large imports", () => {
+    const page = service.slice(service.indexOf("export async function getLeadImportBatch("), service.indexOf("export async function deleteLeadImportBatches("));
+    expect(page.indexOf('rpc("get_admission_lead_import_page"')).toBeLessThan(page.indexOf("createServiceRoleClient()"));
+    expect(page).toContain("detail.batch.institution_id !== ctx.session.user.institution_id");
+    expect(page).toContain('.eq("scope_id", detail.batch.scope_id)');
+    expect(page).toContain('.eq("batch_id", input.batchId)');
+    expect(service).toContain("if (readyRows + duplicateRows > 1_000)");
+    const chunks = read("src/server/services/admissions/lead-import-chunks.ts");
+    expect(chunks).toContain("DUPLICATE_ATTRIBUTION_CONCURRENCY = 4");
+    expect(chunks).toContain("Promise.allSettled");
+    expect(chunks).toContain("for (const row of group) await processDuplicateRow(row)");
+  });
+
   it("does not build WhatsApp/email/finance integrations inside the import service", () => {
     for (const forbidden of [/whatsapp/i, /stripe/i, /razorpay/i]) {
       expect(service).not.toMatch(forbidden);

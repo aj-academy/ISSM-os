@@ -52,6 +52,20 @@ describe("admissions lead import UI contracts", () => {
     expect(workspace).not.toMatch(/dummy|mock data|fake lead/i);
   });
 
+  it("makes missing college mappings explicit and shows the imported college and department in review", () => {
+    expect(workspace).toContain('usedTargets.has("college_name")');
+    expect(workspace).toContain('usedTargets.has("college_degree")');
+    expect(workspace).toContain("Not mapped:");
+    expect(workspace).toContain("These fields are optional.");
+    expect(detail).toContain("College / Department");
+    expect(detail).toContain("row.normalized_payload?.collegeName");
+    expect(detail).toContain("row.normalized_payload?.collegeDegree");
+    const service = read("src/server/services/admissions/lead-import.ts");
+    expect(service).toContain('"College Name"');
+    expect(service).toContain('"College Degree / Dept"');
+    expect(service).toContain("sanitized.college_degree ?? normalized.collegeDegree");
+  });
+
   it("exposes the FormData preview API for real upload progress", () => {
     const previewRoute = read("src/app/api/admissions/imports/preview/route.ts");
     expect(previewRoute).toContain("previewLeadImport");
@@ -63,18 +77,29 @@ describe("admissions lead import UI contracts", () => {
     expect(detail).toContain("confirmLeadImportAction");
     expect(detail).toContain("discardLeadImportOptionalFieldsAction");
     expect(detail).toContain("continueLeadImportAction");
-    expect(detail).toContain("Download Invalid Rows");
-    expect(detail).toContain("Download Duplicate Rows");
+    expect(detail).toContain("Download error rows");
+    expect(detail).toContain("Download duplicate rows");
     expect(detail).toContain("/export?kind=invalid");
     expect(detail).toContain("/export?kind=duplicates");
     expect(detail).toContain("NEEDS_REVIEW");
-    expect(detail).toContain("Resolve Issues to Continue");
-    expect(detail).toContain("Import without optional fields");
-    expect(detail).toContain("Record ${duplicates} Duplicates");
+    expect(detail).toContain("Optional values need review");
+    expect(detail).toContain("Clear unresolved values");
+    expect(detail).toContain("Record ${number(duplicates)} duplicates");
     expect(detail).toContain("duplicates > 0");
     expect(detail).toContain("Counsellor");
     expect(detail).toContain("canManageLeadOps");
     expect(detail).not.toMatch(/dummy|mock data|fake lead/i);
+  });
+
+  it("uses one five-step workflow and separates history from a new import", () => {
+    const stepper = read("src/components/admissions/lead-import-stepper.tsx");
+    expect(stepper).toContain('["Upload", "Map columns", "Settings", "Review", "Import results"]');
+    expect(workspace).toContain("LeadImportStepper");
+    expect(detail).toContain("LeadImportStepper");
+    expect(workspace).toContain('view === "history"');
+    expect(detail).toContain('rowUrl("imported")');
+    expect(detail).toContain('rowUrl(card.filter)');
+    expect(detail).toContain("/export?kind=review");
   });
 
   it("loads batch detail through the paged import RPC", () => {

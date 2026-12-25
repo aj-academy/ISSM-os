@@ -182,15 +182,26 @@ export function validateLeadImportRow(
     row.college ??
     row.feeder_college ??
     row.prior_college ??
+    row.college_name_optional ??
+    row.institution ??
     ""
   ).trim();
   const collegeName = collegeNameRaw ? collegeNameRaw.slice(0, 160) : null;
 
   const collegeDegreeRaw = (
     row.college_degree ??
+    row.college_degree_dept ??
+    row.college_degree_department ??
+    row.degree_dept ??
+    row.degree_department ??
+    row.department_degree ??
+    row.dept_degree ??
     row.degree ??
     row.dept ??
     row.department ??
+    row.departments ??
+    row.college_dept ??
+    row.college_department ??
     row.qualification ??
     ""
   ).trim();
@@ -245,4 +256,20 @@ export function discardLeadImportOptionalWarnings(
   };
   delete next.unresolved;
   return next;
+}
+
+/**
+ * Apply an explicitly selected optional-field policy before staging. Mandatory
+ * validation failures are never changed, and previously matched values remain.
+ */
+export function applyLeadImportOptionalPolicy(
+  validation: LeadImportRowValidation,
+  discardOptional: boolean,
+): LeadImportRowValidation {
+  if (!discardOptional || validation.status !== "NEEDS_REVIEW") return validation;
+  return {
+    status: "VALID",
+    reason: validation.reason ? `Optional values cleared: ${validation.reason}` : "Unresolved optional values cleared.",
+    normalized: discardLeadImportOptionalWarnings(validation.normalized),
+  };
 }

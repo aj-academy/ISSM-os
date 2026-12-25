@@ -1,59 +1,23 @@
-import { ShellPageChrome } from "@/components/layout/shell-page-chrome";
-import { AutomationNav } from "@/components/admissions/automation/automation-nav";
-import { AutomationShell } from "@/components/admissions/automation/automation-shell";
-import { AutomationOperationsWorkspace } from "@/components/admissions/automation/operations-workspace";
-import { isPublicSupabaseConfigured } from "@/lib/env/public";
-import { isAppError } from "@/lib/errors/app-error";
-import {
-  type AdmissionCommunicationChannel,
-  type AdmissionCommunicationJobStatus,
-} from "@/types/admissions";
-import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
-import { listCommunicationJobs } from "@/server/services/admissions/communications/jobs";
+import { EMAIL_AUTOMATION_HREF } from "@/lib/admissions/communications/center-routes";
+import { redirectLegacyCommunicationsRoute } from "@/lib/admissions/communications/legacy-redirect";
 
 export const dynamic = "force-dynamic";
+
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export default async function AdmissionsAutomationOperationsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; channel?: string }>;
+  searchParams: SearchParams;
 }) {
-  const ctx = await guardAdmissionsStaffRoute();
-  const configured = isPublicSupabaseConfigured();
   const params = await searchParams;
-  const statusFilter = params.status ?? "ALL";
-  const channelFilter = params.channel ?? "ALL";
-
-  let loadError: string | undefined;
-  let jobs: Awaited<ReturnType<typeof listCommunicationJobs>> = [];
-
-  if (configured && ctx.canManageLeadOps) {
-    try {
-      jobs = await listCommunicationJobs({
-        status: statusFilter as AdmissionCommunicationJobStatus | "ALL",
-        channel: channelFilter as AdmissionCommunicationChannel | "ALL",
-        limit: 100,
-      });
-    } catch (error) {
-      loadError = isAppError(error) ? error.safeMessage : "Jobs could not be loaded.";
-    }
-  } else if (!ctx.canManageLeadOps) {
-    loadError = "Only Admissions Admin / Manager can view operations.";
+  const channel = Array.isArray(params.channel) ? params.channel[0] : params.channel;
+  if (String(channel ?? "").toUpperCase() === "WHATSAPP") {
+    redirectLegacyCommunicationsRoute(
+      "/admissions/communications/whatsapp-campaigns",
+      params,
+      { tab: "history" },
+    );
   }
-
-  return (
-    <>
-      <ShellPageChrome pageTitle="Automation" />
-      <AutomationShell>
-        <AutomationNav current="operations" />
-        {loadError ? <p className="text-sm text-[var(--issm-danger)]">{loadError}</p> : null}
-        <AutomationOperationsWorkspace
-          jobs={jobs}
-          canManage={ctx.canManageLeadOps}
-          statusFilter={statusFilter}
-          channelFilter={channelFilter}
-        />
-      </AutomationShell>
-    </>
-  );
+  redirectLegacyCommunicationsRoute(EMAIL_AUTOMATION_HREF, params, { tab: "history" });
 }

@@ -52,6 +52,10 @@ function revalidateAutomationPaths() {
   revalidatePath(`${BASE}/diagnostics`);
   revalidatePath(`${BASE}/whatsapp-journeys`);
   revalidatePath(`${BASE}/whatsapp-ops`);
+  revalidatePath("/admissions/communications/email-campaigns");
+  revalidatePath("/admissions/communications/email-automation");
+  revalidatePath("/admissions/communications/whatsapp-campaigns");
+  revalidatePath("/admissions/communications/whatsapp-automation");
   revalidatePath("/admissions/imports");
   revalidatePath("/admissions/leads");
   revalidatePath("/admissions/applications");
@@ -467,6 +471,8 @@ export async function retryCommunicationJobAction(
     }
     revalidateAutomationPaths();
     revalidatePath("/admissions/automation/whatsapp-ops");
+    revalidatePath("/admissions/communications/whatsapp-automation");
+    revalidatePath("/admissions/communications/whatsapp-campaigns");
     return { ok: true, message: "Job queued for retry." };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -483,6 +489,7 @@ export async function acknowledgeWhatsAppOpsAlertAction(
     );
     await acknowledgeWhatsAppOpsAlert(String(formData.get("alertKey") ?? ""));
     revalidatePath("/admissions/automation/whatsapp-ops");
+    revalidatePath("/admissions/communications/whatsapp-automation");
     return { ok: true, message: "Alert acknowledged." };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -499,6 +506,7 @@ export async function replayWhatsAppWebhookEventAction(
     );
     const result = await replayWhatsAppWebhookEvent(String(formData.get("eventId") ?? ""));
     revalidatePath("/admissions/automation/whatsapp-ops");
+    revalidatePath("/admissions/communications/whatsapp-automation");
     return { ok: true, message: result.message };
   } catch (error) {
     const safe = toSafeClientError(error);
@@ -515,6 +523,8 @@ export async function disableWhatsAppLiveKillSwitchAction(): Promise<AdmissionsC
     revalidateAutomationPaths();
     revalidatePath("/admissions/automation/whatsapp-ops");
     revalidatePath("/admissions/automation/channels");
+    revalidatePath("/admissions/communications/whatsapp-automation");
+    revalidatePath("/admissions/communications/whatsapp-campaigns");
     return { ok: true, message: "WhatsApp live kill switch confirmed OFF. Pending sends remain blocked." };
   } catch (error) {
     const safe = toSafeClientError(error);

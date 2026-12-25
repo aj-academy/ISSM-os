@@ -27,6 +27,8 @@ import {
   assignAcademicHouseMentor,
   assignSectionClassTeacher,
   assignStudentAcademicHouse,
+  closeAcademicHouseMentor,
+  closeSectionClassTeacher,
   createAcademicHouse,
   getSectionClassTeacherDetail,
   listCampusAcademicsFaculty,
@@ -49,6 +51,10 @@ import {
   loadSectionFacultyAllocation,
   upsertSectionSubjectFaculty,
 } from "@/server/services/academic-mapping/section-faculty-allocation";
+import {
+  loadFacultyAssignmentsEditorContext,
+  type FacultyAssignmentsEditorContext,
+} from "@/server/services/academic-mapping/faculty-assignments-editor";
 import type { AcademicsStaffScopeInput } from "@/types/academics-staff";
 import type {
   AcademicHouseStudentRow,
@@ -359,6 +365,20 @@ export async function assignAcademicHouseMentorAction(formData: FormData): Promi
   );
 }
 
+export async function closeAcademicHouseMentorAction(formData: FormData): Promise<MappingActionResult> {
+  return run(
+    "Mentorship assignment ended. Faculty profile remains active.",
+    [...SETUP_PATHS, "/academics/admin/faculty"],
+    () =>
+      closeAcademicHouseMentor({
+        assignmentId: fieldText(formData, "assignmentId"),
+        effectiveTo: fieldText(formData, "effectiveTo") || null,
+        reason: fieldText(formData, "reason") || null,
+        clientCampusId: fieldText(formData, "campusId") || null,
+      }),
+  );
+}
+
 export async function assignSectionClassTeacherAction(formData: FormData): Promise<MappingActionResult> {
   return run(
     "Class teacher updated.",
@@ -377,6 +397,44 @@ export async function assignSectionClassTeacherAction(formData: FormData): Promi
         clientCampusId: fieldText(formData, "campusId") || null,
       }),
   );
+}
+
+export async function closeSectionClassTeacherAction(formData: FormData): Promise<MappingActionResult> {
+  return run(
+    "Class teacher assignment closed. Faculty profile remains active.",
+    [
+      ...SETUP_PATHS,
+      "/academics/admin/faculty",
+      "/academics/admin/mappings",
+      "/academics/coordinator/mappings",
+      "/academics/admin/scheduling",
+      "/academics/coordinator/scheduling",
+    ],
+    () =>
+      closeSectionClassTeacher({
+        assignmentId: fieldText(formData, "assignmentId"),
+        effectiveTo: fieldText(formData, "effectiveTo") || null,
+        reason: fieldText(formData, "reason") || null,
+        clientCampusId: fieldText(formData, "campusId") || null,
+      }),
+  );
+}
+
+export async function loadFacultyAssignmentsEditorAction(
+  facultyProfileId: string,
+): Promise<
+  { ok: true; data: FacultyAssignmentsEditorContext } | { ok: false; message: string }
+> {
+  try {
+    const data = await loadFacultyAssignmentsEditorContext(facultyProfileId);
+    return { ok: true, data };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Faculty assignments editor load failed");
+    }
+    return { ok: false, message: safe.message };
+  }
 }
 
 export async function loadSectionClassTeacherAction(

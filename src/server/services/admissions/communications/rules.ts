@@ -48,6 +48,7 @@ function asRule(row: unknown): AdmissionAutomationRule {
 export async function listAutomationRules(options?: {
   eventType?: string;
   enabledOnly?: boolean;
+  channel?: AdmissionCommunicationChannel;
 }): Promise<AdmissionAutomationRule[]> {
   requireConfigured();
   const ctx = await requireAdmissionsLeadOpsManager();
@@ -59,6 +60,7 @@ export async function listAutomationRules(options?: {
     .order("name", { ascending: true });
   if (options?.eventType) query = query.eq("event_type", options.eventType);
   if (options?.enabledOnly) query = query.eq("enabled", true);
+  if (options?.channel) query = query.eq("channel", options.channel);
   const { data, error } = await query;
   if (error) {
     logger.error("listAutomationRules failed", { code: error.code });

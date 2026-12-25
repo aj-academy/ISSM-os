@@ -1,10 +1,12 @@
 import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { FacultyAssignmentsEditorTrigger } from "@/components/academic/faculty-assignments-editor-trigger";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { academicsPath } from "@/lib/modules/paths";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { getFacultyById } from "@/server/services/faculty-management/faculty";
+import { loadFacultyAssignmentsEditorContext } from "@/server/services/academic-mapping/faculty-assignments-editor";
 
 export const dynamic = "force-dynamic";
 
@@ -18,10 +20,26 @@ export default async function FacultyProfileAdminPage({
   const configured = isPublicSupabaseConfigured();
   let loadError: string | undefined;
   let faculty = null;
+  let assignmentsSummary: {
+    campusName: string;
+    activeSubjects: number;
+    activeClassTeachers: number;
+    activeMentors: number;
+  } | null = null;
 
   if (configured) {
     try {
       faculty = await getFacultyById(id);
+      const editorCtx = await loadFacultyAssignmentsEditorContext(id).catch(() => null);
+      if (editorCtx) {
+        assignmentsSummary = {
+          campusName: editorCtx.campus.name,
+          activeSubjects: editorCtx.subjectAssignments.filter((a) => a.status === "ACTIVE").length,
+          activeClassTeachers: editorCtx.classTeacherAssignments.filter((a) => a.status === "ACTIVE")
+            .length,
+          activeMentors: editorCtx.mentorAssignments.filter((a) => a.status === "ACTIVE").length,
+        };
+      }
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Faculty profile could not be loaded.";
     }
@@ -81,7 +99,22 @@ export default async function FacultyProfileAdminPage({
                 <br />
                 {faculty.designation ?? "—"}
               </p>
-              <p className="sm:col-span-2 text-muted-foreground">Class mapping not assigned yet.</p>
+              <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--issm-line)] bg-[#f8fafc] p-3">
+                <div className="text-xs text-[var(--issm-muted)]">
+                  <p className="font-semibold text-[var(--issm-ink)]">
+                    Academic Assignments{assignmentsSummary ? ` (${assignmentsSummary.campusName})` : ""}
+                  </p>
+                  <p className="mt-0.5">
+                    {assignmentsSummary
+                      ? `${assignmentsSummary.activeSubjects} subject teaching · ${assignmentsSummary.activeClassTeachers} class teacher · ${assignmentsSummary.activeMentors} mentorship active`
+                      : "Manage teaching, class teacher, and mentorship responsibilities independently of this profile."}
+                  </p>
+                </div>
+                <FacultyAssignmentsEditorTrigger
+                  facultyId={faculty.id}
+                  facultyName={faculty.full_name}
+                />
+              </div>
             </CardContent>
           </Card>
         ) : null}

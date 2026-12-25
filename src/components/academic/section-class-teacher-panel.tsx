@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   assignSectionClassTeacherAction,
+  closeSectionClassTeacherAction,
   loadCampusAcademicsFacultyAction,
   loadSectionClassTeacherAction,
   type MappingActionResult,
@@ -41,6 +42,7 @@ export function SectionClassTeacherPanel({
   const facultyOptions = faculty.length > 0 ? faculty : fetchedFaculty;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadedSectionId, setLoadedSectionId] = useState<string | null>(null);
+  const [closing, setClosing] = useState(false);
   const loading = loadedSectionId !== sectionId;
 
   useEffect(() => {
@@ -103,14 +105,45 @@ export function SectionClassTeacherPanel({
       error={loadError}
       footer={
         <>
-          <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending}>
+          <Button type="button" size="compact" variant="outline" onClick={onClose} disabled={pending || closing}>
             Close
           </Button>
+          {detail?.current ? (
+            <Button
+              type="button"
+              size="compact"
+              variant="outline"
+              disabled={pending || closing}
+              className="border-amber-300 text-amber-800 hover:bg-amber-50"
+              onClick={async () => {
+                if (!detail.current || closing) return;
+                setClosing(true);
+                try {
+                  const fd = new FormData();
+                  fd.set("assignmentId", detail.current.assignmentId);
+                  fd.set("campusId", detail.campusId);
+                  fd.set("reason", "Closed from section class teacher panel");
+                  const res = await closeSectionClassTeacherAction(fd);
+                  if (res.ok) {
+                    toast.success("Class teacher assignment closed. Faculty profile remains active.");
+                    const refreshed = await loadSectionClassTeacherAction(sectionId);
+                    if (refreshed.ok) setDetail(refreshed.detail);
+                  } else {
+                    toast.error(academicFeedbackMessage(res.message, "Unable to close assignment."));
+                  }
+                } finally {
+                  setClosing(false);
+                }
+              }}
+            >
+              {closing ? "Closing..." : "Close Assignment"}
+            </Button>
+          ) : null}
           <Button
             type="submit"
             size="compact"
             form="class-teacher-form"
-            disabled={pending || !detail || facultyOptions.length === 0}
+            disabled={pending || closing || !detail || facultyOptions.length === 0}
           >
             {pending ? "Saving..." : detail?.current ? "Change class teacher" : "Assign class teacher"}
           </Button>

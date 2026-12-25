@@ -5,6 +5,8 @@ import { useActionResultToast } from "@/components/feedback/use-action-result-to
 import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { LeadImportStepper } from "@/components/admissions/lead-import-stepper";
+import { cn } from "@/lib/utils";
 import { LeadImportDeleteDialog } from "@/components/admissions/lead-import-delete-dialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +15,6 @@ import {
   AdmissionsPageHeader,
   AdmissionsProgressLoader,
   AdmissionsSectionCard,
-  AdmissionsStatCard,
   AdmissionsStatusBadge,
   admissionsControlClassName,
 } from "@/components/admissions/ui";
@@ -36,6 +37,7 @@ import {
   type AdmissionLeadImportBatch,
   type AdmissionLeadImportPage,
   type AdmissionLeadImportRow,
+  type AdmissionLeadImportRowFilter,
 } from "@/types/admissions";
 
 const BASE = "/admissions/imports";
@@ -73,7 +75,7 @@ function displayRowStatus(status: AdmissionLeadImportRow["status"]) {
     case "VALID":
       return "READY";
     case "DUPLICATE":
-      return "EXISTING LEAD";
+      return "DUPLICATE";
     case "NEEDS_REVIEW":
       return "NEEDS REVIEW";
     case "INVALID":
@@ -151,6 +153,8 @@ export function AdmissionsLeadImportBatchDetail({
 }) {
   const canRunImportActions = canBulkImportLeads || canManageLeadOps;
   const { batch, rows, counts, page, pageSize, totalPages } = detail;
+  const filter = detail.filter ?? "all";
+  const filteredTotal = detail.filteredTotal ?? counts.total;
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
   const batchUrl = `${BASE}/${batch.id}`;
@@ -283,7 +287,6 @@ export function AdmissionsLeadImportBatchDetail({
   } = counts;
   const processableCount = readyCount + processed;
   const invalidExportCount = invalid + failed;
-  const onlyExisting = counts.total > 0 && counts.matchedExisting === counts.total;
   // Duplicate-only files still confirm so Duplicate Inbox attribution can run.
   const canConfirm =
     batch.status === "PREVIEWED" &&
@@ -307,372 +310,176 @@ export function AdmissionsLeadImportBatchDetail({
     ? admissionLeadSourceLabel(batch.fixed_source)
     : "From spreadsheet";
 
-  return (
-    <div className="space-y-5">
-      <AdmissionsPageHeader
-        title={batch.source_filename}
-        description={`Uploaded ${formatDateTime(batch.uploaded_at)}${
-          batch.uploaded_by ? ` by ${staffNamesById[batch.uploaded_by] ?? shortId(batch.uploaded_by)}` : ""
-        }`}
-        meta={
-          <div className="flex flex-wrap items-center gap-2">
-            <AdmissionsStatusBadge label={batch.status} tone={toneForBatchStatus(batch.status)} />
-            <span>{roleLabel}</span>
-          </div>
-        }
-        actions={
-          <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline" size="sm">
-              <Link href={BASE}>Back to imports</Link>
-            </Button>
-            {canDeleteHistory && batch.status !== "IMPORTING" ? (
-              <Button type="button" variant="destructive" size="sm" onClick={() => setDeleting(true)}>Delete</Button>
-            ) : null}
-          </div>
-        }
-      />
+  const isPreview = batch.status === "PREVIEWED";
+  const isImporting = batch.status === "IMPORTING";
+  const isCompleted = batch.status === "COMPLETED" || batch.status === "PARTIAL";
+  const stagingFailed = batch.status === "FAILED" && batch.failure_message === "ROW_INSERT_FAILED";
+  const canResume = batch.status === "FAILED" && batch.failure_message === "STALE_IMPORTING";
+  const optionalCleared = Number(batch.column_mapping?.__optionalWarningsCleared ?? 0);
+  const finalising = isImporting && readyCount === 0;
+  const batchStatusLabel = isPreview ? "Ready for review" : isImporting ? "Importing" : isCompleted
+    ? batch.status === "PARTIAL" || invalidExportCount > 0 ? "Completed with excluded rows" : "Completed"
+    : stagingFailed ? "Validation failed" : canResume ? "Import paused" : "Import failed";
+  const number = (value: number) => value.toLocaleString("en-IN");
+  const rowUrl = (nextFilter: AdmissionLeadImportRowFilter = filter, nextPage = 1, size = pageSize) =>
+    `${batchUrl}?filter=${nextFilter}&page=${nextPage}&pageSize=${size}#import-rows`;
+  const cards: Array<{ filter: AdmissionLeadImportRowFilter; label: string; value: number; hint: string; color: string }> = isPreview
+    ? [
+      { filter: "ready", label: "Ready", value: readyCount, hint: "New leads", color: "text-[var(--issm-green)]" },
+      { filter: "duplicates", label: "Duplicates", value: duplicates, hint: `${number(counts.matchedExisting)} already in CRM`, color: "text-[var(--issm-blue)]" },
+      { filter: "review", label: "Needs review", value: needsReview, hint: "Optional values", color: "text-[var(--issm-amber)]" },
+      { filter: "invalid", label: "Invalid", value: invalid, hint: "Name or mobile", color: "text-[var(--issm-danger)]" },
+    ]
+    : [
+      { filter: "imported", label: "Created", value: accepted, hint: `${number(assignedCreatedCount)} assigned`, color: "text-[var(--issm-green)]" },
+      { filter: "duplicates", label: "Duplicates", value: duplicates, hint: "No new lead", color: "text-[var(--issm-blue)]" },
+      { filter: "invalid", label: "Invalid", value: invalid, hint: "Excluded before import", color: "text-[var(--issm-amber)]" },
+      { filter: "failed", label: "Failed", value: failed, hint: "Processing errors", color: "text-[var(--issm-danger)]" },
+    ];
+  const selectedLabel = filter === "all" ? "All rows" : ({ ready: "Ready", duplicates: "Duplicates", review: "Needs review", invalid: "Invalid", failed: "Failed", imported: "Imported" } as const)[filter];
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <AdmissionsStatCard
-          label="Ready"
-          value={String(readyCount)}
-          hint={`${counts.total} staged`}
-          tone="success"
-        />
-        <AdmissionsStatCard
-          label="Duplicates"
-          value={String(duplicates)}
-          hint={`${counts.matchedExisting} matched existing leads`}
-          tone="warning"
-        />
-        <AdmissionsStatCard
-          label="Needs review"
-          value={String(needsReview)}
-          hint="Optional fields unresolved"
-          tone="warning"
-        />
-        <AdmissionsStatCard
-          label="Invalid"
-          value={String(invalid)}
-          hint="Blocking errors only"
-          tone="danger"
-        />
-        <AdmissionsStatCard
-          label="Created"
-          value={String(accepted)}
-          hint={batch.status === "COMPLETED" || batch.status === "PARTIAL" ? "Import result" : "After confirm"}
-          tone="brand"
-        />
+  return (
+    <div className="space-y-4">
+      <AdmissionsPageHeader
+        title={isPreview ? "Review import" : isImporting ? "Importing leads" : "Import results"}
+        description={`${batch.source_filename} · ${number(batch.total_rows)} rows · ${formatDateTime(batch.uploaded_at)}`}
+        meta={<div className="flex flex-wrap items-center gap-2"><AdmissionsStatusBadge label={batchStatusLabel} tone={toneForBatchStatus(batch.status)} /><span>{roleLabel}</span></div>}
+        actions={<div className="flex flex-wrap gap-2">
+          <Button asChild variant="outline" size="sm"><Link href={`${BASE}?view=history`}>Import history</Link></Button>
+          {canDeleteHistory && !isImporting ? <Button type="button" variant="outline" size="sm" onClick={() => setDeleting(true)}>Delete batch</Button> : null}
+        </div>}
+      />
+      <LeadImportStepper current={isPreview || stagingFailed ? 4 : 5} />
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+        {cards.map((card) => (
+          <Link key={card.filter} href={rowUrl(card.filter)} prefetch={false} aria-current={filter === card.filter ? "true" : undefined}
+            className={cn("rounded-xl border bg-[var(--issm-surface)] p-3 transition hover:border-[var(--issm-blue)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--issm-blue)] sm:p-4", filter === card.filter ? "border-[var(--issm-blue)] ring-1 ring-[var(--issm-blue)]" : "border-[var(--issm-line)]")}>
+            <p className="m-0 text-xs font-medium text-[var(--issm-muted)]">{card.label}</p>
+            <p className={cn("m-0 mt-1 text-2xl font-bold tabular-nums", card.color)}>{number(card.value)}</p>
+            <p className="m-0 mt-1 text-xs text-[var(--issm-muted)]">{card.hint}</p>
+          </Link>
+        ))}
       </div>
 
-      {batch.status === "COMPLETED" || batch.status === "PARTIAL" ? (
-        <AdmissionsSectionCard
-          title="Import completed"
-          description={`${accepted} created · ${assignedCreatedCount} assigned · ${duplicates} skipped duplicates · ${invalidExportCount} failed/invalid`}
-          actions={
-            <div className="flex flex-wrap gap-2">
-              <Button asChild size="sm">
-                <Link href="/admissions/leads">View Imported Leads</Link>
-              </Button>
-              {invalidExportCount > 0 ? (
-                <Button asChild size="sm" variant="outline">
-                  <a href={`${batchUrl}/export?kind=invalid`}>Download Error Rows</a>
-                </Button>
-              ) : null}
-              <Button asChild size="sm" variant="outline">
-                <Link href={BASE}>Import Another File</Link>
-              </Button>
-            </div>
-          }
-        >
-          <dl className="m-0 grid gap-2 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Created</dt>
-              <dd className="m-0 font-semibold">{accepted}</dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Assigned</dt>
-              <dd className="m-0 font-semibold">
-                {strategy === "UNASSIGNED"
-                  ? "0 (left unassigned)"
-                  : strategy === "FIXED_STAFF"
-                    ? `${assignedCreatedCount} to ${assignmentLabel}`
-                    : `${assignedCreatedCount} from counsellor column`}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                Duplicates skipped
-              </dt>
-              <dd className="m-0">{duplicates}</dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Failed</dt>
-              <dd className="m-0">{invalidExportCount}</dd>
-            </div>
-          </dl>
-          <p className="m-0 mt-3 text-sm text-[var(--issm-muted)]">
-            Duplicates were not overwritten. Owners, status, and history on existing leads were left unchanged.
-          </p>
-        </AdmissionsSectionCard>
-      ) : null}
-
-      {batch.status === "PREVIEWED" && duplicates > 0 ? (
-        <AdmissionsSectionCard
-          title="Duplicates found"
-          description={`${duplicates} row(s) match existing CRM leads. Confirming records them in Duplicate Inbox and notifies Admin plus the current lead owner. Existing leads are not overwritten.`}
-          actions={
-            <Button asChild size="sm" variant="outline">
-              <Link href="/admissions/duplicates">Open Duplicate Inbox</Link>
-            </Button>
-          }
-        >
-          <p className="m-0 text-sm text-[var(--issm-muted)]">
-            Use <strong className="text-[var(--issm-ink)]">Import</strong> below to push ready rows into Lead Desk and record these duplicates.
-          </p>
-        </AdmissionsSectionCard>
-      ) : null}
-
-      {batch.status === "PREVIEWED" ? (
-        <AdmissionsSectionCard
-          title={onlyExisting ? "Preview complete" : canConfirm ? "Ready to import" : "Resolve issues to continue"}
-          description={
-            onlyExisting ? "All rows match existing leads. No new leads to import."
-              : readyCount > 0 ? `${readyCount} ready · ${duplicates} duplicate · ${needsReview} need review · ${invalid} invalid`
-              : needsReview > 0
-                ? "Optional fields need mapping, or import without them."
-                : "No rows are ready. Fix blocking errors (Name / Mobile) and re-upload."
-          }
-        >
-          <dl className="m-0 grid gap-2 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Ready</dt>
-              <dd className="m-0 font-semibold">{readyCount}</dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                Duplicates
-              </dt>
-              <dd className="m-0">{duplicates}</dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">
-                Needs review
-              </dt>
-              <dd className="m-0">{needsReview}</dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Invalid</dt>
-              <dd className="m-0">{invalid}</dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Source</dt>
-              <dd className="m-0 font-semibold">{sourceLabel} / defaults</dd>
-            </div>
-            <div>
-              <dt className="text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Assignment</dt>
-              <dd className="m-0 font-semibold">{assignmentLabel}</dd>
-            </div>
-          </dl>
-          <p className="m-0 mt-3 text-xs text-[var(--issm-muted)]">
-            Mandatory fields: Name + Mobile. Programme, Offering, Source, Counsellor and Email are optional.
-          </p>
-        </AdmissionsSectionCard>
-      ) : null}
-
       <AdmissionsSectionCard
-        title={
-          onlyExisting && readyCount === 0 && batch.status === "PREVIEWED"
-            ? "Record duplicates"
-            : batch.status === "PREVIEWED"
-              ? "Confirm import"
-              : "Import progress"
-        }
-        description={
-          batch.status === "PREVIEWED"
-            ? canConfirm
+        title={isPreview ? (needsReview > 0 ? "Optional values need review" : canConfirm ? "Confirm import" : "No leads ready to import") : isImporting ? "Import in progress" : isCompleted ? "Import complete" : stagingFailed ? "File could not be validated" : canResume ? "Import paused" : "Import unsuccessful"}
+        description={isPreview
+          ? needsReview > 0
+            ? `${number(needsReview)} rows have optional values that could not be matched. Clear only those values, then confirm. No leads have been created.`
+            : canConfirm
               ? readyCount > 0
-                ? `Import ${readyCount} ready leads. Assignment: ${assignmentLabel}. Existing (${duplicates}) stay linked; invalid rows are excluded.`
-                : `Record ${duplicates} existing duplicate lead(s) into Duplicate Inbox. No new leads will be created.`
-              : needsReview > 0
-                ? "Resolve optional warnings first, or import without optional fields."
-                : "Resolve Issues to Continue"
-            : "Only READY rows create leads. Existing duplicates are attributed; invalid rows are skipped and can be exported below."
-        }
-        actions={
-          <div className="flex flex-wrap gap-2">
-            {invalidExportCount > 0 ? (
-              <Button asChild size="sm" variant="outline">
-                <a href={`${batchUrl}/export?kind=invalid`}>Download Invalid Rows ({invalidExportCount})</a>
+                ? `${number(readyCount)} new leads will be created. ${number(duplicates)} duplicates and ${number(invalid)} invalid rows will not create new leads.`
+                : `No new leads will be created. Record ${number(duplicates)} duplicate rows.`
+              : "Correct the missing names or mobile numbers in your spreadsheet and upload again."
+          : isImporting
+            ? "New leads are being saved. Progress updates automatically while this page is open."
+            : isCompleted
+              ? `${number(accepted)} new leads created. Existing leads and their assignments were retained.`
+              : stagingFailed ? "No leads were created. Upload the spreadsheet again to start a fresh preview."
+                : canResume ? "Resume this batch without re-importing records that already succeeded." : "Review the failed rows before retrying. Do not re-upload successful rows."}
+        actions={<div className="flex flex-wrap items-center gap-2">
+          {isPreview && needsReview > 0 && canRunImportActions ? (
+            <form data-issm-confirm="save" action={discardAction}>
+              <input type="hidden" name="batchId" value={batch.id} />
+              <Button type="submit" disabled={discardPending || confirmPending} loading={discardPending} loadingLabel="Clearing optional values…">Clear unresolved values ({number(needsReview)})</Button>
+            </form>
+          ) : null}
+          {isPreview && needsReview === 0 && canConfirm && canRunImportActions ? (
+            <form data-issm-confirm="save" action={confirmAction}>
+              <input type="hidden" name="batchId" value={batch.id} />
+              <Button type="submit" disabled={confirmPending || discardPending} loading={confirmPending} loadingLabel="Starting import…">
+                {readyCount > 0 ? `Import ${number(readyCount)} leads` : `Record ${number(duplicates)} duplicates`}
               </Button>
-            ) : null}
-            {duplicates > 0 ? (
-              <Button asChild size="sm" variant="outline">
-                <a href={`${batchUrl}/export?kind=duplicates`}>Download Duplicate Rows ({duplicates})</a>
-              </Button>
-            ) : null}
-            {canRunImportActions && batch.status === "PREVIEWED" && needsReview > 0 ? (
-              <form data-issm-confirm="save" action={discardAction}>
-                <input type="hidden" name="batchId" value={batch.id} />
-                <Button type="submit" variant="outline" disabled={discardPending}>
-                  {discardPending
-                    ? "Updating…"
-                    : `Import without optional fields (${needsReview})`}
-                </Button>
-              </form>
-            ) : null}
-            {canRunImportActions && batch.status === "PREVIEWED" ? (
-              <form data-issm-confirm="save" action={confirmAction}>
-                <input type="hidden" name="batchId" value={batch.id} />
-                <Button type="submit" disabled={confirmPending || !canConfirm}>
-                  {confirmPending
-                    ? "Importing…"
-                    : canConfirm
-                      ? readyCount > 0
-                        ? `Import ${readyCount} Leads`
-                        : `Record ${duplicates} Duplicates`
-                      : "Resolve Issues to Continue"}
-                </Button>
-              </form>
-            ) : null}
-            {canRunImportActions && batch.status === "IMPORTING" ? (
-              <form action={continueAction}>
-                <input type="hidden" name="batchId" value={batch.id} />
-                <Button
-                  type="submit"
-                  disabled={continuePending}
-                  loading={continuePending}
-                  loadingLabel="Importing…"
-                >
-                  Continue import
-                </Button>
-              </form>
-            ) : null}
-            {canRunImportActions &&
-            batch.status === "FAILED" &&
-            batch.failure_message === "STALE_IMPORTING" ? (
-              <form data-issm-confirm="save" action={resumeAction}>
-                <input type="hidden" name="batchId" value={batch.id} />
-                <Button type="submit" disabled={resumePending} loading={resumePending} loadingLabel="Resuming…">
-                  Resume stale import
-                </Button>
-              </form>
-            ) : null}
-          </div>
-        }
+            </form>
+          ) : null}
+          {isImporting && canRunImportActions ? (
+            <form action={continueAction}>
+              <input type="hidden" name="batchId" value={batch.id} />
+              <Button type="submit" variant="outline" disabled={continuePending} loading={continuePending} loadingLabel="Processing…">Continue import</Button>
+            </form>
+          ) : null}
+          {canResume && canRunImportActions ? (
+            <form data-issm-confirm="save" action={resumeAction}>
+              <input type="hidden" name="batchId" value={batch.id} />
+              <Button type="submit" disabled={resumePending} loading={resumePending} loadingLabel="Resuming…">Resume import</Button>
+            </form>
+          ) : null}
+          {isCompleted && accepted > 0 ? <Button asChild><Link href={rowUrl("imported")}>View imported leads</Link></Button> : null}
+          {(!isImporting && !canResume && !isPreview) || (isPreview && !canConfirm && needsReview === 0) ? <Button asChild variant={accepted > 0 ? "outline" : "default"}><Link href={BASE}>{stagingFailed ? "Upload again" : "New import"}</Link></Button> : null}
+        </div>}
       >
-        {confirmResult && !confirmResult.ok ? (
-          <p className="mb-2 text-sm text-red-700" role="alert">
-            {confirmResult.message}
-          </p>
-        ) : null}
-        {confirmResult && confirmResult.ok ? (
-          <p className="mb-2 text-sm text-[var(--issm-green)]">{confirmResult.message}</p>
-        ) : null}
-        {discardResult ? (
-          <p
-            className={`mb-2 text-sm ${discardResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}
-            role={discardResult.ok ? "status" : "alert"}
-          >
-            {discardResult.message}
-          </p>
-        ) : null}
-        {continueResult ? (
-          <p
-            className={`mb-2 text-sm ${continueResult.ok ? "text-[var(--issm-green)]" : "text-red-700"}`}
-            role={continueResult.ok ? "status" : "alert"}
-          >
-            {continueResult.message}
-          </p>
-        ) : null}
-        {resumeResult && !resumeResult.ok ? (
-          <p className="mb-2 text-sm text-red-700" role="alert">
-            {resumeResult.message}
-          </p>
-        ) : null}
-        {resumeResult && resumeResult.ok ? (
-          <p className="mb-2 text-sm text-[var(--issm-green)]">{resumeResult.message}</p>
-        ) : null}
-        {batch.status === "IMPORTING" || confirmPending || continuePending ? (
-          <div className="space-y-2">
-            <AdmissionsProgressLoader
-              label={
-                batch.status === "IMPORTING"
-                  ? "Importing leads…"
-                  : confirmPending
-                    ? "Starting import…"
-                    : "Advancing import…"
-              }
-              value={
-                processableCount > 0
-                  ? Math.round((processed / processableCount) * 100)
-                  : undefined
-              }
-              detail={
-                processableCount > 0
-                  ? `${processed} of ${processableCount} valid rows processed${
-                      failed > 0 ? ` · ${failed} failed` : ""
-                    }. Auto-advances every few seconds; use Continue import to push the next chunk.`
-                  : "Preparing realtime progress from the import batch…"
-              }
-              className="py-4"
-            />
+        {isPreview ? (
+          <div className="space-y-3">
+            <div className="grid gap-2 rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] p-3 text-sm sm:grid-cols-2">
+              <div><span className="text-[var(--issm-muted)]">Source: </span><strong>{sourceLabel}</strong></div>
+              <div><span className="text-[var(--issm-muted)]">Assignment: </span><strong>{assignmentLabel}</strong></div>
+            </div>
+            {optionalCleared > 0 ? <p className="m-0 text-sm text-[var(--issm-muted)]">{number(optionalCleared)} ready rows had invalid optional values cleared according to your import settings.</p> : null}
+            {needsReview > 0 ? <p className="m-0 text-sm text-[var(--issm-muted)]">Valid names, mobile numbers and matched optional information are retained. To correct unmatched values instead, update the spreadsheet and start a new preview.</p> : null}
+            {duplicates > 0 ? <p className="m-0 text-sm text-[var(--issm-muted)]">{number(counts.matchedExisting)} rows match existing CRM leads; {number(duplicates - counts.matchedExisting)} are repeats within the file. Confirming records existing matches in Duplicate Inbox. No existing lead is overwritten.</p> : null}
           </div>
         ) : null}
-        {batch.status === "PARTIAL" ? (
-          <p className="text-sm text-[var(--issm-muted)]">
-            Import finished with {accepted} leads created and {failed} rows failed. Failed
-            rows are listed below and can be downloaded.
-          </p>
+        {confirmResult && !confirmResult.ok ? <p className="m-0 text-sm text-[var(--issm-danger)]" role="alert">{confirmResult.message}</p> : null}
+        {discardResult && !discardResult.ok ? <p className="m-0 text-sm text-[var(--issm-danger)]" role="alert">{discardResult.message}</p> : null}
+        {continueResult && !continueResult.ok ? <p className="m-0 text-sm text-[var(--issm-danger)]" role="alert">{continueResult.message}</p> : null}
+        {resumeResult && !resumeResult.ok ? <p className="m-0 text-sm text-[var(--issm-danger)]" role="alert">{resumeResult.message}</p> : null}
+        {isImporting || confirmPending || continuePending ? (
+          <AdmissionsProgressLoader
+            label={finalising ? "Finalising import and duplicate records…" : isImporting ? "Creating leads…" : "Starting import…"}
+            value={!finalising && processableCount > 0 ? Math.round((processed / processableCount) * 100) : undefined}
+            detail={finalising ? `${number(accepted)} leads created. Final checks are still running.` : processableCount > 0 ? `${number(processed)} of ${number(processableCount)} eligible rows processed.` : "Import queued."}
+            className="py-4"
+          />
         ) : null}
-        {batch.status !== "PREVIEWED" &&
-        batch.status !== "COMPLETED" &&
-        batch.status !== "IMPORTING" &&
-        batch.status !== "PARTIAL" &&
-        !(batch.status === "FAILED" && batch.failure_message === "STALE_IMPORTING") ? (
-          <p className="text-sm text-[var(--issm-muted)]">
-            Batch status is {batch.status.toLowerCase()}. No further action available.
-          </p>
+        {(invalidExportCount > 0 || duplicates > 0 || needsReview > 0) ? (
+          <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--issm-line)] pt-3">
+            {invalidExportCount > 0 ? <Button asChild size="sm" variant="outline"><a href={`${batchUrl}/export?kind=invalid`}>Download error rows ({number(invalidExportCount)})</a></Button> : null}
+            {duplicates > 0 ? <Button asChild size="sm" variant="outline"><a href={`${batchUrl}/export?kind=duplicates`}>Download duplicate rows ({number(duplicates)})</a></Button> : null}
+            {needsReview > 0 ? <Button asChild size="sm" variant="outline"><a href={`${batchUrl}/export?kind=review`}>Download review rows ({number(needsReview)})</a></Button> : null}
+          </div>
         ) : null}
       </AdmissionsSectionCard>
 
       <AdmissionsSectionCard
-        title="Row-level results"
-        description={`${readyCount} ready · ${duplicates} duplicate · ${needsReview} need review · ${invalid} invalid · ${failed} failed`}
+        id="import-rows"
+        title={selectedLabel}
+        description={`${number(filteredTotal)} records · Click a summary above to filter the full batch.`}
+        actions={filter !== "all" ? <Button asChild size="sm" variant="outline"><Link href={rowUrl("all")} prefetch={false}>Show all rows</Link></Button> : undefined}
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm">
-          <span aria-live="polite">Page {totalPages === 0 ? 0 : page} of {totalPages} · {counts.total} total records</span>
+          <span aria-live="polite">Page {totalPages === 0 ? 0 : page} of {totalPages} · {filteredTotal} filtered records</span>
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2">
               Rows per page
               <select
                 className={admissionsControlClassName}
                 value={pageSize}
-                onChange={(event) => router.push(`${batchUrl}?page=1&pageSize=${event.target.value}`, { scroll: false })}
+                onChange={(event) => router.push(rowUrl(filter, 1, Number(event.target.value) as typeof pageSize), { scroll: false })}
               >
                 {ADMISSION_LEAD_IMPORT_PAGE_SIZES.map((size) => <option key={size}>{size}</option>)}
               </select>
             </label>
             {page > 1 ? (
               <Button asChild size="sm" variant="outline">
-                <Link scroll={false} prefetch={false} href={`${batchUrl}?page=${page - 1}&pageSize=${pageSize}`}>Previous</Link>
+                <Link scroll={false} prefetch={false} href={rowUrl(filter, page - 1)}>Previous</Link>
               </Button>
             ) : <Button type="button" size="sm" variant="outline" disabled>Previous</Button>}
             {page < totalPages ? (
               <Button asChild size="sm" variant="outline">
-                <Link scroll={false} prefetch={false} href={`${batchUrl}?page=${page + 1}&pageSize=${pageSize}`}>Next</Link>
+                <Link scroll={false} prefetch={false} href={rowUrl(filter, page + 1)}>Next</Link>
               </Button>
             ) : <Button type="button" size="sm" variant="outline" disabled>Next</Button>}
           </div>
         </div>
         {rows.length === 0 ? (
-          <AdmissionsEmptyState title="No rows found for this batch" />
+          <AdmissionsEmptyState title="No records in this category" />
         ) : (
           <AdmissionsDataTable>
             <thead className="border-b border-[var(--issm-line)] text-[11px] uppercase tracking-wide text-[var(--issm-muted)]">
               <tr>
                 <th className="px-2 py-2 font-semibold">Row</th>
                 <th className="px-2 py-2 font-semibold">Name / Mobile</th>
+                <th className="px-2 py-2 font-semibold">College / Department</th>
                 <th className="px-2 py-2 font-semibold">Counsellor</th>
                 <th className="px-2 py-2 font-semibold">Status</th>
                 <th className="px-2 py-2 font-semibold">Reason</th>
@@ -684,13 +491,23 @@ export function AdmissionsLeadImportBatchDetail({
               {rows.map((row) => {
                 const status = row.status === "SKIPPED" && row.created_lead_id ? "DUPLICATE" : row.status;
                 const existingLeadId = status === "DUPLICATE" ? row.existing_lead_id ?? row.created_lead_id : null;
+                const collegeName = row.normalized_payload?.collegeName ?? row.sanitized_payload?.college_name ?? "";
+                const collegeDegree = row.normalized_payload?.collegeDegree ?? row.sanitized_payload?.college_degree ?? "";
                 return (
                   <tr key={row.id} className="border-b border-[var(--issm-line)]">
                     <td className="px-2 py-3 font-mono text-xs">{row.row_number}</td>
                     <td className="px-2 py-3">{rowLabel(row)}</td>
+                    <td className="max-w-[240px] break-words px-2 py-3 text-xs">
+                      {collegeName || collegeDegree ? (
+                        <>
+                          {collegeName ? <div>{collegeName}</div> : null}
+                          {collegeDegree ? <div className="text-[var(--issm-muted)]">{collegeDegree}</div> : null}
+                        </>
+                      ) : "-"}
+                    </td>
                     <td className="px-2 py-3 text-xs">{counsellorLabel(row, staffNamesById)}</td>
                     <td className="px-2 py-3">
-                      <AdmissionsStatusBadge label={displayRowStatus(status)} tone={toneForRowStatus(status)} />
+                      <AdmissionsStatusBadge label={status === "DUPLICATE" ? (row.match_reason?.startsWith("AMBIGUOUS_DUPLICATE") ? "Conflicting match" : existingLeadId ? "Existing lead" : "Repeated in file") : displayRowStatus(status)} tone={toneForRowStatus(status)} />
                     </td>
                     <td className="px-2 py-3 text-xs text-[var(--issm-muted)]">
                       {(row.status === "DUPLICATE" ? row.match_reason : row.validation_reason) ?? "—"}
@@ -721,7 +538,7 @@ export function AdmissionsLeadImportBatchDetail({
         <LeadImportDeleteDialog
           batchIds={[batch.id]}
           onClose={() => setDeleting(false)}
-          onDeleted={() => router.replace(BASE)}
+          onDeleted={() => router.replace(`${BASE}?view=history`)}
         />
       ) : null}
     </div>

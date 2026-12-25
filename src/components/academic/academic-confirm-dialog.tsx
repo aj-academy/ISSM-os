@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { AcademicDialog } from "@/components/academic/academic-dialog";
 import { Button } from "@/components/ui/button";
 
@@ -14,18 +15,22 @@ export function AcademicConfirmDialog({
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   pending = false,
+  confirmDisabled = false,
   destructive = false,
   onConfirm,
   onClose,
+  children,
 }: {
   title: string;
   message: string;
   confirmLabel?: string;
   cancelLabel?: string;
   pending?: boolean;
+  confirmDisabled?: boolean;
   destructive?: boolean;
   onConfirm: () => void | Promise<void>;
   onClose: () => void;
+  children?: ReactNode;
 }) {
   return (
     <AcademicDialog
@@ -40,7 +45,7 @@ export function AcademicConfirmDialog({
           <Button
             type="button"
             size="compact"
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             className={
               destructive
                 ? "bg-[var(--issm-danger)] text-white hover:bg-[var(--issm-danger)]/90"
@@ -56,6 +61,7 @@ export function AcademicConfirmDialog({
       }
     >
       <p className="text-[13px] text-[var(--issm-muted)]">{message}</p>
+      {children}
     </AcademicDialog>
   );
 }

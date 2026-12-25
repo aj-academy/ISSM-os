@@ -45,15 +45,18 @@ describe("admissions lead management UX upgrade contracts", () => {
   });
 
   it("import wizard keeps mapping, validation, and history", () => {
-    expect(imports).toContain("Map Columns");
-    expect(imports).toContain("Validate & Preview");
+    const stepper = read("src/components/admissions/lead-import-stepper.tsx");
+    expect(stepper).toContain("Map columns");
+    expect(stepper).toContain("Review");
+    expect(imports).toContain("LeadImportStepper");
+    expect(imports).toContain("Validate file");
     expect(imports).toContain("Column mapping");
     expect(imports).toContain("Import history");
     expect(imports).toContain("ADMISSION_LEAD_IMPORT_ASSIGNMENT_STRATEGIES");
     expect(imports).toContain("UNASSIGNED");
-    expect(importDetail).toContain("Import completed");
+    expect(importDetail).toContain("Import complete");
     expect(importDetail).toContain("Import");
-    expect(importDetail).toContain("Download Error Rows");
+    expect(importDetail).toContain("Download error rows");
   });
 
   it("improves work and calls empty connectivity", () => {

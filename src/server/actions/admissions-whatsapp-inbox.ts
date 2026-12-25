@@ -24,6 +24,7 @@ export type WhatsAppInboxActionResult = {
 
 function revalidateInbox(conversationId?: string | null) {
   revalidatePath("/admissions/whatsapp");
+  revalidatePath("/admissions/communications/whatsapp-campaigns");
   if (conversationId) {
     revalidatePath(`/admissions/whatsapp?c=${conversationId}`);
   }
