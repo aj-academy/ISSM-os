@@ -43,12 +43,31 @@ const ROUTE_CHROME: Array<{
   },
   {
     match: /^\/admissions\/whatsapp(\/|$)/,
-    // Lead Ops optional native inbox (sales counsellors use external wa.me).
     chrome: {
-      pageTitle: "WhatsApp inbox",
+      pageTitle: "WhatsApp Campaigns",
       pageSubtitle: "Optional Lead Ops Cloud API inbox",
-      sidebarCurrent: "whatsapp",
+      sidebarCurrent: "whatsapp-campaigns",
     },
+  },
+  {
+    match: /^\/admissions\/communications\/email-campaigns(\/|$)/,
+    chrome: { pageTitle: "Email Campaigns", sidebarCurrent: "email-campaigns" },
+  },
+  {
+    match: /^\/admissions\/communications\/email-automation(\/|$)/,
+    chrome: { pageTitle: "Email Automation", sidebarCurrent: "email-automation" },
+  },
+  {
+    match: /^\/admissions\/communications\/whatsapp-campaigns(\/|$)/,
+    chrome: { pageTitle: "WhatsApp Campaigns", sidebarCurrent: "whatsapp-campaigns" },
+  },
+  {
+    match: /^\/admissions\/communications\/whatsapp-automation(\/|$)/,
+    chrome: { pageTitle: "WhatsApp Automation", sidebarCurrent: "whatsapp-automation" },
+  },
+  {
+    match: /^\/admissions\/communications(\/|$)/,
+    chrome: { pageTitle: "Communications", sidebarCurrent: "email-campaigns" },
   },
   {
     match: /^\/admissions\/applications(\/|$)/,
@@ -177,15 +196,15 @@ const ROUTE_CHROME: Array<{
   {
     match: /^\/admissions\/automation(\/|$)/,
     chrome: {
-      pageTitle: "Automation",
-      sidebarCurrent: "automation",
+      pageTitle: "Email Automation",
+      sidebarCurrent: "email-automation",
     },
   },
   {
     match: /^\/admissions\/email-center(\/|$)/,
     chrome: {
-      pageTitle: "Email Center",
-      sidebarCurrent: "email-center",
+      pageTitle: "Email Campaigns",
+      sidebarCurrent: "email-campaigns",
     },
   },
 ];

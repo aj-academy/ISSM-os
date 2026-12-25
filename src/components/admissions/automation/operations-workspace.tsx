@@ -48,11 +48,15 @@ export function AutomationOperationsWorkspace({
   canManage,
   statusFilter,
   channelFilter,
+  basePath = "/admissions/communications/email-automation",
+  lockedChannel,
 }: {
   jobs: AdmissionCommunicationJob[];
   canManage: boolean;
   statusFilter: string;
   channelFilter: string;
+  basePath?: string;
+  lockedChannel?: "EMAIL" | "WHATSAPP";
 }) {
   const router = useRouter();
 
@@ -69,9 +73,10 @@ export function AutomationOperationsWorkspace({
             const status = String(data.get("status") ?? "ALL");
             const channel = String(data.get("channel") ?? "ALL");
             if (status !== "ALL") params.set("status", status);
-            if (channel !== "ALL") params.set("channel", channel);
+            if (!lockedChannel && channel !== "ALL") params.set("channel", channel);
+            if (basePath.includes("email-automation")) params.set("tab", "history");
             const qs = params.toString();
-            router.push(`/admissions/automation/operations${qs ? `?${qs}` : ""}`);
+            router.push(`${basePath}${qs ? `?${qs}` : ""}`);
           }}
         >
           <select
@@ -89,6 +94,9 @@ export function AutomationOperationsWorkspace({
               ),
             )}
           </select>
+          {lockedChannel ? (
+            <input type="hidden" name="channel" value={lockedChannel} />
+          ) : (
           <select
             name="channel"
             defaultValue={channelFilter}
@@ -99,6 +107,7 @@ export function AutomationOperationsWorkspace({
             <option value="EMAIL">Email</option>
             <option value="WHATSAPP">WhatsApp</option>
           </select>
+          )}
           <Button type="submit" size="sm" variant="outline">
             Apply
           </Button>

@@ -90,6 +90,7 @@ export type WhatsAppInboxWorkspaceProps = {
   staffOptions: Array<{ id: string; label: string }>;
   canManageLeadOps: boolean;
   canManageLeads: boolean;
+  basePath?: string;
 };
 
 export function WhatsAppInboxWorkspace({
@@ -106,6 +107,7 @@ export function WhatsAppInboxWorkspace({
   templates,
   staffOptions,
   canManageLeadOps,
+  basePath = "/admissions/communications/whatsapp-campaigns",
 }: WhatsAppInboxWorkspaceProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -143,7 +145,8 @@ export function WhatsAppInboxWorkspace({
     params.set("page", String(next.page ?? page));
     if (next.c) params.set("c", next.c);
     startTransition(() => {
-      router.push(`/admissions/whatsapp?${params.toString()}`);
+      params.set("tab", "inbox");
+      router.push(`${basePath}?${params.toString()}`);
     });
   }
 

@@ -67,15 +67,17 @@ export function AutomationTemplatesWorkspace({
   templates,
   canManage,
   institutionId,
+  lockedChannel,
 }: {
   templates: AdmissionCommunicationTemplate[];
   canManage: boolean;
   institutionId?: string;
+  lockedChannel?: "EMAIL" | "WHATSAPP";
 }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>("edit");
   const [editing, setEditing] = useState<AdmissionCommunicationTemplate | null>(null);
-  const [channelFilter, setChannelFilter] = useState<ChannelFilter>("ALL");
+  const [channelFilter, setChannelFilter] = useState<ChannelFilter>(lockedChannel ?? "ALL");
   const [categoryFilter, setCategoryFilter] = useState<string>("ALL");
   const [metaStatusFilter, setMetaStatusFilter] = useState<string>("ALL");
   const [search, setSearch] = useState("");
@@ -254,12 +256,12 @@ export function AutomationTemplatesWorkspace({
           <p className="m-0 text-sm text-[var(--issm-muted)]">
             WhatsApp catalog covers admissions utility and marketing messages. Existing journey
             shells are reused by code.{" "}
-            <Link href="/admissions/automation/rules" className="font-semibold text-[var(--issm-navy)]">
+            <Link href="/admissions/communications/email-automation?tab=rules" className="font-semibold text-[var(--issm-navy)]">
               Manage reminder rules
             </Link>
             {" · "}
             <Link
-              href="/admissions/automation/whatsapp-journeys"
+              href="/admissions/communications/whatsapp-automation?tab=journeys"
               className="font-semibold text-[var(--issm-navy)]"
             >
               Journeys stay disabled
@@ -280,6 +282,7 @@ export function AutomationTemplatesWorkspace({
         }
       >
         <div className="mb-4 grid gap-3 md:grid-cols-4">
+          {lockedChannel ? null : (
           <AdmissionsField id="filter-channel" label="Channel">
             <select
               id="filter-channel"
@@ -292,6 +295,7 @@ export function AutomationTemplatesWorkspace({
               <option value="EMAIL">Email</option>
             </select>
           </AdmissionsField>
+          )}
           <AdmissionsField id="filter-category" label="Category">
             <select
               id="filter-category"

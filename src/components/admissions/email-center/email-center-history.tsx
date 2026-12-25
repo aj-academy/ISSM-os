@@ -23,18 +23,24 @@ function toneForStatus(status: string) {
   }
 }
 
-function hrefFor(filters: EmailCenterFilters, patch: Partial<EmailCenterFilters>) {
+function hrefFor(
+  filters: EmailCenterFilters,
+  patch: Partial<EmailCenterFilters>,
+  basePath: string,
+) {
   const params = emailCenterFiltersToParams({ ...filters, ...patch });
   const qs = params.toString();
-  return qs ? `/admissions/email-center?${qs}` : "/admissions/email-center";
+  return qs ? `${basePath}?${qs}` : basePath;
 }
 
 export function EmailCenterHistoryPanel({
   filters,
   history,
+  basePath = "/admissions/communications/email-campaigns",
 }: {
   filters: EmailCenterFilters;
   history: EmailCenterHistoryResult;
+  basePath?: string;
 }) {
   const totalPages = Math.max(1, Math.ceil(history.total / history.pageSize));
   const detail = history.detail;
@@ -81,7 +87,7 @@ export function EmailCenterHistoryPanel({
                     <td className="py-2 pr-3 tabular-nums">{row.attemptCount}</td>
                     <td className="py-2">
                       <Link
-                        href={hrefFor(filters, { tab: "history", jobId: row.id })}
+                        href={hrefFor(filters, { tab: "history", jobId: row.id }, basePath)}
                         prefetch={false}
                         className="text-sm font-medium text-[var(--issm-brand)] no-underline hover:underline"
                       >
@@ -103,7 +109,7 @@ export function EmailCenterHistoryPanel({
             <div className="flex gap-2">
               {history.page > 1 ? (
                 <Link
-                  href={hrefFor(filters, { page: history.page - 1, jobId: null })}
+                  href={hrefFor(filters, { page: history.page - 1, jobId: null }, basePath)}
                   prefetch={false}
                   className="font-medium text-[var(--issm-brand)] no-underline hover:underline"
                 >
@@ -112,7 +118,7 @@ export function EmailCenterHistoryPanel({
               ) : null}
               {history.page < totalPages ? (
                 <Link
-                  href={hrefFor(filters, { page: history.page + 1, jobId: null })}
+                  href={hrefFor(filters, { page: history.page + 1, jobId: null }, basePath)}
                   prefetch={false}
                   className="font-medium text-[var(--issm-brand)] no-underline hover:underline"
                 >
@@ -130,7 +136,7 @@ export function EmailCenterHistoryPanel({
           description={detail.deliveryNote}
           actions={
             <Link
-              href={hrefFor(filters, { jobId: null })}
+              href={hrefFor(filters, { jobId: null }, basePath)}
               prefetch={false}
               className="text-sm text-[var(--issm-muted)] no-underline hover:text-[var(--issm-ink)]"
             >

@@ -58,14 +58,15 @@ describe("admissions automation UI/UX v2 contracts", () => {
 
   it("automation pages share AutomationShell", () => {
     for (const page of [
-      "src/app/(protected)/admissions/automation/page.tsx",
-      "src/app/(protected)/admissions/automation/diagnostics/page.tsx",
-      "src/app/(protected)/admissions/automation/rules/page.tsx",
-      "src/app/(protected)/admissions/automation/templates/page.tsx",
-      "src/app/(protected)/admissions/automation/channels/page.tsx",
-      "src/app/(protected)/admissions/automation/operations/page.tsx",
+      "src/app/(protected)/admissions/communications/email-automation/page.tsx",
+      "src/app/(protected)/admissions/communications/email-campaigns/page.tsx",
+      "src/app/(protected)/admissions/communications/whatsapp-campaigns/page.tsx",
+      "src/app/(protected)/admissions/communications/whatsapp-automation/page.tsx",
     ]) {
       expect(read(page)).toContain("AutomationShell");
     }
+    expect(read("src/app/(protected)/admissions/automation/page.tsx")).toContain(
+      "redirectLegacyCommunicationsRoute",
+    );
   });
 });

@@ -13,6 +13,7 @@ export const ADMISSIONS_NAV_GROUP_ORDER = [
   "Notifications",
   "CRM",
   "Admissions Process",
+  "Communications",
   "Operations",
   "Management",
   "My Reviews",
@@ -121,6 +122,14 @@ export function compactAdmissionsNavLabel(link: NavLink): string {
       return "Deletions";
     case "duplicates":
       return "Duplicates";
+    case "email-campaigns":
+      return "Email";
+    case "email-automation":
+      return "Email Auto";
+    case "whatsapp-campaigns":
+      return "WhatsApp";
+    case "whatsapp-automation":
+      return "WA Auto";
     default:
       return link.label.length > 12 ? link.label.split(" / ")[0] ?? link.label : link.label;
   }

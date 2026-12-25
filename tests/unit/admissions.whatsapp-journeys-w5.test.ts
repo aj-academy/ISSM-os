@@ -181,11 +181,14 @@ describe("WhatsApp journeys wiring (W5 static)", () => {
   });
 
   it("exposes automation UI route and Lead Ops actions", () => {
-    const page = read("src/app/(protected)/admissions/automation/whatsapp-journeys/page.tsx");
+    const page = read("src/app/(protected)/admissions/communications/whatsapp-automation/page.tsx");
     const nav = read("src/components/admissions/automation/automation-nav.tsx");
     const actions = read("src/server/actions/admissions-communications.ts");
     expect(page).toContain("listWhatsAppJourneys");
     expect(nav).toContain("whatsapp-journeys");
+    expect(read("src/app/(protected)/admissions/automation/whatsapp-journeys/page.tsx")).toContain(
+      "redirectLegacyCommunicationsRoute",
+    );
     expect(actions).toContain("saveWhatsAppJourneyAction");
     expect(actions).toContain("previewWhatsAppJourneyAction");
   });

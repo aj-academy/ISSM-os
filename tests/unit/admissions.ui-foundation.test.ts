@@ -59,7 +59,7 @@ describe("admissions UI foundation — navigation", () => {
     // Counsellors no longer receive the Operations group (Imports / Integrations / Automation / Reports).
     expect(staff.some((l) => l.key === "imports")).toBe(false);
     expect(staff.some((l) => l.key === "integrations")).toBe(false);
-    expect(staff.some((l) => l.key === "automation")).toBe(false);
+    expect(staff.some((l) => l.key === "email-automation")).toBe(false);
     expect(staff.some((l) => l.key === "reports")).toBe(false);
     expect(staff.some((l) => l.group === "Operations")).toBe(false);
     expect(staff.every((l) => Boolean(l.group))).toBe(true);
@@ -71,7 +71,7 @@ describe("admissions UI foundation — navigation", () => {
     const legacyStaff = getAdmissionsNavLinks(false, false);
     expect(legacyStaff.some((l) => l.key === "imports")).toBe(false);
     expect(legacyStaff.some((l) => l.key === "integrations")).toBe(false);
-    expect(legacyStaff.some((l) => l.key === "automation")).toBe(false);
+    expect(legacyStaff.some((l) => l.key === "email-automation")).toBe(false);
 
     const admin = getAdmissionsNavLinks(true, true, "Admin");
     expect(admin.some((l) => l.key === "team")).toBe(true);
@@ -79,7 +79,11 @@ describe("admissions UI foundation — navigation", () => {
     expect(admin.some((l) => l.key === "admin")).toBe(true);
     expect(admin.some((l) => l.key === "integrations")).toBe(true);
     expect(admin.some((l) => l.key === "imports")).toBe(true);
-    expect(admin.some((l) => l.key === "automation")).toBe(true);
+    expect(admin.some((l) => l.key === "email-automation")).toBe(true);
+    expect(admin.some((l) => l.key === "email-campaigns")).toBe(true);
+    expect(admin.some((l) => l.key === "whatsapp-campaigns")).toBe(true);
+    expect(admin.some((l) => l.key === "whatsapp-automation")).toBe(true);
+    expect(admin.filter((l) => l.group === "Communications")).toHaveLength(4);
     expect(admin.some((l) => l.key === "documents-queue")).toBe(true);
     expect(admin.some((l) => l.key === "eligibility-queue")).toBe(true);
     expect(admin.some((l) => l.key === "assessment-queue")).toBe(true);
@@ -102,7 +106,7 @@ describe("admissions UI foundation — navigation", () => {
       resolveSidebarLinks("Admissions Manager", "ADMISSIONS").some((l) => l.key === "integrations"),
     ).toBe(true);
     expect(
-      resolveSidebarLinks("Admissions Manager", "ADMISSIONS").some((l) => l.key === "automation"),
+      resolveSidebarLinks("Admissions Manager", "ADMISSIONS").some((l) => l.key === "email-automation"),
     ).toBe(true);
   });
 
@@ -126,7 +130,7 @@ describe("admissions UI foundation — navigation", () => {
     expect(panel.some((l) => l.key === "interviews")).toBe(true);
     expect(panel.some((l) => l.key === "leads")).toBe(false);
     expect(panel.some((l) => l.key === "integrations")).toBe(false);
-    expect(panel.some((l) => l.key === "automation")).toBe(false);
+    expect(panel.some((l) => l.key === "email-automation")).toBe(false);
 
     const reviewer = resolveSidebarLinks("Application Reviewer", "ADMISSIONS");
     expect(reviewer.some((l) => l.key === "applications")).toBe(true);

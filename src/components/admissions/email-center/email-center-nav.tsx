@@ -28,8 +28,8 @@ export function EmailCenterNav({
           page: tab.id === "history" ? filters.page : 1,
         });
         const href = next.toString()
-          ? `/admissions/email-center?${next.toString()}`
-          : "/admissions/email-center";
+          ? `/admissions/communications/email-campaigns?${next.toString()}`
+          : "/admissions/communications/email-campaigns";
         const active = filters.tab === tab.id;
         return (
           <Link

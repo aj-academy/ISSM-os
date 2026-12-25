@@ -153,10 +153,12 @@ describe("Email Center Production query regression", () => {
   });
 
   it("page exposes Retry for load failures and keeps lead-ops gate", () => {
-    const page = read("src/app/(protected)/admissions/email-center/page.tsx");
+    const page = read("src/app/(protected)/admissions/communications/email-campaigns/page.tsx");
+    const legacy = read("src/app/(protected)/admissions/email-center/page.tsx");
     expect(page).toContain("Retry");
     expect(page).toContain("canManageLeadOps");
-    expect(page).toContain("Unable to load Email Center");
+    expect(page).toContain("Unable to load Email Campaigns");
+    expect(legacy).toContain("redirectLegacyCommunicationsRoute");
   });
 
   it("paginates unfiltered history in SQL, merges overview windows, and ships Email Center indexes", () => {
@@ -208,18 +210,19 @@ describe("Email Center navigation and authorization surface", () => {
     const admin = getAdmissionsNavLinks(true, true, "Admissions Admin");
     const auditor = getAdmissionsNavLinks(false, false, "Admissions Auditor");
 
-    expect(counsellor.some((l) => l.key === "email-center")).toBe(false);
-    expect(auditor.some((l) => l.key === "email-center")).toBe(false);
-    expect(manager.some((l) => l.key === "email-center")).toBe(true);
-    expect(admin.some((l) => l.key === "email-center")).toBe(true);
-    expect(admin.find((l) => l.key === "email-center")?.href).toBe("/admissions/email-center");
-    expect(admin.find((l) => l.key === "email-center")?.icon).toBe("Mail");
-    expect(admin.find((l) => l.key === "email-center")?.group).toBe("Operations");
+    expect(counsellor.some((l) => l.key === "email-campaigns")).toBe(false);
+    expect(auditor.some((l) => l.key === "email-campaigns")).toBe(false);
+    expect(manager.some((l) => l.key === "email-campaigns")).toBe(true);
+    expect(admin.some((l) => l.key === "email-campaigns")).toBe(true);
+    expect(admin.find((l) => l.key === "email-campaigns")?.href).toBe("/admissions/communications/email-campaigns");
+    expect(admin.find((l) => l.key === "email-campaigns")?.icon).toBe("Mail");
+    expect(admin.find((l) => l.key === "email-campaigns")?.group).toBe("Communications");
   });
 
   it("wires chrome and page to lead-ops gate without SMTP/rule changes", () => {
-    expect(deriveAdmissionsChrome("/admissions/email-center").sidebarCurrent).toBe("email-center");
-    const page = read("src/app/(protected)/admissions/email-center/page.tsx");
+    expect(deriveAdmissionsChrome("/admissions/email-center").sidebarCurrent).toBe("email-campaigns");
+    expect(deriveAdmissionsChrome("/admissions/communications/email-campaigns").sidebarCurrent).toBe("email-campaigns");
+    const page = read("src/app/(protected)/admissions/communications/email-campaigns/page.tsx");
     expect(page).toContain("canManageLeadOps");
     expect(page).toContain("getEmailCenterOverview");
     expect(page).toContain("getEmailCenterHistory");

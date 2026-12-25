@@ -12,17 +12,17 @@ import { AutomationStatusGlossary } from "@/components/admissions/automation/aut
 import type { AutomationOverviewStatus } from "@/server/services/admissions/communications/automation-overview";
 
 const TABS = [
-  { href: "/admissions/automation", label: "Overview", key: "overview" },
-  { href: "/admissions/automation/rules", label: "Rules", key: "rules" },
-  { href: "/admissions/automation/whatsapp-journeys", label: "WhatsApp journeys", key: "whatsapp-journeys" },
-  { href: "/admissions/automation/templates", label: "Templates", key: "templates" },
-  { href: "/admissions/automation/channels", label: "Channels", key: "channels" },
-  { href: "/admissions/automation/operations", label: "Operations", key: "operations" },
-  { href: "/admissions/automation/whatsapp-ops", label: "WhatsApp ops", key: "whatsapp-ops" },
-  { href: "/admissions/automation/diagnostics", label: "Diagnostics", key: "diagnostics" },
+  { href: "/admissions/communications/email-automation", label: "Overview", key: "overview" },
+  { href: "/admissions/communications/email-automation?tab=rules", label: "Rules", key: "rules" },
+  { href: "/admissions/communications/whatsapp-automation?tab=journeys", label: "WhatsApp journeys", key: "whatsapp-journeys" },
+  { href: "/admissions/communications/email-campaigns?tab=templates", label: "Templates", key: "templates" },
+  { href: "/admissions/communications/email-campaigns?tab=settings", label: "Channels", key: "channels" },
+  { href: "/admissions/communications/email-automation?tab=history", label: "Operations", key: "operations" },
+  { href: "/admissions/communications/whatsapp-automation?tab=ops", label: "WhatsApp ops", key: "whatsapp-ops" },
+  { href: "/admissions/communications/email-campaigns?tab=settings", label: "Diagnostics", key: "diagnostics" },
 ] as const;
 
-export function AutomationNav({ current }: { current: (typeof TABS)[number]["key"] }) {
+export function AutomationNav({ current }: { current: (typeof TABS)[number]["key"] | "whatsapp-connect" }) {
   return (
     <nav
       className="-mx-1 flex gap-1 overflow-x-auto border-b border-[var(--issm-line)] px-1 pb-2"
@@ -63,17 +63,17 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
     return (
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {[
-          { href: "/admissions/automation/rules", title: "Rules", body: "Map domain events to templates." },
+          { href: "/admissions/communications/email-automation?tab=rules", title: "Rules", body: "Map domain events to templates." },
           {
-            href: "/admissions/automation/whatsapp-journeys",
+            href: "/admissions/communications/whatsapp-automation?tab=journeys",
             title: "WhatsApp journeys",
             body: "Configurable admissions journeys · default disabled.",
           },
-          { href: "/admissions/automation/templates", title: "Templates", body: "Email and WhatsApp bodies." },
-          { href: "/admissions/automation/channels", title: "Channels", body: "Provider config · secrets write-only." },
-          { href: "/admissions/automation/operations", title: "Operations", body: "Job history and authorized retries." },
+          { href: "/admissions/communications/email-campaigns?tab=templates", title: "Templates", body: "Email and WhatsApp bodies." },
+          { href: "/admissions/communications/email-campaigns?tab=settings", title: "Channels", body: "Provider config · secrets write-only." },
+          { href: "/admissions/communications/email-automation?tab=history", title: "Operations", body: "Job history and authorized retries." },
           {
-            href: "/admissions/automation/diagnostics",
+            href: "/admissions/communications/email-campaigns?tab=settings",
             title: "Email diagnostics",
             body: "Internal SMTP acceptance tests.",
           },
@@ -101,28 +101,28 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
         <AdmissionsStatCard
           label="Rules enabled"
           value={`${overview.rulesEnabled}/${overview.rulesTotal}`}
-          href="/admissions/automation/rules"
+          href="/admissions/communications/email-automation?tab=rules"
           hint="Institution automation rules"
           tone="brand"
         />
         <AdmissionsStatCard
           label="Queue pending"
           value={overview.pendingJobs}
-          href="/admissions/automation/operations?status=PENDING"
+          href="/admissions/communications/email-automation?tab=history&status=PENDING"
           hint="Jobs waiting for the worker"
           tone={overview.pendingJobs > 0 ? "warning" : "default"}
         />
         <AdmissionsStatCard
           label="Sent (7 days)"
           value={overview.sentJobsRecent}
-          href="/admissions/automation/operations?status=SENT"
+          href="/admissions/communications/email-automation?tab=history&status=SENT"
           hint="Email service accepted — not mailbox proof"
           tone="success"
         />
         <AdmissionsStatCard
           label="Failed (7 days)"
           value={overview.failedJobsRecent}
-          href="/admissions/automation/operations?status=FAILED"
+          href="/admissions/communications/email-automation?tab=history&status=FAILED"
           hint="Review in Operations"
           tone={overview.failedJobsRecent > 0 ? "danger" : "default"}
         />
@@ -178,13 +178,13 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
             <Link
-              href="/admissions/automation/diagnostics"
+              href="/admissions/communications/email-campaigns?tab=settings"
               className="rounded-md bg-[var(--issm-brand-soft)] px-3 py-1.5 text-[12px] font-semibold text-[var(--issm-brand-dark)]"
             >
               Email diagnostics
             </Link>
             <Link
-              href="/admissions/automation/channels"
+              href="/admissions/communications/email-campaigns?tab=settings"
               className="rounded-md border border-[var(--issm-line)] px-3 py-1.5 text-[12px] font-semibold text-[var(--issm-ink)]"
             >
               Channels
@@ -198,7 +198,7 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
           description="Newest institution jobs. Open Operations for filters and retries."
           actions={
             <Link
-              href="/admissions/automation/operations"
+              href="/admissions/communications/email-automation?tab=history"
               className="text-[12px] font-semibold text-[var(--issm-primary)]"
             >
               View all →
@@ -244,16 +244,16 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {(
           [
-            { href: "/admissions/automation/rules", title: "Rules", body: "Enable triggers safely." },
+            { href: "/admissions/communications/email-automation?tab=rules", title: "Rules", body: "Enable triggers safely." },
             {
-              href: "/admissions/automation/whatsapp-journeys",
+              href: "/admissions/communications/whatsapp-automation?tab=journeys",
               title: "WhatsApp journeys",
               body: "Default disabled · consent + kill switch gated.",
             },
-            { href: "/admissions/automation/templates", title: "Templates", body: "Preview subjects and bodies." },
-            { href: "/admissions/automation/channels", title: "Channels", body: "Configure without exposing secrets." },
+            { href: "/admissions/communications/email-campaigns?tab=templates", title: "Templates", body: "Preview subjects and bodies." },
+            { href: "/admissions/communications/email-campaigns?tab=settings", title: "Channels", body: "Configure without exposing secrets." },
             {
-              href: "/admissions/automation/operations",
+              href: "/admissions/communications/email-automation?tab=history",
               title: "Operations",
               body: "Inspect jobs and authorized retries.",
             },

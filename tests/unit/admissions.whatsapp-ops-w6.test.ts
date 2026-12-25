@@ -147,7 +147,7 @@ describe("WhatsApp ops wiring (W6 static)", () => {
   it("wires ops dashboard, retry gates, webhook replay, and kill-switch disable-only", () => {
     const service = read("src/server/services/admissions/communications/whatsapp-ops.ts");
     const actions = read("src/server/actions/admissions-communications.ts");
-    const page = read("src/app/(protected)/admissions/automation/whatsapp-ops/page.tsx");
+    const page = read("src/app/(protected)/admissions/communications/whatsapp-automation/page.tsx");
     const inbound = read("src/server/services/admissions/communications/whatsapp-inbound.ts");
     expect(service).toContain("getWhatsAppOpsDashboard");
     expect(service).toContain("retryWhatsAppJobWithOpsGates");
