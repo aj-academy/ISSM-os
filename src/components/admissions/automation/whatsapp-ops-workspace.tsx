@@ -49,6 +49,7 @@ export function WhatsAppOpsWorkspace({
   q,
   from,
   to,
+  basePath = "/admissions/communications/whatsapp-automation?tab=ops",
 }: {
   dashboard: WhatsAppOpsDashboardView | null;
   canManage: boolean;
@@ -56,6 +57,7 @@ export function WhatsAppOpsWorkspace({
   q: string;
   from: string;
   to: string;
+  basePath?: string;
 }) {
   const router = useRouter();
   const m = dashboard?.metrics;
@@ -160,7 +162,8 @@ export function WhatsAppOpsWorkspace({
             if (fromVal) params.set("from", fromVal);
             if (toVal) params.set("to", toVal);
             const qs = params.toString();
-            router.push(`/admissions/automation/whatsapp-ops${qs ? `?${qs}` : ""}`);
+            const join = basePath.includes("?") ? "&" : "?";
+            router.push(qs ? `${basePath}${join}${qs}` : basePath);
           }}
         >
           <label className="text-sm">

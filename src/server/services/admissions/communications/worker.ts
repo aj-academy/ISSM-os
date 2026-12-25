@@ -709,7 +709,9 @@ async function maybeAlertTerminalCommunicationFailure(
       bodyText: isWhatsApp
         ? "An outbound WhatsApp message failed permanently. Open WhatsApp Ops to review."
         : "An outbound admissions email failed permanently. Open Email Center to review.",
-      ctaPath: isWhatsApp ? "/admissions/automation/whatsapp-ops" : "/admissions/email-center",
+      ctaPath: isWhatsApp
+        ? "/admissions/communications/whatsapp-automation?tab=ops"
+        : "/admissions/communications/email-campaigns",
       targetType: isWhatsApp ? "WHATSAPP_OPS" : "EMAIL_CENTER",
       cooldownKey: `${isWhatsApp ? "wa" : "email"}-fail:${job.institution_id}`,
     });

@@ -15,16 +15,16 @@ describe("WhatsApp sales vs automation product alignment", () => {
     const manager = getAdmissionsNavLinks(false, true, "Admissions Manager");
     const admin = getAdmissionsNavLinks(true, true, "Admissions Admin");
 
-    expect(counsellor.some((l) => l.key === "whatsapp")).toBe(false);
-    expect(manager.some((l) => l.href === "/admissions/whatsapp")).toBe(true);
-    expect(admin.some((l) => l.label.toLowerCase().includes("inbox"))).toBe(true);
+    expect(counsellor.some((l) => l.key === "whatsapp-campaigns")).toBe(false);
+    expect(manager.some((l) => l.href === "/admissions/communications/whatsapp-campaigns")).toBe(true);
+    expect(admin.some((l) => l.label === "WhatsApp Campaigns")).toBe(true);
   });
 
   it("keeps automation WhatsApp ops surfaces for Lead Ops nav profiles", () => {
     const manager = getAdmissionsNavLinks(false, true, "Admissions Manager");
     const keys = manager.map((l) => l.key);
-    // Automation group remains available to managers/admins
-    expect(keys).toContain("automation");
+    expect(keys).toContain("whatsapp-automation");
+    expect(keys).toContain("email-automation");
   });
 
   it("Lead Desk uses wa.me and tel: contact actions (not profile navigation for Call)", () => {
@@ -67,11 +67,13 @@ describe("WhatsApp sales vs automation product alignment", () => {
   });
 
   it("native inbox page and services require Lead Ops (server-side)", () => {
-    const page = read("src/app/(protected)/admissions/whatsapp/page.tsx");
+    const page = read("src/app/(protected)/admissions/communications/whatsapp-campaigns/page.tsx");
+    const legacy = read("src/app/(protected)/admissions/whatsapp/page.tsx");
     const inbox = read("src/server/services/admissions/communications/whatsapp-inbox.ts");
     const jobs = read("src/server/services/admissions/communications/jobs.ts");
     expect(page).toContain("!ctx.canManageLeadOps");
     expect(page).toContain("WhatsApp inbox is restricted to Admissions Lead Ops");
+    expect(legacy).toContain("redirectLegacyCommunicationsRoute");
     expect(inbox).toContain("requireAdmissionsLeadOpsManager");
     expect(inbox).not.toContain("requireAdmissionsLeadsWriter");
     expect(jobs).toContain("WhatsApp Cloud API sends require Lead Ops access");

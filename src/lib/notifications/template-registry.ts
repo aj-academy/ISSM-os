@@ -211,7 +211,7 @@ export const NOTIFICATION_TEMPLATE_REGISTRY: Record<
     body: "An outbound admissions email failed. Open Email Center to review.",
     category: "OPERATIONS_ALERTS",
     priority: "HIGH",
-    defaultCtaPath: "/admissions/email-center",
+    defaultCtaPath: "/admissions/communications/email-campaigns",
     ttlDays: 30,
   },
   WHATSAPP_DELIVERY_FAILURE: {
@@ -222,7 +222,7 @@ export const NOTIFICATION_TEMPLATE_REGISTRY: Record<
     body: "An outbound WhatsApp message failed. Open WhatsApp Ops to review.",
     category: "OPERATIONS_ALERTS",
     priority: "HIGH",
-    defaultCtaPath: "/admissions/whatsapp",
+    defaultCtaPath: "/admissions/communications/whatsapp-campaigns",
     ttlDays: 30,
   },
   WEBSITE_INTEGRATION_FAILURE: {

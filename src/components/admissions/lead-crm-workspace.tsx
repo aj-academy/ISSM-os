@@ -1928,8 +1928,8 @@ export function LeadCrmWorkspace({
       key: "cloud-api",
       label: "Cloud API inbox",
       href: whatsappInboxSummary?.conversationId
-        ? `/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`
-        : "/admissions/whatsapp",
+        ? `/admissions/communications/whatsapp-campaigns?tab=inbox&c=${whatsappInboxSummary.conversationId}`
+        : "/admissions/communications/whatsapp-campaigns?tab=inbox",
     });
   }
   if (canSendStudentRecordEmail && hasEmail) {
@@ -2894,7 +2894,7 @@ export function LeadCrmWorkspace({
                   <div className="mt-3">
                     <Button asChild size="sm" className="min-h-10">
                       <Link
-                        href={`/admissions/whatsapp?c=${whatsappInboxSummary.conversationId}`}
+                        href={`/admissions/communications/whatsapp-campaigns?tab=inbox&c=${whatsappInboxSummary.conversationId}`}
                       >
                         Open Cloud API conversation
                       </Link>
@@ -2912,7 +2912,7 @@ export function LeadCrmWorkspace({
                     · Templates only until a student replies.
                   </p>
                   <Button asChild size="sm" variant="outline" className="min-h-10">
-                    <Link href="/admissions/whatsapp">Cloud API inbox</Link>
+                    <Link href="/admissions/communications/whatsapp-campaigns?tab=inbox">Cloud API inbox</Link>
                   </Button>
                 </div>
               )}

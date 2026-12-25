@@ -14,6 +14,8 @@ function revalidateRecordPaths(input: {
   revalidatePath("/admissions/leads");
   revalidatePath("/admissions/applications");
   revalidatePath("/admissions/automation/operations");
+  revalidatePath("/admissions/communications/email-campaigns");
+  revalidatePath("/admissions/communications/email-automation");
   if (input.leadId) revalidatePath(`/admissions/leads/${input.leadId}`);
   if (input.applicationId) revalidatePath(`/admissions/applications/${input.applicationId}`);
 }

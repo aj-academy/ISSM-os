@@ -36,6 +36,11 @@ const serverEnvSchema = z.object({
    * Never activates on Vercel Production. Server-only.
    */
   ADMISSIONS_WHATSAPP_QA_DIAGNOSTIC_ONLY_MODE: z.string().optional().default(""),
+  /**
+   * QA-only WhatsApp Embedded Signup / coexistence connect. Default off.
+   * Production writes remain blocked by deployment isolation gates.
+   */
+  ADMISSIONS_WHATSAPP_EMBEDDED_SIGNUP_QA_ONLY: z.string().optional().default(""),
   /** Phase 4 document quarantine/restore. Default off; explicit true required. */
   ISSM_DOCUMENT_RECOVERY_ENABLED: z.string().optional().default(""),
   /**
@@ -90,6 +95,8 @@ export function getServerEnv() {
         process.env.ADMISSIONS_WHATSAPP_DIAGNOSTIC_ALLOWLIST,
       ADMISSIONS_WHATSAPP_QA_DIAGNOSTIC_ONLY_MODE:
         process.env.ADMISSIONS_WHATSAPP_QA_DIAGNOSTIC_ONLY_MODE,
+      ADMISSIONS_WHATSAPP_EMBEDDED_SIGNUP_QA_ONLY:
+        process.env.ADMISSIONS_WHATSAPP_EMBEDDED_SIGNUP_QA_ONLY,
       ISSM_DOCUMENT_RECOVERY_ENABLED: process.env.ISSM_DOCUMENT_RECOVERY_ENABLED,
       ISSM_DOCUMENT_RECOVERY_DATABASE_URL: process.env.ISSM_DOCUMENT_RECOVERY_DATABASE_URL,
       ISSM_RETENTION_GOVERNANCE_ENABLED: process.env.ISSM_RETENTION_GOVERNANCE_ENABLED,
