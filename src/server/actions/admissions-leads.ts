@@ -28,6 +28,7 @@ export type AdmissionsLeadsCrmDelta = {
   idempotentReplay?: boolean;
   callSummary?: import("@/lib/admissions/lead-communication-status").LeadCallSummary | null;
   whatsappSummary?: import("@/lib/admissions/lead-communication-status").LeadWhatsAppSummary | null;
+  lead?: import("@/types/admissions").AdmissionLeadListItem;
 };
 
 export type AdmissionsLeadsActionResult =
@@ -273,6 +274,47 @@ export async function updateLeadAction(formData: FormData) {
     () => updateLead(formObject(formData), String(formData.get("institutionId") ?? "")),
     id ? [`${LEADS_PATH}/${id}`] : [],
   );
+}
+
+export async function updateLeadDetailsAction(
+  formData: FormData,
+): Promise<AdmissionsLeadsActionResult> {
+  const id = String(formData.get("id") ?? "");
+  const institutionId = String(formData.get("institutionId") ?? "");
+  try {
+    const { updateLeadDetails } = await import("@/server/services/admissions/lead-edit");
+    const lead = await updateLeadDetails(admissionsFormPayload(formData), institutionId);
+    revalidatePath(LEADS_PATH);
+    if (id) revalidatePath(`${LEADS_PATH}/${id}`);
+    revalidatePath("/admissions/communications");
+    return {
+      ok: true,
+      message: "Lead updated.",
+      id: lead.id,
+      delta: { lead },
+    };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    if (safe.code === "INTERNAL_ERROR") {
+      logger.error("Admissions leads action failed", { label: "updateLeadDetails" });
+    }
+    return {
+      ok: false,
+      message: safe.message,
+      fieldErrors: safe.fieldErrors,
+    };
+  }
+}
+
+export async function loadLeadEditCataloguesAction(leadId: string) {
+  try {
+    const { loadLeadEditCatalogues } = await import("@/server/services/admissions/lead-edit");
+    const catalogues = await loadLeadEditCatalogues(leadId);
+    return { ok: true as const, catalogues };
+  } catch (error) {
+    const safe = toSafeClientError(error);
+    return { ok: false as const, message: safe.message, catalogues: null };
+  }
 }
 
 export async function changeLeadStatusAction(formData: FormData) {
