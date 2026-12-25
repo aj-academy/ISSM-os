@@ -7,6 +7,7 @@ import {
   CAMPAIGN_REPORT_JOB_STATUSES,
   CAMPAIGN_REPORT_PAGE_SIZE,
   campaignJobIdempotencyPrefix,
+  campaignOutcomeCounts,
   emptyCampaignReportJobCounts,
   type CampaignReportChannel,
   type CampaignReportJobCounts,
@@ -68,6 +69,12 @@ export async function getCampaignReport(input: {
   const offset = (page - 1) * CAMPAIGN_REPORT_PAGE_SIZE;
   const table = input.channel === "EMAIL" ? "admission_email_campaigns" : "admission_whatsapp_campaigns";
   const supabase = await createAuthenticatedServerClient();
+  if (input.channel === "EMAIL") {
+    const { reconcileEmailCampaignProgress } = await import(
+      "@/server/services/admissions/communications/email-campaigns"
+    );
+    await reconcileEmailCampaignProgress(input.campaignId);
+  }
   const { data: campaign, error } = await supabase
     .from(table)
     .select("id, name, status, selected_count, eligible_count, queued_count")
@@ -171,4 +178,51 @@ export async function getCampaignReport(input: {
     pageSize: CAMPAIGN_REPORT_PAGE_SIZE,
     recipientTotal: recipientQuery.count ?? 0,
   };
+}
+
+export async function attachCampaignOutcomeCounts<T extends { id: string }>(
+  channel: CampaignReportChannel,
+  institutionId: string,
+  rows: T[],
+): Promise<Array<T & { successful_count: number; failed_count: number }>> {
+  const empty = rows.map((row) => ({ ...row, successful_count: 0, failed_count: 0 }));
+  if (rows.length === 0) return empty;
+  const supabase = await createAuthenticatedServerClient();
+  const prefix = channel === "EMAIL" ? "email-campaign:" : "whatsapp-campaign:";
+  const jobs: Array<{ idempotency_key: string; status: string }> = [];
+  const pageSize = 1000;
+  for (let offset = 0; offset < 20000; offset += pageSize) {
+    const { data, error } = await supabase
+      .from("admission_communication_jobs")
+      .select("idempotency_key, status")
+      .eq("institution_id", institutionId)
+      .eq("channel", channel)
+      .like("idempotency_key", `${prefix}%`)
+      .order("created_at", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) {
+      logger.error("attachCampaignOutcomeCounts failed", { code: error.code });
+      return empty;
+    }
+    for (const row of data ?? []) {
+      jobs.push({
+        idempotency_key: String(row.idempotency_key ?? ""),
+        status: String(row.status ?? ""),
+      });
+    }
+    if ((data ?? []).length < pageSize) break;
+  }
+  const byCampaign = new Map<string, Array<{ status: string }>>();
+  for (const job of jobs) {
+    if (job.idempotency_key.startsWith("email-campaign-test:")) continue;
+    const campaignId = job.idempotency_key.slice(prefix.length).split(":")[0] ?? "";
+    if (!UUID_RE.test(campaignId)) continue;
+    const list = byCampaign.get(campaignId) ?? [];
+    list.push({ status: job.status });
+    byCampaign.set(campaignId, list);
+  }
+  return rows.map((row) => {
+    const outcome = campaignOutcomeCounts(byCampaign.get(String(row.id)) ?? []);
+    return { ...row, successful_count: outcome.successful, failed_count: outcome.failed };
+  });
 }

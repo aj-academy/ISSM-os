@@ -11,6 +11,7 @@ import {
 import { isDiagnosticCommunicationJob } from "@/lib/admissions/communications/email-diagnostics-policy";
 import { isWhatsAppDiagnosticCommunicationJob } from "@/lib/admissions/communications/whatsapp-diagnostics-policy";
 import { communicationDeliveryDecision } from "@/server/services/admissions/communications/delivery-scope";
+import { emailCampaignIdFromJobKey } from "@/lib/admissions/communications/email-campaign-policy";
 import { isManualStudentRecordJob } from "@/lib/admissions/manual-student-email-revalidation";
 import { revalidateClaimedManualStudentEmail } from "@/server/services/admissions/communications/manual-student-email-revalidation";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
@@ -1024,7 +1025,10 @@ export async function processClaimedJobs(options: { limit?: number } = {}): Prom
   let sent = 0;
   let failed = 0;
   let skipped = 0;
+  const campaignIds = new Set<string>();
   for (const job of claimed) {
+    const campaignId = emailCampaignIdFromJobKey(job.idempotency_key);
+    if (campaignId) campaignIds.add(campaignId);
     try {
       const outcome = await processOneJob(job);
       if (outcome === "sent") sent += 1;
@@ -1041,6 +1045,18 @@ export async function processClaimedJobs(options: { limit?: number } = {}): Prom
         retryable: isDiagnosticCommunicationJob(job) ? false : true,
         category: "INTERNAL_ERROR",
       });
+    }
+  }
+  if (campaignIds.size > 0) {
+    try {
+      const { reconcileEmailCampaignProgress } = await import(
+        "@/server/services/admissions/communications/email-campaigns"
+      );
+      for (const campaignId of campaignIds) {
+        await reconcileEmailCampaignProgress(campaignId);
+      }
+    } catch {
+      // Campaign tables may be absent until the campaign migration is applied.
     }
   }
   return { claimed: claimed.length, sent, failed, skipped };

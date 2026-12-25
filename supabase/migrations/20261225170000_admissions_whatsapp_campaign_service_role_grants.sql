@@ -1,0 +1,22 @@
+-- WhatsApp campaign service-role grants.
+--
+-- service_role bypasses RLS but still needs table privileges. The WhatsApp
+-- campaign table grants authenticated Lead Ops access only. Queueing reads
+-- campaign headers and snapshot rows, then updates campaign progress, through
+-- the service role.
+--
+-- Apply only after 20261225143000. Do not apply to Production without explicit
+-- approval. This migration does not change live_enabled.
+--
+-- Scope:
+--   - service_role only
+--   - no anon / authenticated privilege changes
+--   - no RLS disable; FORCE RLS remains as previously defined
+--   - minimum runtime privileges only
+--
+-- Runtime evidence:
+--   - admission_whatsapp_campaigns: service-role SELECT + UPDATE
+-- Snapshot rows already receive service-role SELECT from
+-- 20261225160000_admissions_campaign_service_role_grants.
+
+grant select, update on table public.admission_whatsapp_campaigns to service_role;
