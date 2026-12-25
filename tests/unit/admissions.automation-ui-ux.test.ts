@@ -63,7 +63,8 @@ describe("admissions automation UI/UX v2 contracts", () => {
       "src/app/(protected)/admissions/communications/whatsapp-campaigns/page.tsx",
       "src/app/(protected)/admissions/communications/whatsapp-automation/page.tsx",
     ]) {
-      expect(read(page)).toContain("AutomationShell");
+      expect(read(page)).toContain("CommunicationsShell");
+      expect(read(page)).not.toContain("AutomationShell");
     }
     expect(read("src/app/(protected)/admissions/automation/page.tsx")).toContain(
       "redirectLegacyCommunicationsRoute",
