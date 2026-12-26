@@ -55,7 +55,7 @@ function ProgressBar({ task }: { task: UploadTask }) {
       </div>
       {percent != null ? (
         <p className="m-0 font-mono text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--issm-ink)]">
-          {failed ? "FAILED" : done ? "DONE" : "LOADING"} {percent} %
+          {failed ? "Failed" : done ? "Complete" : "Uploading"} {percent}%
         </p>
       ) : null}
     </div>

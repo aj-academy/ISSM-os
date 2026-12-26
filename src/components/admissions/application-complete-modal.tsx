@@ -112,7 +112,7 @@ export function ApplicationCompleteModal({
   const selectedOfferingLabel = useMemo(() => {
     const found = openOfferings.find((o) => o.id === selectedOfferingId);
     if (found) return found.label;
-    return `${application.programme_code} — ${application.programme_name} (${application.intake_name})`;
+    return `${application.programme_code} · ${application.programme_name} (${application.intake_name})`;
   }, [openOfferings, selectedOfferingId, application]);
 
   const selectedUniversityLabel = useMemo(() => {
@@ -463,7 +463,7 @@ export function ApplicationCompleteModal({
                   ))}
                   {!openOfferings.some((o) => o.id === selectedOfferingId) ? (
                     <option value={selectedOfferingId}>
-                      Current offering ({application.programme_code} — {application.intake_name})
+                      Current offering ({application.programme_code} · {application.intake_name})
                     </option>
                   ) : null}
                 </select>

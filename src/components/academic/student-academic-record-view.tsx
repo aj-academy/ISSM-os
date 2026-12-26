@@ -68,7 +68,7 @@ export function StudentAcademicRecordView({
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <CardTitle className="text-[18px]">
-                  {inModal ? "Academic Summary" : `Academic Record — ${student.full_name}`}
+                  {inModal ? "Academic Summary" : `Academic Record: ${student.full_name}`}
                 </CardTitle>
                 <span
                   className={cn(
@@ -110,7 +110,7 @@ export function StudentAcademicRecordView({
             <span className="text-[var(--issm-muted)]">Programme &amp; Batch</span>
             <p className="mt-0.5 font-semibold text-[var(--issm-ink)]">
               {currentEnrolment
-                ? `${currentEnrolment.programmeCode} — ${currentEnrolment.batchName}`
+                ? `${currentEnrolment.programmeCode} · ${currentEnrolment.batchName}`
                 : "Not enrolled"}
             </p>
             <p className="text-[11px] text-[var(--issm-muted)]">
@@ -147,7 +147,7 @@ export function StudentAcademicRecordView({
               {assessments.length} assessments · {documents.length} docs
             </p>
             <p className="text-[11px] text-[var(--issm-muted)]">
-              Credits / SGPA / CGPA are not recorded in the academic schema
+              Credits, SGPA, and CGPA are not recorded here.
             </p>
           </div>
         </CardContent>
@@ -184,7 +184,7 @@ export function StudentAcademicRecordView({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <CardTitle className="text-[15px]">
-                        {enrolment.semesterName} — {enrolment.programmeCode}{" "}
+                        {enrolment.semesterName} · {enrolment.programmeCode}{" "}
                         {enrolment.programmeName}
                       </CardTitle>
                       <CardDescription className="text-[12px]">
@@ -365,7 +365,7 @@ export function StudentAcademicRecordView({
                                   </p>
                                 </td>
                                 <td>
-                                  {item.subjectCode ? `${item.subjectCode} — ` : ""}
+                                  {item.subjectCode ? `${item.subjectCode} · ` : ""}
                                   {item.subjectName}
                                 </td>
                                 <td className="whitespace-nowrap">

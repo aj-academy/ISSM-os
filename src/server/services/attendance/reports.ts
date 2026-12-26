@@ -24,7 +24,7 @@ import { hasAnyRole, isGlobalSuperAdminRole } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -972,7 +972,7 @@ export async function listAttendanceReportFilterOptions() {
 
   const programmeOptions = (programmes.data ?? [])
     .filter((row) => !scopes || scopes.some((s) => !s.programmeId || s.programmeId === row.id))
-    .map((row) => ({ id: String(row.id), label: `${row.code} — ${row.name}` }));
+    .map((row) => ({ id: String(row.id), label: `${row.code} · ${row.name}` }));
 
   const batchOptions = (batches.data ?? [])
     .filter(

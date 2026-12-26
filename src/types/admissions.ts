@@ -1062,7 +1062,7 @@ export const ADMISSION_APPLICATION_DOCUMENT_STATUS_LABELS: Record<
   UPLOADED: "Uploaded",
   UNDER_REVIEW: "Under review",
   VERIFIED: "Verified",
-  REJECTED: "Rejected — resubmission required",
+  REJECTED: "Rejected: resubmission required",
 };
 
 export const ADMISSION_APPLICATION_DOCUMENT_TRANSITIONS: Record<

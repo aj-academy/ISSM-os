@@ -123,7 +123,7 @@ describe("placement student My Offers UI (view-only decisions)", () => {
   it("provides empty/loading/error states and student visual primitives", () => {
     const workspace = read(workspacePath);
     expect(workspace).toContain("No offers available yet.");
-    expect(workspace).toContain("Database is not configured");
+    expect(workspace).toContain("This page is unavailable");
     expect(workspace).toContain("Unable to load offers");
     expect(workspace).toContain("StudentPaletteScope");
     expect(workspace).toContain("StudentSurface");

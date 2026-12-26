@@ -111,7 +111,7 @@ export default async function AdmissionsApplicantDetailPage({
                     <div>
                       <p className="font-mono text-xs">{row.application_number}</p>
                       <p className="font-semibold">
-                        {row.programme_code} — {row.programme_name}
+                        {row.programme_code} · {row.programme_name}
                       </p>
                       <p className="text-[var(--issm-muted)]">
                         {row.intake_name} · {ADMISSION_APPLICATION_STATUS_LABELS[row.status]}

@@ -547,7 +547,7 @@ describe("Faculty Assignment & Timetable Integration", () => {
 
     expect(academicWorkspace).toContain('"faculty-assignments"');
     expect(academicWorkspace).toContain("Faculty Assignments");
-    expect(academicWorkspace).toContain("shared institution-wide masters");
+    expect(academicWorkspace).toContain("shared across the institution");
     expect(setupPage).toContain('"faculty-assignments"');
     expect(mappingsRedirect).toContain("faculty-assignments");
 

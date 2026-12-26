@@ -15,6 +15,7 @@ import {
   type AdmissionsCommunicationsActionResult,
 } from "@/server/actions/admissions-communications";
 import { staffCommunicationDeliveryLabel } from "@/lib/admissions/staff-email-status";
+import { staffDeliveryErrorText } from "@/lib/admissions/staff-delivery-error";
 import type { AdmissionCommunicationJob } from "@/types/admissions";
 
 function toneForStatus(status: string) {
@@ -41,16 +42,7 @@ function formatDateTime(value: string | null) {
 }
 
 function sanitizeFailureDetail(job: AdmissionCommunicationJob) {
-  const category = job.last_error_category?.trim();
-  const message = job.last_error_message?.trim();
-  if (!category && !message) return null;
-  // Never surface provider credentials or stack-like dumps in the application tab.
-  const safeMessage =
-    message && !/api[_-]?key|bearer|stack|password|authorization/i.test(message)
-      ? message.slice(0, 180)
-      : null;
-  if (category && safeMessage) return `${category}: ${safeMessage}`;
-  return category || safeMessage;
+  return staffDeliveryErrorText(job.last_error_category, job.last_error_message);
 }
 
 function CommunicationJobRow({

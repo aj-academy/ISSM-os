@@ -45,6 +45,21 @@ async function readApplicationImportFile(file: File): Promise<ParsedUpload> {
   throw new Error("Unsupported file type. Upload a .csv or .xlsx file.");
 }
 
+function importStatusLabel(status: ApplicationCsvImportRowResult["status"]) {
+  switch (status) {
+    case "READY":
+      return "Ready";
+    case "EXISTING_APPLICATION":
+      return "Existing application";
+    case "NEEDS_REVIEW":
+      return "Needs review";
+    case "INVALID":
+      return "Invalid";
+    default:
+      return status;
+  }
+}
+
 export function AdmissionsApplicationImportWorkspace({
   canManage,
 }: {
@@ -59,7 +74,7 @@ export function AdmissionsApplicationImportWorkspace({
     <div className="space-y-4">
       <AdmissionsPageHeader
         title="Import applications"
-        description="CSV and XLSX rows pass through the canonical application intake service (BULK_IMPORT)."
+        description="Upload a CSV or Excel file of applications."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button asChild size="sm" variant="outline">
@@ -74,7 +89,7 @@ export function AdmissionsApplicationImportWorkspace({
 
       <AdmissionsSectionCard
         title="Upload CSV or XLSX"
-        description="Supported: .csv and .xlsx (first sheet). Columns: name (or first_name + last_name), mobile, email (optional), and at least one of offering_id, offering_code, programme_code."
+        description="Upload a CSV or Excel file. Include name, mobile, and programme offering or programme code. Email is optional."
       >
         {!canManage ? (
           <p className="text-sm text-[var(--issm-muted)]">
@@ -106,12 +121,10 @@ export function AdmissionsApplicationImportWorkspace({
                   setMessage(result.message);
                   setError(result.ok ? null : result.message);
                   setRows(result.rows);
-                } catch (readError) {
+                } catch {
                   setRows([]);
                   setMessage(null);
-                  setError(
-                    readError instanceof Error ? readError.message : "The file could not be read.",
-                  );
+                  setError("The file could not be read. Check the format and try again.");
                 }
               });
             }}
@@ -121,7 +134,7 @@ export function AdmissionsApplicationImportWorkspace({
               label="CSV or XLSX file"
               required
               error={error ?? undefined}
-              help="Name-only files split the first word as first name and the rest as last name. Rows without email are imported as NEEDS_REVIEW when the offering resolves."
+              help="Name-only files split the first word as first name and the rest as last name. Rows without email are marked Needs review when the offering is matched."
             >
               <input
                 id="application-import-file"
@@ -138,7 +151,7 @@ export function AdmissionsApplicationImportWorkspace({
             {pending ? (
               <AdmissionsProgressLoader
                 label="Importing applications…"
-                detail="Validating rows and writing through the canonical intake service."
+                detail="Validating rows and creating applications."
                 className="py-4"
               />
             ) : null}
@@ -162,10 +175,10 @@ export function AdmissionsApplicationImportWorkspace({
               {rows.map((row) => (
                 <tr key={row.rowNumber}>
                   <td>{row.rowNumber}</td>
-                  <td className="font-semibold">{row.status}</td>
+                  <td className="font-semibold">{importStatusLabel(row.status)}</td>
                   <td className="text-[11px] text-[var(--issm-muted)]">{row.reason ?? "—"}</td>
                   <td className="font-mono text-[11px]">
-                    {row.applicationNumber ?? row.applicationId ?? "—"}
+                    {row.applicationNumber ?? "—"}
                   </td>
                 </tr>
               ))}

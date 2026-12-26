@@ -176,7 +176,7 @@ describe("MET runner security wiring", () => {
 
   it("warns that SHORT_TEXT causes PENDING_REVIEW", () => {
     expect(lib).toContain("PENDING_REVIEW");
-    expect(read("src/components/admissions/met-test-editor.tsx")).toContain("SHORT_TEXT");
+    expect(read("src/components/admissions/met-test-editor.tsx")).toContain("short-text");
     expect(panel).toContain("MET_SHORT_TEXT_WARNING");
   });
 

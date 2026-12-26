@@ -167,8 +167,8 @@ export function StudentMyOffersWorkspace({
 
       {!configured ? (
         <StudentEmptyCopy
-          title="Database is not configured"
-          description="Connect Supabase before students can view placement offers."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 

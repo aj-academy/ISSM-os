@@ -18,7 +18,7 @@ export const globalSuperAdminNavLinks: NavLink[] = [
   },
   {
     href: "/super-admin/data",
-    label: "Data",
+    label: "Data Oversight",
     key: "data",
     icon: "ChartNoAxesCombined",
     group: "Data View",
@@ -60,7 +60,7 @@ export const globalSuperAdminNavLinks: NavLink[] = [
   },
   {
     href: "/super-admin/student-login-links",
-    label: "Student login links",
+    label: "Student Login Links",
     key: "student-login-links",
     icon: "Link",
     group: "Governance",
@@ -77,14 +77,14 @@ export const globalSuperAdminNavLinks: NavLink[] = [
     label: "HR / Biometric",
     key: "hr",
     icon: "BadgeCheck",
-    group: "HR (Demo)",
+    group: "HR",
   },
   {
     href: "/super-admin/staff-wellbeing",
     label: "Staff Wellbeing",
     key: "staff-wellbeing",
     icon: "HeartPulse",
-    group: "HR (Demo)",
+    group: "HR",
   },
 
   {
@@ -96,7 +96,7 @@ export const globalSuperAdminNavLinks: NavLink[] = [
   },
   {
     href: "/super-admin/data-protection/trash",
-    label: "Deleted Leads",
+    label: "Trash & Recovery",
     key: "data-protection-trash",
     icon: "Trash2",
     group: "Data Protection",
@@ -117,7 +117,7 @@ export const globalSuperAdminNavLinks: NavLink[] = [
   },
   {
     href: "/super-admin/data-protection/retention",
-    label: "Retention & Holds",
+    label: "Retention & Legal Holds",
     key: "data-protection-retention",
     icon: "ShieldCheck",
     group: "Data Protection",

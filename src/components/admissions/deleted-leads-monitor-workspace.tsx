@@ -265,14 +265,14 @@ export function DeletedLeadsMonitorWorkspace({
           <input
             type="text"
             className="rounded border border-[var(--issm-line)] px-2 py-1.5 text-sm"
-            placeholder="Deleted-by user ID"
+            placeholder="Deleted by"
             value={deletedBy}
             onChange={(event) => setDeletedBy(event.target.value)}
           />
           <input
             type="text"
             className="rounded border border-[var(--issm-line)] px-2 py-1.5 text-sm"
-            placeholder="Assigned counsellor user ID"
+            placeholder="Counsellor"
             value={assignedTo}
             onChange={(event) => setAssignedTo(event.target.value)}
           />

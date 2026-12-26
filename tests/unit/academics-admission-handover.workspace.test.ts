@@ -110,7 +110,7 @@ describe("academics admissions handover UI contracts", () => {
   );
 
   it("exposes Students IA tabs List / Handover / Transfers / Import", () => {
-    expect(nav).toContain("List Students");
+    expect(nav).toContain("Students");
     expect(nav).toContain("Confirmed Admissions Intake");
     expect(nav).toContain("Campus Transfers");
     expect(workspace).toContain("Fetch Confirmed Students");

@@ -624,7 +624,7 @@ export function PlacementStaffSummaryCards({
       <Surface>
         <SectionTitle
           title="Active Hiring"
-          description="Drives currently OPEN or IN_PROGRESS."
+          description="Drives that are open or in progress."
           action={
             <Link
               href={`${PLACEMENTS_DRIVES}?status=IN_PROGRESS`}

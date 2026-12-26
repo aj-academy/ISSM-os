@@ -211,7 +211,7 @@ describe("deletion request payload parsing", () => {
     expect(staffPage).toContain("loadStaffAdmissionsDeletionRequestsWorkspace");
     expect(staffPage).toContain("flatLeads");
     expect(staffUi).toContain("flatLeads");
-    expect(staffUi).toContain("Date grouping is unavailable until the batch migration is applied");
+    expect(staffUi).toContain("Date grouping is unavailable");
     expect(staffUi).toContain("workflowFullyUnavailable");
     expect(staffUi).toContain("soft-deleted Admissions leads with archive records");
     expect(staffUi).not.toMatch(

@@ -88,7 +88,7 @@ describe("placement joinings staff workspace UI (Phase 11 Step 3)", () => {
     expect(page).toContain("joinedOfferIds");
     expect(page).toContain("eligibleOffers");
     expect(workspace).toContain('name="offerId"');
-    expect(workspace).toContain("Eligible ACCEPTED offer");
+    expect(workspace).toContain("Eligible accepted offer");
     expect(workspace).not.toContain('name="studentId"');
     expect(workspace).not.toContain('name="student_id"');
     expect(workspace).not.toContain('name="institution_id"');
@@ -215,11 +215,11 @@ describe("placement joinings staff workspace UI (Phase 11 Step 3)", () => {
 
   it("provides loading/empty/error states", () => {
     const workspace = read(workspacePath);
-    expect(workspace).toContain("Database is not configured");
+    expect(workspace).toContain("This page is unavailable");
     expect(workspace).toContain("Could not load joining records");
     expect(workspace).toContain("No joining records yet");
     expect(workspace).toContain("No joining records match");
-    expect(workspace).toContain("No eligible ACCEPTED offers remain");
+    expect(workspace).toContain("No eligible accepted offers remain");
     expect(workspace).toContain("PlacementEmptyState");
   });
 

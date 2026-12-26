@@ -61,7 +61,7 @@ import type { RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -1453,7 +1453,7 @@ export const listOpenOfferingsForApplications = cache(async () => {
       cycle_id: cycle?.id ?? "",
       cycle_code: cycle?.code ?? "",
       cycle_name: cycle?.name ?? "",
-      label: `${programme?.code ?? "?"} — ${programme?.name ?? "Programme"} · ${intake?.name ?? "Intake"} · ${cycle?.name ?? "Cycle"}`,
+      label: `${programme?.code ?? "?"} · ${programme?.name ?? "Programme"} · ${intake?.name ?? "Intake"} · ${cycle?.name ?? "Cycle"}`,
     };
   });
 });

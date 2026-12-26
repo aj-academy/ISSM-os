@@ -5,6 +5,7 @@ import { academicsPath } from "@/lib/modules/paths";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { computeStudentProfileCompletion } from "@/lib/academic/student-profile-completion";
 import { specializationAppliesForSemesterSequence } from "@/lib/academic/specialization-policy";
+import { formatDisplayDate } from "@/lib/datetime/display-format";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
@@ -88,7 +89,7 @@ export default async function StudentOwnProfilePage() {
         <CardContent className="grid gap-3 p-4 pt-0 sm:grid-cols-2">
           {!configured ? (
             <p className="sm:col-span-2 text-muted-foreground">
-              Database is not configured. Your profile will appear after Supabase is connected.
+              Your profile cannot be shown right now. Try again later or contact the academic office.
             </p>
           ) : null}
           {loadError ? <p className="sm:col-span-2 text-destructive">{loadError}</p> : null}
@@ -117,7 +118,7 @@ export default async function StudentOwnProfilePage() {
               <div className="sm:col-span-2 rounded-md border border-[var(--issm-line)] p-3">
                 <p className="mb-2 text-[13px] font-semibold">Academic details (Admin-controlled)</p>
                 {!current ? (
-                  <p className="text-muted-foreground">No active academic placement yet.</p>
+                  <p className="text-muted-foreground">Your programme, batch, semester, and section have not been assigned yet.</p>
                 ) : (
                   <div className="grid gap-2 sm:grid-cols-2">
                     <p>Programme: {nameOf(current.programmes)}</p>
@@ -163,8 +164,8 @@ export default async function StudentOwnProfilePage() {
                       ? nameOf(row.specializations)
                       : "Not required"}
                   </td>
-                  <td>{String(row.effective_from)}</td>
-                  <td>{row.effective_to ? String(row.effective_to) : "—"}</td>
+                  <td>{formatDisplayDate(String(row.effective_from))}</td>
+                  <td>{row.effective_to ? formatDisplayDate(String(row.effective_to)) : "—"}</td>
                 </tr>
               ))}
             </tbody>

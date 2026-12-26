@@ -277,7 +277,7 @@ export function StudentAcademicActionModal({
 
   return (
     <AcademicsLargeModal
-      title={record ? `Academic Record — ${record.student.full_name}` : "Academic Record"}
+      title={record ? `Academic Record: ${record.student.full_name}` : "Academic Record"}
       subtitle={record ? record.student.register_number : undefined}
       onClose={onClose}
       loading={loading}

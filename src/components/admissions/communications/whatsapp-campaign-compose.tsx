@@ -130,10 +130,10 @@ export function WhatsAppCampaignCompose() {
       <CampaignRecipientSelector channel="WHATSAPP" onSelectionChange={setSelection} />
       <AdmissionsSectionCard
         title="Compose WhatsApp campaign"
-        description="Official Meta Cloud API templates only. Direct WABA billing. No third-party gateway."
+        description="Send only approved WhatsApp templates."
       >
         <p className="m-0 text-[12px] text-[var(--issm-muted)]">
-          Live sending is {liveEnabled ? "enabled" : "switched off"}. Campaign queueing stays blocked while the kill switch is off.
+          Live sending is {liveEnabled ? "enabled" : "switched off"}. Campaigns stay blocked while live sending is off.
         </p>
         <div className="mt-3 grid gap-3 lg:grid-cols-2">
           <AdmissionsField label="Campaign name" id="whatsapp-campaign-name">

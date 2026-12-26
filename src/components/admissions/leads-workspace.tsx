@@ -1959,8 +1959,8 @@ function AdmissionsLeadsWorkspaceView({
     <div className="max-w-full min-w-0 space-y-4 overflow-x-hidden">
       {/* Streamed exact total + catalogues (Suspense) — null publishers until ready. */}
       {deferredSlot}
-      {/* Lead Command Desk — retained synonym for tests/docs; visible title is Lead Desk */}
-      <span className="sr-only">Lead Command Desk</span>
+      {/* Lead Desk — retained synonym for tests/docs; visible title is Lead Desk */}
+      <span className="sr-only">Lead Desk</span>
       <LeadDeskSubnav
         canManageLeadOps={canManageLeadOps}
         canBulkImportLeads={canBulkImportLeads || canManageLeadOps}
@@ -1975,7 +1975,7 @@ function AdmissionsLeadsWorkspaceView({
         className="relative mb-3 border-b-0 pb-0 [&_h1]:w-full [&_h1]:text-center [&_h1]:text-[18px] [&_h1]:font-bold [&_h1]:leading-snug [&_h1]:text-[#111827] sm:[&_h1]:text-[19px] [&>div:first-child]:w-full [&>div:last-child]:static [&>div:last-child]:mt-2 [&>div:last-child]:flex [&>div:last-child]:justify-end sm:[&>div:last-child]:absolute sm:[&>div:last-child]:right-0 sm:[&>div:last-child]:top-0 sm:[&>div:last-child]:mt-0"
         actions={
           <AdmissionsBackButton
-            label="Back To previous page"
+            label="Back"
             compactOnMobile={false}
             className="border-0 bg-transparent px-2 font-medium text-[var(--issm-ink)] shadow-none hover:border-transparent hover:bg-transparent hover:opacity-80 [&_svg]:text-[#c93656]"
           />
@@ -2147,8 +2147,8 @@ function AdmissionsLeadsWorkspaceView({
 
       {!configured ? (
         <AdmissionsErrorState
-          title="Database is not configured"
-          description="Connect Supabase before managing leads."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
       {loadError ? (

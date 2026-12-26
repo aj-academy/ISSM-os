@@ -79,7 +79,7 @@ export default async function FacultyAttendanceSessionPage({
       <div className="space-y-3">
         <AcademicBackLink href="/academics/faculty/attendance" label="Back to Attendance" />
         {subtitle ? <p className="text-[13px] text-[var(--issm-muted)]">{subtitle}</p> : null}
-        {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
+        {!configured ? <p className="text-muted-foreground">This page cannot be loaded right now. Try again later or contact your administrator.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
         {workspace ? (
           <FacultyAttendanceMarkingWorkspace

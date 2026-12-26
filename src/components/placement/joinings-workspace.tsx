@@ -226,8 +226,8 @@ export function JoiningsWorkspace({
   if (!configured) {
     return (
       <PlacementEmptyState
-        title="Database is not configured"
-        description="Joining records cannot be loaded until Supabase is configured."
+        title="This page is unavailable"
+        description="This page cannot be loaded right now. Try again later or contact your administrator."
       />
     );
   }
@@ -273,7 +273,7 @@ export function JoiningsWorkspace({
           <div>
             <CardTitle className="text-base">Joining pipeline</CardTitle>
             <CardDescription>
-              Eligible ACCEPTED offers without a joining record: {counts.eligible}.
+              Accepted offers without a joining record: {counts.eligible}.
             </CardDescription>
           </div>
           <Button
@@ -320,8 +320,8 @@ export function JoiningsWorkspace({
           title="No joining records yet"
           description={
             eligibleOffers.length > 0
-              ? "Add a joining record from an eligible ACCEPTED offer."
-              : "Joining requires an ACCEPTED offer that does not already have a joining record."
+              ? "Add a joining record from an accepted offer."
+              : "Joining requires an accepted offer that does not already have a joining record."
           }
         />
       ) : null}
@@ -436,14 +436,14 @@ export function JoiningsWorkspace({
       {modal?.kind === "create" ? (
         <PlacementModal
           title="Add joining record"
-          description="Select an eligible ACCEPTED offer. The record starts as Awaiting Joining."
+          description="Select an accepted offer. The record starts as Awaiting Joining."
           size="md"
           onClose={() => setModal(null)}
         >
           <form data-issm-confirm="save" action={createAction} className="space-y-4">
             <input type="hidden" name="driveId" value={driveId} />
             <label className="flex flex-col gap-1 text-xs font-medium text-[var(--issm-muted)]">
-              Eligible ACCEPTED offer
+              Eligible accepted offer
               <select name="offerId" className={PLACEMENT_FILTER_SELECT} required defaultValue="">
                 <option value="" disabled>
                   Select offer
@@ -461,7 +461,7 @@ export function JoiningsWorkspace({
             </label>
             {eligibleOffers.length === 0 ? (
               <p className="text-sm text-[var(--issm-muted)]">
-                No eligible ACCEPTED offers remain for this drive.
+                No eligible accepted offers remain for this drive.
               </p>
             ) : null}
             <PlacementModalFooter>

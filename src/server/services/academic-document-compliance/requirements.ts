@@ -103,7 +103,7 @@ export async function listAcademicDocumentRequirements(
       items: [],
       total: 0,
       persistence: "NOT_CONFIGURED",
-      message: "Document compliance is unavailable until Supabase is configured.",
+      message: "Documents cannot be shown right now. Try again later.",
     };
   }
 

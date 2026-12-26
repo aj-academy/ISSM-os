@@ -25,7 +25,7 @@ describe("admissions team UI cleanup", () => {
   it("renders compact team chrome with header, summary, assign row, and toolbar", () => {
     expect(workspace).toContain('title="Team Access"');
     expect(workspace).toContain("Manage Admissions staff, roles and access.");
-    expect(workspace).toContain("+ Add Staff");
+    expect(workspace).toContain("Add staff");
     expect(workspace).toContain("AdmissionsStatCard");
     expect(workspace).toContain("Assign Admissions Role");
     expect(workspace).toContain("Staff Member");
@@ -59,7 +59,7 @@ describe("admissions team UI cleanup", () => {
   it("supports empty states, pagination disable, and mobile cards", () => {
     expect(workspace).toContain("No Admissions team members found.");
     expect(workspace).toContain("No staff match these filters.");
-    expect(workspace).toContain("Clear Filters");
+    expect(workspace).toContain("Clear filters");
     expect(workspace).toContain("md:hidden");
     expect(workspace).toContain("hidden md:block");
     expect(workspace).toContain("disabled");

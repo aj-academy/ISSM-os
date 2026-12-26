@@ -61,7 +61,7 @@ export default async function FacultyOwnProfilePage() {
           <CardContent className="grid gap-4 p-4 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
             {!configured ? (
               <p className="sm:col-span-2 text-muted-foreground">
-                Database is not configured. Your profile will appear after Supabase is connected.
+                This page cannot be loaded right now. Try again later or contact your administrator.
               </p>
             ) : null}
             {loadError ? <p className="sm:col-span-2 text-destructive">{loadError}</p> : null}

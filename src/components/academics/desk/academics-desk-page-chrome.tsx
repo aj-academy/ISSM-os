@@ -26,7 +26,7 @@ export function AcademicsDeskPageChrome({
   subnavAriaLabel,
   showBack = true,
   backFallbackHref = "/academics/admin",
-  backLabel = "Back to previous page",
+  backLabel = "Back",
   children,
   className,
 }: {

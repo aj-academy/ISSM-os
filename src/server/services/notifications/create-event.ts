@@ -21,7 +21,7 @@ export async function recordNotificationEvent(input: {
   metadata?: Record<string, unknown>;
 }) {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   // Authz is enforced by record_notification_event_fanout
   // (notification_caller_can_manage_assignments). Do not require timetable

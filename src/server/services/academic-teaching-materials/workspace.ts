@@ -125,7 +125,7 @@ export async function loadFacultyTeachingMaterialsPage(
   if (!isPublicSupabaseConfigured() || persistence !== "READY") {
     return {
       ...base,
-      message: "Teaching materials is unavailable until Supabase is configured.",
+      message: "Teaching materials cannot be shown right now. Try again later.",
     };
   }
 
@@ -194,7 +194,7 @@ export async function loadStudentTeachingMaterialsPage(
   if (!isPublicSupabaseConfigured() || persistence !== "READY") {
     return {
       ...base,
-      message: "Teaching materials is unavailable until Supabase is configured.",
+      message: "Teaching materials cannot be shown right now. Try again later.",
     };
   }
 

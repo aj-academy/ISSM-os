@@ -50,7 +50,7 @@ import type { RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -349,7 +349,7 @@ export async function createManualJob(input: {
   // WhatsApp Cloud API sends (manual composer / inbox) are Lead Ops only.
   // Counsellors use external personal WhatsApp via wa.me — not this path.
   if (input.authorized && input.channel === "WHATSAPP" && !input.authorized.canManageLeadOps) {
-    throw new AppError("FORBIDDEN", "WhatsApp Cloud API sends require Lead Ops access.");
+    throw new AppError("FORBIDDEN", "WhatsApp sends require Lead Desk access.");
   }
   const institutionId = ctx.session.user.institution_id;
   if (!ADMISSION_COMMUNICATION_RECIPIENT_TYPES.includes(input.recipientType)) {

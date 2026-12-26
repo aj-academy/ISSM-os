@@ -309,7 +309,7 @@ export function AdmissionsLeadsFilterPanel({
             }
             options={programmes.map((programme) => ({
               value: programme.id,
-              label: `${programme.code} — ${programme.name}`,
+              label: `${programme.code} · ${programme.name}`,
             }))}
             searchPlaceholder="Search programmes…"
           />

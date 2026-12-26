@@ -60,7 +60,7 @@ import { countLeadQueues } from "@/server/services/admissions/leads";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -1492,7 +1492,7 @@ export async function getProgrammePerformanceReport(
   ]);
   const programmeLabelById = new Map<string, string>();
   for (const p of (programmesRes.data ?? []) as Array<{ id: string; code: string; name: string }>) {
-    programmeLabelById.set(p.id, `${p.code} — ${p.name}`);
+    programmeLabelById.set(p.id, `${p.code} · ${p.name}`);
   }
 
   const programmeFilterIds = resolveProgrammeFilterIds(filters);
@@ -1947,8 +1947,8 @@ export async function getLeadReport(rawFilters: unknown = {}): Promise<Admission
       name: displayName(row as { first_name: string; middle_name: string | null; last_name: string }),
       mobile: row.mobile as string,
       email: (row.email as string | null) ?? "—",
-      programme: programme ? `${programme.code} — ${programme.name}` : "—",
-      offering: intake ? `${intake.code} — ${intake.name}` : "—",
+      programme: programme ? `${programme.code} · ${programme.name}` : "—",
+      offering: intake ? `${intake.code} · ${intake.name}` : "—",
       addedBy: attribution.addedByLabel,
       source: attribution.sourceVendorLabel,
       vendorName:
@@ -2189,8 +2189,8 @@ export async function getApplicationPipelineReport(
     return {
       applicationNumber: row.application_number as string,
       applicant: displayName(applicant),
-      programme: programme ? `${programme.code} — ${programme.name}` : "—",
-      intake: intake ? `${intake.code} — ${intake.name}` : "—",
+      programme: programme ? `${programme.code} · ${programme.name}` : "—",
+      intake: intake ? `${intake.code} · ${intake.name}` : "—",
       applicationStatus: row.status as string,
       documents: docStatus.get(id) ?? "—",
       eligibility: eligibilityStatus.get(id) ?? "—",
@@ -2312,7 +2312,7 @@ export async function getInterviewReport(rawFilters: unknown = {}): Promise<Admi
     return {
       applicant: displayName(applicant),
       applicationNumber: (application?.application_number as string) ?? "—",
-      programme: programme ? `${programme.code} — ${programme.name}` : "—",
+      programme: programme ? `${programme.code} · ${programme.name}` : "—",
       round: round ? `${round.round_order}. ${round.name}` : "—",
       interviewType: round?.interview_type ?? "—",
       scheduledAt: row.scheduled_at as string,
@@ -2406,7 +2406,7 @@ export async function getSelectionReport(rawFilters: unknown = {}): Promise<Admi
     return {
       applicationNumber: (application?.application_number as string) ?? "—",
       applicant: displayName(applicant),
-      programme: programme ? `${programme.code} — ${programme.name}` : "—",
+      programme: programme ? `${programme.code} · ${programme.name}` : "—",
       decision: row.decision as string,
       decisionDate: (row.decided_at as string | null) ?? (row.created_at as string),
       interviewRecommendation: (row.interview_recommendation_at_decision as string | null) ?? "—",
@@ -3324,7 +3324,7 @@ export async function getDashboardPrimaryAnalytics(
     selectionResult,
   ].map(({ count, error }) => {
     if (error || typeof count !== "number") {
-      throw new AppError("INTERNAL_ERROR", "Command Center metrics could not be loaded.");
+      throw new AppError("INTERNAL_ERROR", "Admissions Dashboard metrics could not be loaded.");
     }
     return count;
   });

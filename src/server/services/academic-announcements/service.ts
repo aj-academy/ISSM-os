@@ -158,7 +158,7 @@ export function getAcademicAnnouncementsService(): AcademicAnnouncementsService 
         return {
           persistence: "NOT_CONFIGURED",
           items: [],
-          message: "Announcements is unavailable until Supabase is configured.",
+          message: "Announcements cannot be shown right now. Try again later.",
         };
       }
       const supabase = await createAuthenticatedServerClient();

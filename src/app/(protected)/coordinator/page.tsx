@@ -48,7 +48,7 @@ export default async function CoordinatorDashboardPage() {
         <>
           <section className="space-y-2.5">
             <SectionHeader
-              title="Coordinator Command Center"
+              title="Overview"
               description="Counts for your assigned academic scope only."
             />
             <AcademicsCommandKpiGrid>

@@ -40,8 +40,7 @@ export default async function PlacementDataPage() {
     >
       <div className="space-y-4">
         <p className="m-0 text-[13px] text-[var(--issm-muted)]">
-          Academics is the source of truth. This page shows which student academic records are complete
-          for the Placement module to read — it does not copy students into a second database.
+          This page shows which student academic records are complete for Placement.
         </p>
 
         <AcademicsDeskKpiChips
@@ -54,7 +53,7 @@ export default async function PlacementDataPage() {
         />
 
         {!configured ? (
-          <p className="text-sm text-muted-foreground">Database is not configured.</p>
+          <p className="text-sm text-muted-foreground">This page cannot be loaded right now. Try again later or contact your administrator.</p>
         ) : null}
         {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
         {configured && !loadError && rows.length === 0 ? (

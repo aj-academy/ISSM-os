@@ -30,7 +30,7 @@ export async function markStaleImportBatches(
  */
 export async function resumeStaleImportBatch(batchId: string): Promise<AdmissionLeadImportBatch> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   const ctx = await requireAdmissionsLeadOpsManager();
   const institutionId = ctx.session.user.institution_id;

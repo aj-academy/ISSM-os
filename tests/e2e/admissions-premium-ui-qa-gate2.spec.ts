@@ -147,7 +147,7 @@ test.describe("premium UI QA gate 2", () => {
     await loginManager(page);
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto("/admissions/leads", { waitUntil: "domcontentloaded" });
-    await expect(page.getByText(/Loading Lead Command Desk/i)).toBeHidden({ timeout: 45_000 }).catch(() => undefined);
+    await expect(page.getByText(/Loading Lead Desk/i)).toBeHidden({ timeout: 45_000 }).catch(() => undefined);
     await page.waitForTimeout(800);
     const leadLink = page.locator('a[href*="/admissions/leads/"]').filter({ hasNotText: /^$/ }).first();
     test.skip(!(await leadLink.isVisible().catch(() => false)), "no visible leads in QA for manager");

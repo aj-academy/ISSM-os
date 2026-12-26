@@ -163,8 +163,8 @@ export function CompanyWorkspace({
       {!configured ? (
         <PlacementEmptyState
           icon={Building2}
-          title="Database is not configured"
-          description="Connect a development Supabase project and apply the Placement Company Master migration before entering data."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 

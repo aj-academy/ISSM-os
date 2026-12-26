@@ -116,7 +116,7 @@ const SETUP_EXTRA_TABS = [
 const TAB_LABELS: Record<AcademicTab, string> = {
   programmes: "Academic Programmes",
   "academic-years": "Academic Years",
-  batches: "Cohorts",
+  batches: "Batches",
   semesters: "Semesters",
   sections: "Sections",
   subjects: "Subjects",
@@ -124,12 +124,12 @@ const TAB_LABELS: Record<AcademicTab, string> = {
 };
 
 const EMPTY_MESSAGES: Record<AcademicTab, string> = {
-  programmes: "No academic programmes yet. Create MBA or PGPM first — everything else hangs from it.",
+  programmes: "No academic programmes yet. Create MBA or PGPM first.",
   "academic-years":
-    "No academic years yet. Create a year first. Programme cohorts (batches) appear under each year.",
-  batches: "No cohorts yet. Create a programme and academic year first, then add a cohort.",
+    "No academic years yet. Create a year first. Programme batches appear under each year.",
+  batches: "No batches yet. Create a programme and academic year first, then add a batch.",
   semesters: "No semesters yet. Create a programme first, then add semesters.",
-  sections: "No sections yet. Create a programme cohort and semester first, then add a section.",
+  sections: "No sections yet. Create a programme batch and semester first, then add a section.",
   subjects: "No subjects yet. Create a programme first, then add subjects.",
   specializations:
     "No specializations yet. Create college-configured specializations for Semester 3 onward.",
@@ -139,9 +139,9 @@ const SETUP_BLURB = "Configure your programme structure from Academic Year throu
 
 const TAB_HELPERS: Partial<Record<AcademicTab, string>> = {
   programmes:
-    "Programmes are shared institution-wide masters (e.g., MBA, PGPM). Batches, sections, students, faculty, and assignments are scoped to your active campus.",
+    "Programmes are shared across the institution (for example MBA, PGPM). Batches, sections, students, faculty, and assignments are scoped to your active campus.",
   "academic-years":
-    "Create each year with a programme (required). Missing links use Link programme — never auto-created on startup.",
+    "Create each year with a programme. Use Link programme if a year is missing a programme.",
   specializations: "Applicable from Semester 3 onward. Not required for Semesters 1–2.",
 };
 
@@ -158,7 +158,7 @@ const ADD_LABELS: Record<AcademicTab, string> = {
 const SUCCESS_CREATE: Record<AcademicTab, string> = {
   programmes: "Academic programme created successfully.",
   "academic-years": "Academic year created successfully.",
-  batches: "Cohort created successfully.",
+  batches: "Batch created successfully.",
   semesters: "Semester created successfully.",
   sections: "Section created successfully.",
   subjects: "Subject created successfully.",
@@ -168,7 +168,7 @@ const SUCCESS_CREATE: Record<AcademicTab, string> = {
 const SUCCESS_UPDATE: Record<AcademicTab, string> = {
   programmes: "Academic programme updated successfully.",
   "academic-years": "Academic year updated successfully.",
-  batches: "Cohort updated successfully.",
+  batches: "Batch updated successfully.",
   semesters: "Semester updated successfully.",
   sections: "Section updated successfully.",
   subjects: "Subject updated successfully.",
@@ -178,7 +178,7 @@ const SUCCESS_UPDATE: Record<AcademicTab, string> = {
 const SUCCESS_DELETE: Record<AcademicTab, string> = {
   programmes: "Programme deleted successfully.",
   "academic-years": "Academic year deleted successfully.",
-  batches: "Cohort deleted successfully.",
+  batches: "Batch deleted successfully.",
   semesters: "Semester deleted successfully.",
   sections: "Section deleted successfully.",
   subjects: "Subject deleted successfully.",
@@ -188,7 +188,7 @@ const SUCCESS_DELETE: Record<AcademicTab, string> = {
 const SUCCESS_ACTIVATE: Record<AcademicTab, string> = {
   programmes: "Academic programme activated successfully.",
   "academic-years": "Academic year activated successfully.",
-  batches: "Cohort activated successfully.",
+  batches: "Batch activated successfully.",
   semesters: "Semester activated successfully.",
   sections: "Section activated successfully.",
   subjects: "Subject activated successfully.",
@@ -1117,9 +1117,9 @@ export function AcademicWorkspace({
 
       {!configured ? (
         <div className="rounded-md border border-[var(--issm-line)] p-4">
-          <p className="font-medium text-[var(--issm-ink)]">Database is not configured</p>
+          <p className="font-medium text-[var(--issm-ink)]">This page is unavailable</p>
           <p className="mt-1 text-muted-foreground">
-            Connect a development Supabase project before entering academic masters.
+            This page cannot be loaded right now. Try again later or contact your administrator.
           </p>
         </div>
       ) : null}
@@ -1440,7 +1440,7 @@ function tabHeaders(tab: AcademicTab): string[] {
     case "programmes":
       return ["Programme", "Code", "Status", "Actions"];
     case "academic-years":
-      return ["Academic Year", "Programme(s)", "Cohort", "Start", "End", "Status", "Actions"];
+      return ["Academic Year", "Programme(s)", "Batch", "Start", "End", "Status", "Actions"];
     case "semesters":
       return ["Semester", "Programme", "Academic Year", "Status", "Actions"];
     case "sections":
@@ -1495,7 +1495,7 @@ function tabCells(
     ];
     return [
       String(row.name ?? "—"),
-      programmes.length > 0 ? programmes.map((label) => chip(label.split(" — ")[0] ?? label)) : "—",
+      programmes.length > 0 ? programmes.map((label) => chip(label.split(" · ")[0] ?? label)) : "—",
       linkedBatches.length > 0 ? linkedBatches.map((batch) => batch.label).join(", ") : "—",
       String(row.starts_on ?? "—"),
       String(row.ends_on ?? "—"),
@@ -1601,7 +1601,7 @@ function LinkProgrammeYearDialog({
 
   return (
     <AcademicDialog
-      title="Link programme cohort"
+      title="Link programme batch"
       size="workspace"
       onClose={onClose}
       footer={
@@ -1623,9 +1623,9 @@ function LinkProgrammeYearDialog({
       >
         <input type="hidden" name="academicYearId" value={String(year.id)} />
         <p className="text-[13px] text-[var(--issm-muted)]">
-          Links <strong>{String(year.code ?? "")} — {String(year.name ?? "")}</strong> to one programme
-          on campus {campusName ?? "the active campus"}. This creates or reactivates the internal
-          cohort used for enrolment. Existing section <code>batch_id</code> values are not rewritten.
+          Links <strong>{String(year.code ?? "")} · {String(year.name ?? "")}</strong> to one programme
+          on campus {campusName ?? "the active campus"}. This creates or reactivates the batch used
+          for enrolment. Existing section assignments stay unchanged.
         </p>
         <SelectField
           name="programmeId"
@@ -1639,8 +1639,7 @@ function LinkProgrammeYearDialog({
           error={result && !result.ok ? result.fieldErrors?.programmeId : undefined}
         />
         <p className="text-[12px] text-[var(--issm-muted)]">
-          Confirm deliberately. This write runs only when you submit Link programme — never during app
-          startup.
+          Confirm to link this year to the selected programme.
         </p>
         {result && !result.ok ? (
           <p className="text-sm text-destructive">{result.message}</p>
@@ -1715,7 +1714,7 @@ function MasterFormDialog({
         {editing?.id ? <input type="hidden" name="id" value={String(editing.id)} /> : null}
         {tab === "sections" ? (
           <p className="text-[13px] text-[var(--issm-muted)]">
-            Campus {campusName ?? "follows the programme cohort"}. Section campus matches that cohort.
+            Campus {campusName ?? "follows the programme batch"}. Section campus matches that batch.
             There is no separate campus control.
           </p>
         ) : null}
@@ -1733,7 +1732,7 @@ function MasterFormDialog({
                   if (!defaults?.batchId || !defaults.semesterId || !defaults.programmeId) {
                     return (
                       <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
-                        Programme cohort context is required before faculty can be allocated.
+                        Programme batch context is required before faculty can be allocated.
                       </p>
                     );
                   }

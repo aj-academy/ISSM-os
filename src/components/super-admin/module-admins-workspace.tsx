@@ -37,7 +37,7 @@ import { clearAllSoftDeskCaches } from "@/lib/academics/soft-desk-page-cache";
 import { syncUserCampusMembershipsAction } from "@/server/actions/super-admin-platform";
 
 const CAMPUS_REASSIGN_NOTE =
-  "Select every campus this user may access. This changes USER ACCESS only. It does NOT transfer students or historical records.";
+  "Select every campus this user may access. This changes campus access only. It does not transfer students or historical records.";
 
 type AssignStep = 1 | 2 | 3;
 
@@ -249,7 +249,7 @@ export function SuperAdminModuleAdminsWorkspace({
 
       {manageModule ? (
         <AcademicsLargeModal
-          title={`${moduleAccessLabel(manageModule)} — Module Administration`}
+          title={`${moduleAccessLabel(manageModule)}: Module Administration`}
           subtitle="Assign Module Admin only. Lower roles stay inside the module."
           size="lg"
           onClose={() => setManageModule(null)}
@@ -296,7 +296,7 @@ export function SuperAdminModuleAdminsWorkspace({
                             {userStatusLabel(row.status)}
                           </span>
                           <span className="mt-1 block text-xs text-muted-foreground">
-                            Campus: {row.campus_name ?? "Campus Not Assigned"}
+                            Campus: {row.campus_name ?? "No campus assigned"}
                           </span>
                           <span className="mt-1 block text-xs text-muted-foreground">
                             Assigned on:{" "}
@@ -462,7 +462,7 @@ export function SuperAdminModuleAdminsWorkspace({
                       <option value="">Choose an active user</option>
                       {assignCandidates.map((row) => (
                         <option key={row.id} value={row.id}>
-                          {row.full_name} — {row.email}
+                          {row.full_name} · {row.email}
                         </option>
                       ))}
                     </select>
@@ -559,7 +559,7 @@ export function SuperAdminModuleAdminsWorkspace({
             </p>
             <p>
               <span className="text-muted-foreground">Campus:</span>{" "}
-              {viewTarget.campus_name ?? "Campus Not Assigned"}
+              {viewTarget.campus_name ?? "No campus assigned"}
             </p>
             <p className="text-muted-foreground">{moduleAdminHandoffNote(viewTarget.module)}</p>
           </div>
@@ -633,7 +633,7 @@ export function SuperAdminModuleAdminsWorkspace({
           <div className="space-y-3 text-sm">
             <p>
               <span className="text-muted-foreground">Current:</span>{" "}
-              {reassignTarget.campus_name ?? "Campus Not Assigned"}
+              {reassignTarget.campus_name ?? "No campus assigned"}
             </p>
             {reassignTarget.module === "ACADEMICS" || reassignTarget.module === "PLACEMENTS" ? (
               <fieldset className="space-y-2">

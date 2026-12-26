@@ -164,7 +164,7 @@ export function AdmissionsLeadAssignmentSetupPanel({
                   <tr key={rule.id} className="border-b border-[var(--issm-line)]">
                     <td className="px-2 py-3">
                       {rule.offering_label ??
-                        (rule.programme_code ? `${rule.programme_code} — ${rule.programme_name}` : "—")}
+                        (rule.programme_code ? `${rule.programme_code} · ${rule.programme_name}` : "—")}
                     </td>
                     <td className="px-2 py-3">{rule.assignee_name ?? rule.assignee_email ?? "—"}</td>
                     <td className="px-2 py-3">
@@ -215,7 +215,7 @@ export function AdmissionsLeadAssignmentSetupPanel({
                 <option value="">Select programme</option>
                 {programmes.map((programme) => (
                   <option key={programme.id} value={programme.id}>
-                    {programme.code} — {programme.name}
+                    {programme.code} · {programme.name}
                   </option>
                 ))}
               </select>

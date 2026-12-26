@@ -11,7 +11,7 @@ import type { ImportJob, ImportJobRow } from "@/types/people";
 export const dynamic = "force-dynamic";
 
 const FACULTY_IMPORT_SUBNAV: AcademicsDeskSubnavItem[] = [
-  { kind: "link", href: "/academics/admin/faculty", label: "List Faculty", exact: true },
+  { kind: "link", href: "/academics/admin/faculty", label: "Faculty", exact: true },
   { kind: "link", href: "/academics/admin/faculty/import", label: "Import Faculty" },
 ];
 

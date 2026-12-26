@@ -76,7 +76,7 @@ export default async function FacultyAttendancePage({
       backFallbackHref={academicsPath("/academics/faculty")}
     >
       <div className="space-y-3">
-        {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
+        {!configured ? <p className="text-muted-foreground">This page cannot be loaded right now. Try again later or contact your administrator.</p> : null}
         {configured ? (
           <FacultyAttendanceLanding
             today={today || fromDate}

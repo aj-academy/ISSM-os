@@ -160,7 +160,7 @@ export function StudentEditDialog({
   return (
     <>
       <AcademicDialog
-        title={student ? `Edit student — ${student.full_name}` : `Edit student${initialName ? ` — ${initialName}` : ""}`}
+        title={student ? `Edit student: ${student.full_name}` : `Edit student${initialName ? `: ${initialName}` : ""}`}
         subtitle={
           student
             ? `${student.register_number} · ${context?.currentCampusLabel ?? "No campus assigned"}`
@@ -610,8 +610,8 @@ function AcademicInformationTab({
   const mappingError =
     programmeId && academicYearId && batchResolution && !batchResolution.ok
       ? batchResolution.reason === "missing"
-        ? "No programme cohort is linked to this Academic Year on the active campus. Use Academic Setup → Academic Years → Link programme for this year and programme."
-        : `Multiple cohorts (${batchResolution.count}) are linked to this Academic Year. Resolve the duplicate programme–year mapping in Academic Setup before assigning placement.`
+        ? "No programme batch is linked to this Academic Year on the active campus. Use Academic Setup, Academic Years, then Link programme for this year and programme."
+        : `Multiple batches (${batchResolution.count}) are linked to this Academic Year. Resolve the duplicate programme-year mapping in Academic Setup before assigning placement.`
       : null;
   const canSubmit =
     studentIsActive &&
@@ -678,7 +678,7 @@ function AcademicInformationTab({
               <span className="text-[var(--issm-muted)]">Programme</span>
               <br />
               <span className="font-medium text-[var(--issm-ink)]">
-                {currentEnrolment.programmeCode} — {currentEnrolment.programmeName}
+                {currentEnrolment.programmeCode} · {currentEnrolment.programmeName}
               </span>
             </p>
             <p>
@@ -811,7 +811,7 @@ function AcademicInformationTab({
               <input type="hidden" name="batchId" value={batchId} />
               {programmeId && academicYearId && !mappingError && batchId ? (
                 <p className="text-[11px] text-[var(--issm-muted)]">
-                  Linked cohort resolved for this programme and academic year.
+                  Linked batch resolved for this programme and academic year.
                 </p>
               ) : null}
               {programmeId && academicYearId && mappingError ? (
@@ -1168,8 +1168,7 @@ function DocumentsTab({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--issm-line)] bg-[#f8fafc] px-3 py-2">
         <div className="text-[12px] text-[var(--issm-muted)]">
-          Files are stored in the private Academic Documents bucket and accessed via time-limited
-          signed URLs. Max {ACADEMIC_DOCUMENTS_MAX_FILE_SIZE_MB} MB · PDF / JPEG / PNG.
+          Files are stored privately. Downloads use a time-limited link. Max {ACADEMIC_DOCUMENTS_MAX_FILE_SIZE_MB} MB · PDF / JPEG / PNG.
         </div>
         <div className="flex flex-wrap gap-2">
           {canUploadDocuments ? (

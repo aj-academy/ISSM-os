@@ -100,7 +100,7 @@ export function EligibilityRuleForm({
 
       <div className="space-y-3">
         <h4 className="text-xs font-semibold text-[var(--issm-muted)]">
-          Cohort timing
+          Batch timing
         </h4>
         <div className="grid gap-4 lg:grid-cols-2">
           <Checklist

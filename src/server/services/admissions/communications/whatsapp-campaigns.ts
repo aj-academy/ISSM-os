@@ -33,7 +33,7 @@ const UUID_RE =
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -140,7 +140,7 @@ export async function saveWhatsAppCampaignDraft(input: Record<string, unknown>) 
     .maybeSingle();
   if (error || !data?.id) {
     if (tablesMissing(error)) {
-      throw new AppError("INTERNAL_ERROR", "WhatsApp campaigns need the QA migration 20261225143000 before drafts can be stored.");
+      throw new AppError("INTERNAL_ERROR", "WhatsApp campaign drafts cannot be stored yet. Contact your administrator.");
     }
     throw new AppError("INTERNAL_ERROR", "Unable to save the WhatsApp campaign draft.");
   }
@@ -214,7 +214,7 @@ export async function queueWhatsAppCampaign(input: Record<string, unknown>) {
     .maybeSingle();
   if (error || !data?.id) {
     if (tablesMissing(error)) {
-      throw new AppError("INTERNAL_ERROR", "WhatsApp campaigns need the QA migration 20261225143000 before sends can be queued.");
+      throw new AppError("INTERNAL_ERROR", "WhatsApp campaign sends cannot be queued yet. Contact your administrator.");
     }
     throw new AppError("INTERNAL_ERROR", "Unable to create the WhatsApp campaign.");
   }

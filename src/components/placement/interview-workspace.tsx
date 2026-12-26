@@ -485,8 +485,8 @@ export function InterviewWorkspace({
 
       {!configured ? (
         <PlacementEmptyState
-          title="Database not configured"
-          description="Interview sessions cannot be loaded or created until the database is configured."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 
@@ -528,7 +528,7 @@ export function InterviewWorkspace({
                       <option key={stage.id} value={stage.id}>
                         {stage.display_name} (
                         {PLACEMENT_SELECTION_STAGE_TYPE_LABELS[stage.stage_type] ?? stage.stage_type}
-                        ) — {PLACEMENT_SELECTION_STAGE_STATUS_LABELS[stage.status]}
+                        ): {PLACEMENT_SELECTION_STAGE_STATUS_LABELS[stage.status]}
                       </option>
                     ))}
                   </select>
@@ -1292,7 +1292,7 @@ export function InterviewWorkspace({
                     const decision = decisionsByStudent.get(candidate.student_id);
                     return (
                       <option key={candidate.id} value={candidate.student_id}>
-                        {label.register} — {label.name}
+                        {label.register} · {label.name}
                         {decision
                           ? ` (${PLACEMENT_SELECTION_DECISION_LABELS[decision]})`
                           : " (No decision)"}
@@ -1355,7 +1355,7 @@ export function InterviewWorkspace({
       {modal?.kind === "reschedule" && selectedSession ? (
         <PlacementModal
           title="Reschedule appointment"
-          description="Creates a new SCHEDULED row and marks the previous appointment SUPERSEDED."
+          description="This creates a new scheduled interview and replaces the previous one."
           size="md"
           onClose={() => setModal(null)}
         >

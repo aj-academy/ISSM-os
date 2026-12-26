@@ -52,7 +52,7 @@ export default async function StudentDashboardPage() {
 
           <AcademicPlacementCard
             placement={data.currentAcademicPlacement}
-            emptyTitle="Your academic placement has not been assigned yet."
+            emptyTitle="Your programme, batch, semester, and section have not been assigned yet."
             emptyDescription="Contact your coordinator if you expect an active enrolment."
           />
 

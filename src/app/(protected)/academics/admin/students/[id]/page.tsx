@@ -69,8 +69,8 @@ export default async function StudentProfilePage({
         {!configured ? (
           <Card>
             <CardHeader>
-              <CardTitle>Database is not configured</CardTitle>
-              <CardDescription>Connect Supabase before viewing live profiles.</CardDescription>
+              <CardTitle>This page is unavailable</CardTitle>
+              <CardDescription>This page cannot be loaded right now. Try again later or contact your administrator.</CardDescription>
             </CardHeader>
           </Card>
         ) : null}

@@ -72,11 +72,11 @@ describe("WhatsApp sales vs automation product alignment", () => {
     const inbox = read("src/server/services/admissions/communications/whatsapp-inbox.ts");
     const jobs = read("src/server/services/admissions/communications/jobs.ts");
     expect(page).toContain("!ctx.canManageLeadOps");
-    expect(page).toContain("WhatsApp inbox is restricted to Admissions Lead Ops");
+    expect(page).toContain("WhatsApp inbox is restricted to Lead Desk");
     expect(legacy).toContain("redirectLegacyCommunicationsRoute");
     expect(inbox).toContain("requireAdmissionsLeadOpsManager");
     expect(inbox).not.toContain("requireAdmissionsLeadsWriter");
-    expect(jobs).toContain("WhatsApp Cloud API sends require Lead Ops access");
+    expect(jobs).toContain("WhatsApp sends require Lead Desk access");
   });
 
   it("webhook and ops backend files remain present (inbox UI hide must not delete infra)", () => {

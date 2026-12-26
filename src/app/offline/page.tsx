@@ -43,9 +43,7 @@ export default function OfflinePage() {
         />
         <h1 style={{ marginTop: 24, marginBottom: 0, fontSize: 24, color: ink }}>You are offline</h1>
         <p style={{ marginTop: 12, marginBottom: 0, color: muted, lineHeight: 1.5 }}>
-          ISSM College OS cannot reach the network. This page is a generic notice. It does not
-          contain student records, attendance, marks, documents, application decisions, or
-          placement records.
+          Reconnect to continue. This page does not contain student records.
         </p>
         <p style={{ marginTop: 12, marginBottom: 0, color: muted, lineHeight: 1.5 }}>
           Attendance, marks, assessments, applications, and placements can only be submitted while

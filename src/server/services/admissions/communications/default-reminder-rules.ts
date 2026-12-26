@@ -40,7 +40,7 @@ export async function ensureDefaultAdmissionsReminderRules(
   institutionId: string,
 ): Promise<EnsureDefaultReminderRulesResult> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   const ctx = await requireAdmissionsLeadOpsManager();
   const scopedInstitutionId = resolveInstitutionId(ctx.session.user.institution_id, institutionId);

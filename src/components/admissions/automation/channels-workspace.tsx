@@ -91,7 +91,7 @@ function ChannelForm({
                   <Input name="graphApiVersion" defaultValue={graphApiVersion} className="mt-1" />
                 </label>
                 <label className="text-sm">
-                  Live kill switch (Meta sends)
+                  Live sending
                   <select
                     name="liveEnabled"
                     defaultValue={liveEnabled ? "true" : "false"}

@@ -56,7 +56,7 @@ type Client = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
 
 async function requireManager() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   const session = await requireActiveUser();
   assertCanManageAcademicMasters(session.roles);
@@ -418,8 +418,8 @@ export async function ensureProgrammeAcademicYearCohort(input: {
     throw new AppError(
       "VALIDATION_ERROR",
       decision.reason === "ambiguous_active"
-        ? `Multiple active cohorts (${decision.count}) already link this programme and academic year on the campus. Resolve duplicates in Academic Setup before linking again.`
-        : `Multiple archived cohorts (${decision.count}) match this programme and academic year. Resolve them in Academic Setup before linking.`,
+        ? `Multiple active batches (${decision.count}) already link this programme and academic year on the campus. Resolve duplicates in Academic Setup before linking again.`
+        : `Multiple archived batches (${decision.count}) match this programme and academic year. Resolve them in Academic Setup before linking.`,
       { fieldErrors: { programmeId: "Ambiguous programme–year cohort mapping." } },
     );
   }
@@ -1330,7 +1330,7 @@ const CAMPUS_DELETED_SOURCES = [
   {
     table: "batches",
     entity: "BATCH",
-    category: "Cohort",
+    category: "Batch",
     select: "id, name, code, campus_id, deleted_at, deleted_by, deletion_reason",
   },
   {

@@ -118,7 +118,7 @@ describe("placement interview staff workspace UI (Phase 8 Step 2)", () => {
     const workspace = read(workspacePath);
     const page = read(pagePath);
     expect(workspace).toContain("Unable to load interviews");
-    expect(workspace).toContain("Database not configured");
+    expect(workspace).toContain("This page is unavailable");
     expect(workspace).toContain("No interview sessions");
     expect(workspace).toContain("No appointments");
     expect(workspace).toContain("No panelists");

@@ -454,11 +454,11 @@ export function AcademicAssessmentCenterWorkspace({
                   description={
                     role === "FACULTY"
                       ? "No assessments are available for your assigned subjects."
-                      : "Create a native question paper or attach a file/form assessment."
+                      : "Create in-app questions or attach a file/form assessment."
                   }
                 />
               ) : (
-                <AdmissionsSectionCard title="Assessment library" count={filteredLibrary.length}>
+                <AdmissionsSectionCard title="Assessments" count={filteredLibrary.length}>
                   <IssmDataTable
                     tableId={`academics-assessment-library-${role.toLowerCase()}`}
                     className="lead-desk-datatable"
@@ -746,7 +746,7 @@ function AcademicCreateWizard({
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <MethodCard
-              title="Native Assessment"
+              title="In-app questions"
               description="Create MCQ, short-answer, and descriptive question banks directly in ISSM OS"
               selected={method === "NATIVE"}
               icon={<ListChecks aria-hidden className="h-6 w-6" />}
@@ -775,7 +775,7 @@ function AcademicCreateWizard({
         </div>
       ) : (
         <AdmissionsSectionCard
-          title={method === "FILE_FORM" ? "File / Form Assessment" : "Native Assessment"}
+          title={method === "FILE_FORM" ? "File / Form Assessment" : "In-app questions"}
           description="Select Programme, Batch, Semester, Section, and Subject, then save draft to continue to Step 3 (Build assessment)."
           actions={
             <Button type="button" size="sm" variant="outline" onClick={() => setStep(1)}>

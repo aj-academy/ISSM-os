@@ -149,7 +149,7 @@ export async function DashboardMetricsPanel({
   } catch (error) {
     loadError = isAppError(error)
       ? error.safeMessage
-      : "Command Center metrics could not be loaded.";
+      : "Admissions Dashboard metrics could not be loaded.";
   }
 
   return (

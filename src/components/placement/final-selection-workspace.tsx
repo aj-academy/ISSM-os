@@ -319,7 +319,7 @@ export function FinalSelectionWorkspace({
   if (!configured) {
     return (
       <PlacementEmptyState
-        title="Database is not configured"
+        title="This page is unavailable"
         description="Final Selection cannot load without a configured Placement database."
       />
     );
@@ -824,7 +824,7 @@ function ResultModal({
         <input type="hidden" name="studentId" value={studentId} />
         <label className="block space-y-1 text-sm">
           <span className="font-medium text-[var(--issm-navy)]">Student</span>
-          <Input value={`${registerNumber} — ${fullName}`} readOnly className="h-9 bg-[var(--issm-bg)]" />
+          <Input value={`${registerNumber} · ${fullName}`} readOnly className="h-9 bg-[var(--issm-bg)]" />
         </label>
         <label className="block space-y-1 text-sm">
           <span className="font-medium text-[var(--issm-navy)]">Final Status</span>

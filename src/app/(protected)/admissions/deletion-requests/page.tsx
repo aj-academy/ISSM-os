@@ -61,7 +61,7 @@ export default async function AdmissionsDeletionRequestsPage({
   let loadError: string | undefined;
 
   if (!configured) {
-    loadError = "Database is not configured.";
+    loadError = "This page cannot be loaded right now. Try again later or contact your administrator.";
   } else if (!ctx.canAccessDeletionRequests) {
     loadError = "Deletion requests are available to Super Admin only.";
   } else {

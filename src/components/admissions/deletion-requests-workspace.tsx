@@ -412,13 +412,12 @@ export function AdmissionsDeletionRequestsWorkspace({
       ) : null}
       {workflowFullyUnavailable ? (
         <p className="rounded-[10px] border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-          Deletion request workflow is not available until the database migration is applied.
+          Deletion requests are not available yet. Contact your administrator.
         </p>
       ) : null}
       {dateGroupsOnlyUnavailable ? (
         <p className="rounded-[10px] border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-          Date grouping is unavailable until the batch migration is applied. You can still submit
-          and cancel requests from the list below.
+          Date grouping is unavailable. You can still submit and cancel requests from the list below.
         </p>
       ) : null}
 
@@ -435,7 +434,7 @@ export function AdmissionsDeletionRequestsWorkspace({
       <section className="space-y-3">
         <div>
           <h2 className="m-0 text-base font-semibold text-[var(--issm-ink)]">
-            {useFlatLeadList ? "Soft-deleted leads" : "Archived leads by date"}
+            {useFlatLeadList ? "Deleted leads" : "Archived leads by date"}
           </h2>
           <p className="m-0 mt-1 text-sm text-muted-foreground">
             {useFlatLeadList
@@ -470,14 +469,14 @@ export function AdmissionsDeletionRequestsWorkspace({
 
         {leadsSectionUnavailable ? (
           <p className="text-sm text-muted-foreground">
-            Soft-deleted lead selection is unavailable until the database migration is applied.
+            Deleted-lead selection is unavailable. Contact your administrator.
           </p>
         ) : useFlatLeadList ? (
           flatLeadRows.length === 0 ? (
             <DataProtectionEmptyState
               icon={<Inbox className="h-8 w-8" strokeWidth={1.5} />}
               title="No soft-deleted leads"
-              description="When a lead is archived from Lead Command Desk, authorized staff can request a deletion review here."
+              description="When a lead is archived from Lead Desk, authorized staff can request a deletion review here."
             />
           ) : (
             <div className="overflow-hidden rounded-[12px] border border-[var(--issm-line)] bg-white px-3 py-3">
@@ -508,7 +507,7 @@ export function AdmissionsDeletionRequestsWorkspace({
           <DataProtectionEmptyState
             icon={<Inbox className="h-8 w-8" strokeWidth={1.5} />}
             title="No soft-deleted leads"
-            description="When a lead is archived from Lead Command Desk, authorized staff can request a deletion review here."
+            description="When a lead is archived from Lead Desk, authorized staff can request a deletion review here."
           />
         ) : (
           <div className="space-y-2">

@@ -66,6 +66,6 @@ describe("admissions lead management UX upgrade contracts", () => {
     expect(work).toContain("No work items match these filters.");
     expect(work).toContain("Filter My Work");
     expect(calls).toContain("No calls have been logged yet");
-    expect(calls).toContain("Open Lead Command Desk");
+    expect(calls).toContain("Open Lead Desk");
   });
 });

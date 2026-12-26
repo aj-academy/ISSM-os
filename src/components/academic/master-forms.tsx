@@ -97,7 +97,7 @@ export function MasterForm({
             />
           ) : (
             <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
-              Programme cohorts are linked with <strong>Link programme</strong> on the Academic Years
+              Programme batches are linked with <strong>Link programme</strong> on the Academic Years
               list. Editing here updates year dates and labels only.
             </p>
           )}
@@ -119,7 +119,7 @@ export function MasterForm({
           />
           {!defaults?.id ? (
             <p className="sm:col-span-2 text-[12px] text-[var(--issm-muted)]">
-              A programme is required. Creating this year also creates the campus programme cohort used
+              A programme is required. Creating this year also creates the campus programme batch used
               for enrolment and scheduling.
             </p>
           ) : null}
@@ -204,7 +204,7 @@ export function MasterForm({
           <input type="hidden" name="batchId" value={resolvedBatchId} />
           {!resolvedBatchId ? (
             <p className="sm:col-span-2 text-[12px] text-destructive">
-              No programme cohort is linked for this academic year yet. Create the Academic Year with
+              No programme batch is linked for this academic year yet. Create the Academic Year with
               the programme selected first.
             </p>
           ) : null}

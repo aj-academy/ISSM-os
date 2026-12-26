@@ -43,7 +43,7 @@ const LIST_INTRO: Record<AssessmentWorkspaceRole, string> = {
 };
 
 function NotConfigured() {
-  return <p className="text-muted-foreground">Database is not configured.</p>;
+  return <p className="text-muted-foreground">This page cannot be loaded right now. Try again later or contact your administrator.</p>;
 }
 
 function RetryLink({ href }: { href: string }) {
@@ -279,8 +279,8 @@ export function AssessmentDetailView({
             </>
           ) : (
             <p className="rounded-md border border-[var(--issm-line)] bg-[var(--issm-surface)] px-3 py-2 text-[13px]">
-              Build questions for this draft: upload Excel/CSV, attach a PDF paper, add a Google Form, or use the
-              native builder. Save the question bank before scheduling.
+              Build questions for this draft: upload Excel/CSV, attach a PDF paper, add a Google Form, or
+              add questions in ISSM. Save the question bank before scheduling.
             </p>
           )}
           {showBuilder ? (

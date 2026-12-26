@@ -355,9 +355,6 @@ export function StudentMySelectionStatusWorkspace({
           <h1 className="text-lg font-semibold tracking-tight text-[var(--student-navy)]">
             My Placement Journey
           </h1>
-          <p className="mt-0.5 text-sm text-[var(--student-muted)]">
-            Track participation, stages, final result, and offers
-          </p>
         </div>
       </div>
       {historyCards.length > 0 ? (
@@ -365,7 +362,7 @@ export function StudentMySelectionStatusWorkspace({
           {historyCards.map((card) => (
             <StudentSurface key={card.drive_id}>
               <h2 className="text-sm font-semibold text-[var(--student-navy)]">
-                {card.company_name} — {card.job_role}
+                {card.company_name} · {card.job_role}
               </h2>
               <StudentMetaList
                 items={[
@@ -387,8 +384,8 @@ export function StudentMySelectionStatusWorkspace({
 
       {!configured ? (
         <StudentEmptyCopy
-          title="Database is not configured"
-          description="Connect Supabase before students can view published selection status."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 

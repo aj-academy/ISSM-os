@@ -95,7 +95,7 @@ describe("Academic Documents foundation", () => {
     expect(service).toContain('return "READY"');
     expect(service).toContain("register_academic_document");
     expect(service).toContain("createAuthenticatedServerClient");
-    expect(ACADEMIC_DOCUMENTS_DEFERRED_MESSAGE).toMatch(/not configured/i);
+    expect(ACADEMIC_DOCUMENTS_DEFERRED_MESSAGE).toMatch(/not available yet/i);
     expect(service).not.toMatch(/mockDocuments|fake upload success/i);
 
     const ui = read("src/components/academic-documents/documents-workspace.tsx");

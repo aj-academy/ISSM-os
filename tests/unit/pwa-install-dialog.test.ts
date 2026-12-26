@@ -185,12 +185,12 @@ describe("install dialog policy", () => {
     expect(dialog).toContain('aria-labelledby="issm-install-title"');
     expect(dialog).toContain('aria-describedby="issm-install-description"');
     expect(dialog).toContain("Install ISSM College OS");
-    expect(dialog).toContain("Your campus, one tap away.");
+    expect(dialog).not.toContain("Your campus, one tap away.");
     expect(dialog).toContain(
       "Access attendance, academics, admissions and placements directly from your home screen.",
     );
-    expect(dialog).toContain("Install App");
-    expect(dialog).toContain("Not Now");
+    expect(dialog).toContain("Install");
+    expect(dialog).toContain("Not now");
     expect(dialog).toContain('aria-label="Close"');
     expect(dialog).toContain("isDismissKey");
     expect(dialog).toContain("cycleDialogFocus");

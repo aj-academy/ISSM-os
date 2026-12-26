@@ -49,7 +49,7 @@ export type DeletionRequestListQuery = {
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -173,7 +173,7 @@ export async function createDeletionRequest(input: {
     if (isRpcMissingError(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Deletion requests are not available until the database migration is applied.",
+        "Deletion requests are not available yet. Contact your administrator.",
       );
     }
     logger.error("Deletion request create failed", { code: error.code ?? "UNKNOWN" });
@@ -217,7 +217,7 @@ export async function approveDeletionRequest(input: {
     if (isRpcMissingError(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Deletion requests are not available until the database migration is applied.",
+        "Deletion requests are not available yet. Contact your administrator.",
       );
     }
     logger.error("Deletion request approve failed", { code: error.code ?? "UNKNOWN" });
@@ -255,7 +255,7 @@ export async function rejectDeletionRequest(input: {
     if (isRpcMissingError(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Deletion requests are not available until the database migration is applied.",
+        "Deletion requests are not available yet. Contact your administrator.",
       );
     }
     logger.error("Deletion request reject failed", { code: error.code ?? "UNKNOWN" });
@@ -287,7 +287,7 @@ export async function cancelDeletionRequest(input: {
     if (isRpcMissingError(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Deletion requests are not available until the database migration is applied.",
+        "Deletion requests are not available yet. Contact your administrator.",
       );
     }
     logger.error("Deletion request cancel failed", { code: error.code ?? "UNKNOWN" });
@@ -465,7 +465,7 @@ export async function createDeletionRequestBatch(input: {
     if (isRpcMissingError(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Deletion request batches are not available until the database migration is applied.",
+        "Deletion request batches are not available yet. Contact your administrator.",
       );
     }
     logger.error("Deletion request batch create failed", { code: error.code ?? "UNKNOWN" });
@@ -588,7 +588,7 @@ export async function decideDeletionRequestBatch(input: {
     if (isRpcMissingError(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Deletion request batches are not available until the database migration is applied.",
+        "Deletion request batches are not available yet. Contact your administrator.",
       );
     }
     logger.error("Deletion request batch decide failed", { code: error.code ?? "UNKNOWN" });

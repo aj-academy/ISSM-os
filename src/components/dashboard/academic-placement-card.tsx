@@ -24,7 +24,7 @@ export function AcademicPlacementCard({
   return (
     <Card>
       <CardHeader className="space-y-1 p-4 pb-2">
-        <CardTitle className="text-base">Current academic placement</CardTitle>
+        <CardTitle className="text-base">Current programme and batch</CardTitle>
       </CardHeader>
       <CardContent className="grid gap-2 p-4 pt-0 sm:grid-cols-2">
         <p>

@@ -5,7 +5,7 @@ export type TeachingMaterialsMutationFailure = {
 };
 
 export const TEACHING_MATERIALS_SCHEMA_UNAVAILABLE_MESSAGE =
-  "Teaching Materials is not available on this environment yet. Database migration 20261215210000 must be applied before faculty can upload or students can view materials.";
+  "Teaching materials are not available yet. Contact the academic office.";
 
 export function isTeachingMaterialsSchemaMissing(error: {
   message?: string | null;

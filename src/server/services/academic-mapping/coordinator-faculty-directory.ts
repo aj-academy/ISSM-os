@@ -58,7 +58,7 @@ export async function listCoordinatorFacultyDirectory(): Promise<CoordinatorFacu
     const classPart = [row.programmeName, row.batchName, row.semesterName, row.sectionName]
       .filter((part) => part && part !== "—")
       .join(" · ");
-    current.classes.add(classPart ? `${subjectPart} — ${classPart}` : subjectPart);
+    current.classes.add(classPart ? `${subjectPart} · ${classPart}` : subjectPart);
     byFaculty.set(id, current);
   }
 

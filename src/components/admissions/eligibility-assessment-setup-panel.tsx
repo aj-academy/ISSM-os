@@ -97,7 +97,7 @@ export function EligibilityAssessmentSetupPanel({
               <option value="">Select offering</option>
               {offerings.map((offering) => (
                 <option key={offering.id} value={offering.id}>
-                  {offering.programme_code} — {offering.programme_name}
+                  {offering.programme_code} · {offering.programme_name}
                 </option>
               ))}
             </select>

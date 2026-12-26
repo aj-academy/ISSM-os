@@ -89,7 +89,7 @@ export function DataProtectionRetentionWorkspace({
       <div className="space-y-4">
         <DataProtectionEmptyState
           title="Retention governance not yet enabled"
-          description="Retention policies, legal holds, and eligibility checks stay unavailable while the rollout gate is off. Phase 1–4 features are unaffected. Physical purge is not available."
+          description="Retention is not enabled yet. Other data-protection pages are unchanged. Physical purge is not available."
         />
       </div>
     );
@@ -106,8 +106,7 @@ export function DataProtectionRetentionWorkspace({
       ) : null}
 
       <p className="m-0 text-sm text-muted-foreground">
-        Phase 5C adds dual-control hold release and DB mutation latch safety. Hold release
-        requires an independent approver. Physical purge is not available.
+        Hold release needs a second approver. Physical purge is not available.
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -209,7 +208,7 @@ function ReportingPanel({ report }: { report: GovernanceReport | null }) {
     return (
       <DataProtectionEmptyState
         title="Governance report unavailable"
-        description="Reporting requires Phase 5B SQL. Fail closed until the migration is applied. Physical purge is not available."
+        description="The retention report could not be loaded. Physical purge is not available."
       />
     );
   }
@@ -219,7 +218,7 @@ function ReportingPanel({ report }: { report: GovernanceReport | null }) {
         title="Governance report unavailable"
         description={
           report.message ||
-          "Reporting could not be loaded. Fail closed until database dependencies are installed."
+          "The retention report could not be loaded."
         }
       />
     );

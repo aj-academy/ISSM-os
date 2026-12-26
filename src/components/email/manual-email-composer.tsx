@@ -114,7 +114,7 @@ function ManualEmailComposerSession({
         description="Custom compose is not enabled for your role."
       >
         <p className="text-sm text-[var(--issm-muted)]">
-          Ask an Admissions Lead Ops manager for the write_custom communication grant.
+          Ask a Lead Desk manager for custom email access.
         </p>
         <div className="mt-4 flex justify-end">
           <Button type="button" variant="outline" onClick={onClose}>
@@ -295,9 +295,8 @@ function ManualEmailComposerSession({
           </AdmissionsField>
         ) : null}
         <p className="text-xs text-[var(--issm-muted)]">
-          Attachments: disabled for release until verified malware scan/quarantine is online
-          (ISSM_EMAIL_ATTACHMENTS_ENABLED). Sender identity is the institution/provider From
-          address — spoofing is not allowed.
+          Attachments stay disabled until a verified malware scan is available. Sender identity is
+          the institution From address. Spoofing is not allowed.
           {!canQueueSend
             ? moduleCode === "ADMISSIONS"
               ? " Queueing Send requires a linked Admissions lead or application record."

@@ -47,7 +47,7 @@ const ELIGIBLE_ROLE_CODES = ASSIGNMENT_ELIGIBLE_ROLE_CODES;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -213,7 +213,7 @@ function mapProgrammeRuleRow(
     ...(rest as AdmissionLeadAssignmentProgrammeRuleListItem),
     programme_code: programme?.code ?? offeringProgramme?.code ?? null,
     programme_name: programme?.name ?? offeringProgramme?.name ?? null,
-    offering_label: offeringProgramme ? `${offeringProgramme.code} — ${offeringProgramme.name}` : null,
+    offering_label: offeringProgramme ? `${offeringProgramme.code} · ${offeringProgramme.name}` : null,
     assignee_name: assignee?.full_name ?? null,
     assignee_email: assignee?.email ?? null,
   };

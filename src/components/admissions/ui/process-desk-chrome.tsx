@@ -20,7 +20,7 @@ export function AdmissionsProcessDeskChrome({
         <div className="flex flex-wrap items-center justify-end gap-2">
           {actions}
           <AdmissionsBackButton
-            label="Back To previous page"
+            label="Back"
             fallbackHref={fallbackHref}
             compactOnMobile={false}
             className="border-0 bg-transparent text-[var(--issm-ink)] shadow-none hover:bg-transparent [&_svg]:text-[#c93656]"

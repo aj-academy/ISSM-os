@@ -24,8 +24,8 @@ export default async function AdmissionsMetTestDetailPage({
       <>
         <ShellPageChrome pageTitle="MET test" />
         <AdmissionsErrorState
-          title="Database is not configured"
-          description="Connect Supabase before editing MET tests."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       </>
     );

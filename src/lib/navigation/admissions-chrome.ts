@@ -16,8 +16,7 @@ const ROUTE_CHROME: Array<{
   {
     match: /^\/admissions\/dashboard\/?$/,
     chrome: {
-      pageTitle: "Admissions",
-      pageSubtitle: "Command Center",
+      pageTitle: "Admissions Dashboard",
       sidebarCurrent: "dashboard",
     },
   },
@@ -45,7 +44,7 @@ const ROUTE_CHROME: Array<{
     match: /^\/admissions\/whatsapp(\/|$)/,
     chrome: {
       pageTitle: "WhatsApp Campaigns",
-      pageSubtitle: "Optional Lead Ops Cloud API inbox",
+      pageSubtitle: "Lead Desk WhatsApp inbox",
       sidebarCurrent: "whatsapp-campaigns",
     },
   },

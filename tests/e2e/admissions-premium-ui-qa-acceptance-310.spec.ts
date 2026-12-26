@@ -36,7 +36,7 @@ test.describe("PR #310 acceptance — QA authenticated smoke", () => {
   test.skip(!isQa || isProd, "QA project required; production refused");
   test.setTimeout(420_000);
 
-  test("GSA reaches Admissions Command Center", async ({ browser }) => {
+  test("GSA reaches Admissions Dashboard", async ({ browser }) => {
     test.skip(!ready("QA_GSA_EMAIL", "QA_GSA_PASSWORD"), "QA_GSA credentials not usable");
     const { email, password } = envCred(["QA_GSA_EMAIL"], ["QA_GSA_PASSWORD"]);
     const { context, page } = await fresh(browser);

@@ -21,6 +21,7 @@ import {
   retryCommunicationJobAction,
   type AdmissionsCommunicationsActionResult,
 } from "@/server/actions/admissions-communications";
+import { staffDeliveryErrorText } from "@/lib/admissions/staff-delivery-error";
 import type {
   WhatsAppOpsAlertView,
   WhatsAppOpsDashboardView,
@@ -83,8 +84,8 @@ export function WhatsAppOpsWorkspace({
   return (
     <div className="space-y-5">
       <AdmissionsSectionCard
-        title="Live kill switch"
-        description="Uses the existing channel live_enabled flag. Enabling live from this screen is blocked."
+        title="Live sending"
+        description="Live sending can be turned off from this screen. Turning it on is blocked here."
       >
         <div className="flex flex-wrap items-center gap-3">
           <AdmissionsStatusBadge
@@ -133,7 +134,7 @@ export function WhatsAppOpsWorkspace({
 
       <AdmissionsSectionCard
         title="Operational alerts"
-        description="In-app Lead Ops alerts. No Meta or student message content. Email alerts are not sent from this screen."
+        description="In-app Lead Desk alerts. Student message content is not shown here. Email alerts are not sent from this screen."
       >
         {dashboard.alerts.length === 0 ? (
           <p className="m-0 text-sm text-[var(--issm-muted)]">No open alerts.</p>
@@ -281,7 +282,7 @@ function KillSwitchForm({ liveEnabled }: { liveEnabled: boolean }) {
   return (
     <form data-issm-confirm="save" action={action} className="flex flex-wrap items-center gap-2">
       <Button type="submit" size="sm" variant="outline" disabled={pending || !liveEnabled}>
-        {pending ? "Updating…" : liveEnabled ? "Force kill switch OFF" : "Confirm kill switch OFF"}
+        {pending ? "Updating…" : liveEnabled ? "Turn live sending off" : "Confirm live sending off"}
       </Button>
       {result ? (
         <span
@@ -361,12 +362,7 @@ function JobRow({ job }: { job: WhatsAppOpsJobView }) {
       <td className="py-2 pr-3 text-[12px]">{job.bucket}</td>
       <td className="py-2 pr-3 tabular-nums text-[12px]">{job.attempt_count}</td>
       <td className="py-2 pr-3 text-[12px] text-[var(--issm-muted)]">
-        {job.last_error_category ?? "—"}
-        {job.last_error_message ? (
-          <div className="max-w-[220px] truncate" title={job.last_error_message}>
-            {job.last_error_message}
-          </div>
-        ) : null}
+        {staffDeliveryErrorText(job.last_error_category, job.last_error_message) ?? "—"}
       </td>
       <td className="py-2">
         <div className="flex flex-wrap gap-2">

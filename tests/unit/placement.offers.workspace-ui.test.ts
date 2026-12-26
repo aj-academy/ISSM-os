@@ -201,7 +201,7 @@ describe("placement offers staff workspace UI (Phase 10 Step 2)", () => {
 
   it("provides loading/empty/error states", () => {
     const workspace = read(workspacePath);
-    expect(workspace).toContain("Database is not configured");
+    expect(workspace).toContain("This page is unavailable");
     expect(workspace).toContain("Could not load offers");
     expect(workspace).toContain("No offers yet");
     expect(workspace).toContain("No offers match");

@@ -337,10 +337,10 @@ export function DataProtectionTrashWorkspace({
           }
           description={
             trashTrulyEmpty
-              ? "There are currently no soft-deleted records in supported trash. Phase 3 recovery covers Admissions leads only."
+              ? "There are currently no deleted records in supported trash."
               : emptyBecauseFilters
                 ? "Nothing matches the current search or filters. Adjust Filters or clear them to see supported trash again."
-                : "Soft-deleted records that match this module and status will appear here."
+                : "Deleted records that match this module and status will appear here."
           }
           action={
             hasAnyListFilters ? (
@@ -543,7 +543,7 @@ export function DataProtectionTrashWorkspace({
       {coverageOpen ? (
         <AcademicDialog
           title="Module coverage"
-          description="Phase 3 exposes only record types with proven soft-delete and restore evidence."
+          description="Recovery is available only for record types that currently support delete and restore."
           size="md"
           onClose={() => setCoverageOpen(false)}
           footer={

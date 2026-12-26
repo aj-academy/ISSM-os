@@ -38,7 +38,7 @@ export async function ensureDefaultAdmissionsTemplates(
   institutionId: string,
 ): Promise<EnsureDefaultTemplatesResult> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   const ctx = await requireAdmissionsLeadOpsManager();
   const scopedInstitutionId = resolveInstitutionId(ctx.session.user.institution_id, institutionId);
@@ -118,7 +118,7 @@ export async function ensureDiagnosticEmailTemplate(
   institutionId: string,
 ): Promise<EnsureDiagnosticTemplateResult> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   const ctx = await requireAdmissionsLeadOpsManager();
   const scopedInstitutionId = resolveInstitutionId(ctx.session.user.institution_id, institutionId);

@@ -115,7 +115,7 @@ describe("admin drive journey presentation", () => {
         isFurthestConfiguredRound: true,
       },
     );
-    expect(present.steps).toContain("Technical Round — Progressed");
+    expect(present.steps).toContain("Technical Round · Progressed");
     expect(present.steps).toContain("Present");
     expect(present.current).toBe("No offer yet");
 

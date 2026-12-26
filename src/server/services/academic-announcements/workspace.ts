@@ -54,7 +54,7 @@ async function loadAnnouncementScopeOptions(
     ...(programmes.data ?? []).map((row) => ({
       audience: "PROGRAMME" as const,
       id: String(row.id),
-      label: `${row.code} — ${row.name}`,
+      label: `${row.code} · ${row.name}`,
     })),
     ...(batches.data ?? []).map((row) => ({
       audience: "BATCH" as const,

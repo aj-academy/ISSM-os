@@ -242,7 +242,7 @@ describe("campus foundation security", () => {
     expect(invite).toContain("Campus is required for a module admin.");
     expect(platform).toContain("p_campus_id: input.campusId");
     expect(platform).toContain("Campus Not Assigned".replace("Campus Not Assigned", "campus_name"));
-    expect(usersUi).toContain("Campus Not Assigned");
+    expect(usersUi).toContain("No campus assigned");
     expect(usersUi).toContain("All campuses");
   });
 
@@ -305,9 +305,9 @@ describe("campus foundation security", () => {
     expect(placementUi).toContain("Campus is assigned automatically from your campus.");
     expect(inviteUi).toContain("Campus");
     expect(adminsUi).toContain(
-      "Select every campus this user may access. This changes USER ACCESS only. It does NOT transfer students or historical records.",
+      "Select every campus this user may access. This changes campus access only. It does not transfer students or historical records.",
     );
-    expect(adminsUi).toContain("Campus Not Assigned");
+    expect(adminsUi).toContain("No campus assigned");
   });
 
   it("keeps UUID helpers, ISSM-only seed, module grants, and the legacy admin signature fail-closed", () => {

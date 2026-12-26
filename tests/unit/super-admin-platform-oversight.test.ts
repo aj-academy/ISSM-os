@@ -37,7 +37,7 @@ describe("Super Admin — platform oversight IA and gates", () => {
       "Platform",
       "Data View",
       "Governance",
-      "HR (Demo)",
+      "HR",
       "Storage",
       "Data Protection",
     ]);
@@ -64,7 +64,7 @@ describe("Super Admin — platform oversight IA and gates", () => {
     expect(links.find((l) => l.key === "hr")).toMatchObject({
       href: "/super-admin/hr",
       label: "HR / Biometric",
-      group: "HR (Demo)",
+      group: "HR",
     });
     expect(links.some((l) => l.key === "modules")).toBe(false);
     expect(links.some((l) => l.key === "module-access")).toBe(false);

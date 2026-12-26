@@ -12,7 +12,7 @@ import { AppError } from "@/lib/errors/app-error";
  */
 export const createAuthenticatedServerClient = cache(async () => {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Authentication is not configured.");
+    throw new AppError("INTERNAL_ERROR", "Sign-in is temporarily unavailable. Please try again shortly.");
   }
 
   assertPublicSupabaseDeploymentIsolationFromEnv();

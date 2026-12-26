@@ -560,7 +560,7 @@ export function MarksWorkspaceView({
           <ul className="mt-2 space-y-1 text-[13px]">
             {corrections.map((item) => (
               <li key={item.id}>
-                <span data-correction-status={item.status}>{item.status}</span> — {item.reason}
+                <span data-correction-status={item.status}>{item.status}</span>: {item.reason}
               </li>
             ))}
           </ul>

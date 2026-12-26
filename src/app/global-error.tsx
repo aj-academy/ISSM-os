@@ -33,7 +33,7 @@ export default function GlobalError({
           >
             <h1 style={{ margin: 0, fontSize: 24 }}>Unable to load page</h1>
             <p style={{ marginTop: 12, color: "#687386", lineHeight: 1.5 }}>
-              The application encountered a loading error. Please retry. Your account access was not affected.
+              This page could not be loaded. Please try again.
             </p>
             {reference ? (
               <p style={{ marginTop: 8, color: "#687386", fontSize: 12 }}>Reference {reference}</p>

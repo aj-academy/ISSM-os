@@ -429,7 +429,7 @@ export function AdmissionsNotificationsHistory({
               className="h-9 text-xs text-[var(--issm-muted)] hover:text-[var(--issm-ink)]"
             >
               <X className="mr-1 h-3.5 w-3.5" />
-              Clear Filters
+              Clear filters
             </Button>
           ) : null}
 
@@ -488,7 +488,7 @@ export function AdmissionsNotificationsHistory({
                 className="mt-3"
                 onClick={handleClearFilters}
               >
-                Clear Filters
+                Clear filters
               </Button>
             ) : null}
           </div>

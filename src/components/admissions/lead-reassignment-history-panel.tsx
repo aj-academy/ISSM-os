@@ -322,7 +322,7 @@ export function LeadReassignmentHistoryPanel({
               <option value="">All programmes</option>
               {filterOptions.programmes.map((prog) => (
                 <option key={prog.id} value={prog.id}>
-                  {prog.code} — {prog.name}
+                  {prog.code} · {prog.name}
                 </option>
               ))}
             </select>

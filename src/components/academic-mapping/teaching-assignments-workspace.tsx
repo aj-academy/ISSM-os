@@ -318,7 +318,7 @@ export function TeachingAssignmentsWorkspace({
           </p>
         ) : null}
         {!configured ? (
-          <p className="text-[13px] text-muted-foreground">Database is not configured.</p>
+          <p className="text-[13px] text-muted-foreground">This page cannot be loaded right now. Try again later or contact your administrator.</p>
         ) : classContext ? (
           <SubjectAllocationGrid
             context={classContext}
@@ -342,9 +342,9 @@ export function TeachingAssignmentsWorkspace({
 
       {!configured ? (
         <div className="rounded-md border border-[var(--issm-line)] bg-white p-4" data-error-state>
-          <p className="font-semibold">Database is not configured</p>
+          <p className="font-semibold">This page is unavailable</p>
           <p className="mt-1 text-muted-foreground">
-            Teaching assignments are security data. Connect Supabase before creating them.
+            This page cannot be loaded right now. Try again later or contact your administrator.
           </p>
         </div>
       ) : null}

@@ -46,7 +46,7 @@ describe("admissions UI and routing", () => {
     expect(workspace).not.toContain("createUser");
     expect(workspace).not.toContain("inviteUserByEmail");
     expect(workspace).toContain("inviteAdmissionsStaffAction");
-    expect(workspace).toContain("+ Add Staff");
+    expect(workspace).toContain("Add staff");
     expect(workspace).not.toContain("ACADEMICS");
     expect(workspace).not.toContain("PLACEMENTS");
     expect(workspace).toContain("Change Admissions Role");

@@ -62,8 +62,8 @@ describe("Academics staff invitation + access flow", () => {
     expect(actions).toContain("Academics access assigned successfully.");
     expect(actions).not.toContain("Email sent successfully");
     expect(wizard).not.toContain("Email sent successfully");
-    expect(wizard).toContain("Supabase Auth will attempt to send a password-setup invitation");
-    expect(wizard).toContain("does not claim the message reached the inbox");
+    expect(wizard).toContain("A password-setup invitation will be sent to this email");
+    expect(wizard).toContain("does not confirm that the message reached the inbox");
     expect(wizard).not.toContain("when mail delivery");
     expect(wizard).not.toContain("later ISSM mail integration");
     expect(workspace).toContain("Copy Setup Link is not available");

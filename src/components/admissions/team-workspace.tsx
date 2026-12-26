@@ -270,7 +270,7 @@ export function AdmissionsTeamWorkspace({
               <a href="/admissions/settings/communication-permissions">Communication permissions</a>
             </Button>
             <Button type="button" disabled={!configured} onClick={openAddStaff}>
-              + Add Staff
+              Add staff
             </Button>
           </div>
         }
@@ -278,8 +278,8 @@ export function AdmissionsTeamWorkspace({
 
       {!configured ? (
         <AdmissionsEmptyState
-          title="Database is not configured"
-          description="Team Access is ready in code. Connect the development Supabase project and apply the Admissions access foundation migration before assigning roles."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 
@@ -326,7 +326,7 @@ export function AdmissionsTeamWorkspace({
         {configured && eligibleUsers.length === 0 ? (
           <AdmissionsEmptyState
             title="No eligible users available"
-            description="Invite a new staff member with Add Staff, or they already have an Admissions membership."
+            description="Invite a new staff member with Add staff, or they already have an Admissions membership."
           />
         ) : (
           <form data-issm-confirm="save"
@@ -455,10 +455,10 @@ export function AdmissionsTeamWorkspace({
           {configured && rows.length === 0 && !loadError && !hasActiveFilters ? (
             <AdmissionsEmptyState
               title="No Admissions team members found."
-              description="Invite staff with Add Staff to grant Admissions access for this institution."
+              description="Invite staff with Add staff to grant Admissions access for this institution."
               action={
                 <Button type="button" disabled={!configured} onClick={openAddStaff}>
-                  + Add Staff
+                  Add staff
                 </Button>
               }
             />
@@ -470,7 +470,7 @@ export function AdmissionsTeamWorkspace({
               description="Clear search or status to see the full Admissions team."
               action={
                 <Button asChild variant="secondary" size="sm">
-                  <Link href={hrefFor({ page: 1, search: "", status: "ALL" })}>Clear Filters</Link>
+                  <Link href={hrefFor({ page: 1, search: "", status: "ALL" })}>Clear filters</Link>
                 </Button>
               }
             />
@@ -788,7 +788,7 @@ function AddStaffInviteSession({
     <AdmissionsModal
       open
       onClose={invitePending ? () => undefined : onClose}
-      title="Add Staff"
+      title="Add staff"
       description="Enter the staff member's details and select their role. They will receive an email to set up their password."
       size="sm"
       className="sm:max-w-md"

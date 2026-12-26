@@ -43,7 +43,7 @@ type Row = Record<string, unknown>;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -190,7 +190,7 @@ async function resolveUnlinkedStudentIdentity(input: {
   if (!isServiceRoleConfigured()) {
     throw new AppError(
       "INTERNAL_ERROR",
-      "User provisioning requires a configured development Supabase project.",
+      "Staff invitations are temporarily unavailable. Try again later or contact your administrator.",
     );
   }
   const supabase = createServiceRoleClient();

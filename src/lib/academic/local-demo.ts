@@ -14,6 +14,7 @@ export { LOCAL_DEMO_BANNER } from "@/lib/academic/marks-demo-board-public";
  */
 export function isLocalDemoPreviewEnabled(): boolean {
   if (process.env.NODE_ENV === "production") return false;
+  if (process.env.VERCEL_ENV === "production") return false;
   if (process.env.ISSM_LOCAL_DEMO === "1") return true;
   return isLocalhostAppUrl();
 }

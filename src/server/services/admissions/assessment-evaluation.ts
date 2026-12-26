@@ -30,7 +30,7 @@ function mapEvaluationError(error: { message?: string; code?: string }): never {
   if (/function|schema cache|does not exist/i.test(message)) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Evaluation is not available until the assessment migration is applied.",
+      "Evaluation is not available yet. Contact your administrator.",
     );
   }
   if (/finalized score is locked|finalized marks are locked/i.test(message)) {

@@ -39,7 +39,7 @@ function deploymentShaFromEnv(): string | null {
  */
 export async function getWhatsAppQaDiagnosticRuntimeStatus(): Promise<WhatsAppQaDiagnosticRuntimeStatus> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 
   const env = getServerEnv();

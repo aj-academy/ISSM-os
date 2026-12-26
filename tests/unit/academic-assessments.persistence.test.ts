@@ -52,8 +52,8 @@ describe("Assessment row mapping", () => {
       title: "Unit Test 1",
       assessmentType: "INTERNAL_TEST",
       status: "SCHEDULED",
-      subjectLabel: "CS101 — Programming",
-      programmeLabel: "BCA — Computer Applications",
+      subjectLabel: "CS101 · Programming",
+      programmeLabel: "BCA · Computer Applications",
       maximumMarks: 25.5,
       studentVisibleAt: sampleRow.student_visible_at,
     });
@@ -66,7 +66,7 @@ describe("Assessment row mapping", () => {
     expect(toAssessmentListItem({ ...sampleRow, status: "PUBLISHED" })).toBeNull();
     expect(mapAcademicAssessmentRow({ ...sampleRow, assessment_type: "ESSAY" })).toBeNull();
     const student = toStudentAssessmentRecord(sampleRow);
-    expect(student?.subjectLabel).toBe("CS101 — Programming");
+    expect(student?.subjectLabel).toBe("CS101 · Programming");
     expect(student?.status).toBe("SCHEDULED");
   });
 

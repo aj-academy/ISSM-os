@@ -102,7 +102,7 @@ export type LeadChannelOpenKind = "PHONE" | "EMAIL" | "WHATSAPP";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -253,9 +253,9 @@ function mapLeadRow(row: Record<string, unknown>): AdmissionLeadListItem {
     programme_code: programme?.code ?? offeringProgramme?.code ?? null,
     programme_name: programme?.name ?? offeringProgramme?.name ?? null,
     offering_label: offeringProgramme
-      ? `${offeringProgramme.code} — ${offeringProgramme.name}`
+      ? `${offeringProgramme.code} · ${offeringProgramme.name}`
       : programme
-        ? `${programme.code} — ${programme.name}`
+        ? `${programme.code} · ${programme.name}`
         : null,
     assigned_to_name: assignee?.full_name ?? null,
     assigned_to_email: assignee?.email ?? null,
@@ -2455,7 +2455,7 @@ function writeQueueCountCache(key: string, counts: LeadQueueCountTotals): LeadQu
   return counts;
 }
 
-/** Compact queue totals for Lead Command Desk summary cards. */
+/** Compact queue totals for Lead Desk summary cards. */
 export async function countLeadQueues(
   drillDown?: {
     leadIds: string[];

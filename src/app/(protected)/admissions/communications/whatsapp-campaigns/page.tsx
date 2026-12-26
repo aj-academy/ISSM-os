@@ -40,7 +40,7 @@ const TABS = [
   { id: "compose", label: "Compose" },
   { id: "recipients", label: "Recipients" },
   { id: "templates", label: "Templates" },
-  { id: "history", label: "Delivery reports" },
+  { id: "history", label: "History" },
   { id: "settings", label: "Connection settings" },
 ] as const;
 
@@ -55,11 +55,11 @@ export default async function AdmissionsWhatsAppCampaignsPage({
       <>
         <ShellPageChrome
           pageTitle="WhatsApp Campaigns"
-          pageSubtitle="Lead Ops optional Cloud API inbox"
+          pageSubtitle="Lead Desk WhatsApp inbox"
         />
         <div className="rounded-xl border border-[var(--issm-line)] bg-[var(--issm-surface)] p-6 text-sm text-[var(--issm-muted)]">
           <p className="m-0 font-medium text-[var(--issm-ink)]">
-            WhatsApp inbox is restricted to Admissions Lead Ops.
+            WhatsApp inbox is restricted to Lead Desk.
           </p>
           <p className="mt-2 m-0">
             For student chats, open WhatsApp from the Lead Desk or Lead Profile (external
@@ -144,19 +144,15 @@ export default async function AdmissionsWhatsAppCampaignsPage({
         : "WhatsApp campaigns could not be loaded.";
     }
   } else {
-    loadError = "Database is not configured.";
+    loadError = "This page cannot be loaded right now. Try again later or contact your administrator.";
   }
 
   return (
     <>
-      <ShellPageChrome
-        pageTitle="WhatsApp Campaigns"
-        pageSubtitle="Official Meta Cloud API inbox, templates, and delivery reports"
-      />
+      <ShellPageChrome pageTitle="WhatsApp Campaigns" />
       <CommunicationsShell>
         <AdmissionsPageHeader
           title="WhatsApp Campaigns"
-          description="WhatsApp inbox, approved templates, campaigns, delivery reports, and connection settings."
           leading={<MessageCircle className="size-5 text-[var(--issm-brand)]" aria-hidden />}
         />
         <CommunicationsSectionNav
@@ -168,8 +164,8 @@ export default async function AdmissionsWhatsAppCampaignsPage({
         />
         {!configured ? (
           <AdmissionsEmptyState
-            title="Database is not configured"
-            description="Connect Supabase before viewing WhatsApp campaigns."
+            title="This page is unavailable"
+            description="This page cannot be loaded right now. Try again later or contact your administrator."
           />
         ) : (
           <>

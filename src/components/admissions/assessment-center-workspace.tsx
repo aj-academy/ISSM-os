@@ -369,7 +369,7 @@ export function AssessmentCenterWorkspace({
             content: (
               <AdmissionsSectionCard
                 title="Interview assessments"
-                description="Scheduling, panels, and evaluations already live in Interviews. This center does not replace them."
+                description="Schedule and evaluate interviews from Interviews."
               >
                 <Button asChild size="sm">
                   <Link href="/admissions/interviews">Open interviews</Link>
@@ -418,9 +418,9 @@ export function AssessmentCenterWorkspace({
 }
 
 const HTML_SCHEMA_WARNING =
-  "This HTML assessment cannot be saved on this database yet. The assessment center columns are missing. Nothing has been saved.";
+  "This HTML assessment cannot be saved yet. Nothing has been saved. Contact your administrator.";
 const CODE_MIGRATION_WARNING =
-  "Assessment codes cannot be assigned until the assessment code migration is applied. Nothing has been saved.";
+  "Assessment codes cannot be assigned yet. Nothing has been saved. Contact your administrator.";
 
 type AssessmentMethod = "NATIVE" | "HTML";
 
@@ -700,7 +700,7 @@ function CreateAssessmentWizard({
         <div className="space-y-4">
           <div className="grid gap-4 md:grid-cols-2">
             <MethodCard
-              title="Native Assessment"
+              title="In-app questions"
               description="Create MCQ, logical reasoning, and descriptive tests"
               selected={method === "NATIVE"}
               icon={<ListChecks aria-hidden className="h-6 w-6" />}
@@ -738,7 +738,7 @@ function CreateAssessmentWizard({
         </div>
       ) : (
         <AdmissionsSectionCard
-          title={method === "HTML" ? "Custom HTML Assessment" : "Native Assessment"}
+          title={method === "HTML" ? "Custom HTML Assessment" : "In-app questions"}
           description="Programme and intake stay on the applicant file. Assign this assessment after it is published."
         >
           <form data-issm-confirm="save"

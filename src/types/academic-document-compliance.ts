@@ -79,7 +79,7 @@ export const ACADEMIC_COMPLIANCE_SUBMISSION_STATUS_LABELS: Record<
   UPLOADED: "Uploaded",
   UNDER_REVIEW: "Under review",
   VERIFIED: "Verified",
-  REJECTED: "Rejected — resubmission required",
+  REJECTED: "Rejected: resubmission required",
   CORRECTION_REQUIRED: "Correction required",
 };
 
@@ -119,7 +119,7 @@ export const ACADEMIC_COMPLIANCE_CHECKLIST_STATUS_LABELS: Record<
   MISSING: "Missing",
   PENDING: "Pending Review",
   VERIFIED: "Verified",
-  REJECTED: "Rejected – Resubmission Required",
+  REJECTED: "Rejected: resubmission required",
   CORRECTION_REQUIRED: "Correction Required",
   OVERDUE: "Overdue",
 };

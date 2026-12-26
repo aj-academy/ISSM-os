@@ -282,7 +282,7 @@ async function dispatchExistingPlatformSetupEmail(input: {
   });
   if (error) {
     logger.error("GSA existing-account setup email failed", { code: error.code ?? "auth_email" });
-    throw new AppError("INTERNAL_ERROR", "Account setup email could not be sent. Check Supabase Auth SMTP and use Resend Invitation.");
+    throw new AppError("INTERNAL_ERROR", "Account setup email could not be sent. Use Resend Invitation.");
   }
   return "INVITE_SENT";
 }
@@ -389,7 +389,7 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
   if (!isServiceRoleConfigured()) {
     throw new AppError(
       "INTERNAL_ERROR",
-      "User provisioning requires a configured development Supabase project.",
+      "Staff invitations are temporarily unavailable. Try again later or contact your administrator.",
     );
   }
 
@@ -543,7 +543,7 @@ export async function invitePlatformUser(input: PlatformInviteInput): Promise<Pl
   );
   const message = partial
     ? `${baseMessage} Partial failure: ${failedModules
-        .map((item) => `${moduleAccessLabel(item.module)} (${item.stage}) — ${item.message}`)
+        .map((item) => `${moduleAccessLabel(item.module)} (${item.stage}): ${item.message}`)
         .join("; ")}.`
     : invitationError ? `${baseMessage} Email problem: ${invitationError}` : baseMessage;
 

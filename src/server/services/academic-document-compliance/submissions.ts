@@ -484,7 +484,7 @@ export async function listAcademicDocumentVerificationQueue(
       items: [],
       total: 0,
       persistence: "NOT_CONFIGURED",
-      message: "Document compliance is unavailable until Supabase is configured.",
+      message: "Documents cannot be shown right now. Try again later.",
     };
   }
 
@@ -593,7 +593,7 @@ export async function listAcademicDocumentComplianceTracker(
       items: [],
       total: 0,
       persistence: "NOT_CONFIGURED",
-      message: "Document compliance is unavailable until Supabase is configured.",
+      message: "Documents cannot be shown right now. Try again later.",
     };
   }
 
@@ -708,7 +708,7 @@ export async function listStudentComplianceChecklist(
       items: [],
       total: 0,
       persistence: "NOT_CONFIGURED",
-      message: "Document compliance is unavailable until Supabase is configured.",
+      message: "Documents cannot be shown right now. Try again later.",
     };
   }
 

@@ -302,8 +302,8 @@ export function OffersJoiningWorkspace({
   if (!configured) {
     return (
       <PlacementEmptyState
-        title="Database not configured"
-        description="Configure Supabase to manage Offers & Joining."
+        title="This page is unavailable"
+        description="This page cannot be loaded right now. Try again later or contact your administrator."
       />
     );
   }
@@ -530,7 +530,7 @@ export function OffersJoiningWorkspace({
 
       {selected ? (
         <PlacementModal
-          title={`Manage — ${selected.full_name}`}
+          title={`Manage: ${selected.full_name}`}
           description={`${selected.company_name} · ${selected.drive_title}`}
           onClose={() => setSelectedId(null)}
           size="xl"

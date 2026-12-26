@@ -98,8 +98,8 @@ export default async function AdmissionsWhatsAppAutomationPage({
         />
         {!configured ? (
           <AdmissionsEmptyState
-            title="Database is not configured"
-            description="Connect Supabase before managing WhatsApp automation."
+            title="This page is unavailable"
+            description="This page cannot be loaded right now. Try again later or contact your administrator."
           />
         ) : (
           <>

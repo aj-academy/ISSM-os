@@ -178,7 +178,7 @@ export function AdmissionsApplicationFormsWorkspace({
       />
 
       {!configured ? (
-        <AdmissionsErrorState title="Database is not configured" description="Connect Supabase before managing forms." />
+        <AdmissionsErrorState title="This page is unavailable" description="This page cannot be loaded right now. Try again later or contact your administrator." />
       ) : null}
       {loadError ? <AdmissionsErrorState title="Unable to load forms" description={loadError} /> : null}
       {notice ? <p className="m-0 text-[12px] text-[var(--issm-muted)]">{notice}</p> : null}

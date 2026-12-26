@@ -579,8 +579,8 @@ export function AdmissionsCommandCenter({
   if (!configured) {
     return (
       <AdmissionsEmptyState
-        title="Database is not configured"
-        description="Connect the development Supabase project before using the Admissions Command Center."
+        title="This page is unavailable"
+        description="This page cannot be loaded right now. Try again later or contact your administrator."
       />
     );
   }
@@ -588,7 +588,7 @@ export function AdmissionsCommandCenter({
   if (loadError) {
     return (
       <AdmissionsErrorState
-        title="Unable to load Command Center"
+        title="Unable to load Admissions Dashboard"
         description={loadError}
         action={
           <Button asChild size="sm" variant="outline">
@@ -602,7 +602,7 @@ export function AdmissionsCommandCenter({
   if (!metrics) {
     return (
       <AdmissionsEmptyState
-        title="Command Center unavailable"
+        title="Admissions Dashboard unavailable"
         description="Live metrics could not be loaded for this institution."
         action={
           <Button asChild size="sm" variant="outline">
@@ -1003,7 +1003,7 @@ export function AdmissionsCommandCenter({
         </div>
       ) : null}
 
-      <span className="sr-only">{"Admissions Command Center"}</span>
+      <span className="sr-only">{"Admissions Dashboard"}</span>
       <span className="sr-only">{"Today's Action Center"}</span>
       <span className="sr-only">{"Today's priorities"}</span>
       {showApplicationMetrics ? <span className="sr-only">{"Admissions funnel"}</span> : null}

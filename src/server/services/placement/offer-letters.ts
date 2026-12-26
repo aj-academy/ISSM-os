@@ -21,7 +21,7 @@ import type { PlacementOfferLetterDocument } from "@/types/placement";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -315,7 +315,7 @@ export async function markPlacementOfferLetterReceived(
         logger.error("Offer letter: could not mark received", { code: updateError.code });
         throw new AppError(
           "INTERNAL_ERROR",
-          "Offer letter receipt could not be recorded. Confirm the letter migration is applied.",
+          "Offer letter receipt could not be recorded. Try again or contact your administrator.",
         );
       }
       return { receivedAt: now };

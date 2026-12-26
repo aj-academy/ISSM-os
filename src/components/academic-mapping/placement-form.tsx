@@ -321,8 +321,8 @@ export function AssignmentForm({
         ok: false,
         message:
           batches.length === 0
-            ? "No programme cohort is linked to this Academic Year. Create it in Academic Setup first."
-            : "Multiple cohorts match this Academic Year. Select the correct cohort before saving.",
+            ? "No programme batch is linked to this Academic Year. Create it in Academic Setup first."
+            : "Multiple batches match this Academic Year. Select the correct batch before saving.",
       });
       setPending(false);
       return;
@@ -430,7 +430,7 @@ export function AssignmentForm({
       ) : (
         <CascadingSelect
           name="batchId"
-          label="Programme cohort"
+          label="Programme batch"
           options={batches}
           value={batchId}
           onChange={(next) => {
@@ -444,14 +444,14 @@ export function AssignmentForm({
               : !academicYearId
                 ? "Select an academic year first"
                 : batches.length === 0
-                  ? "No cohort linked for this academic year"
-                  : "Select cohort…"
+                  ? "No batch linked for this academic year"
+                  : "Select batch…"
           }
         />
       )}
       {programmeId && academicYearId && batches.length === 0 ? (
         <p className="sm:col-span-2 text-[12px] text-destructive">
-          No programme cohort is linked to this Academic Year on the active campus. Create the
+          No programme batch is linked to this Academic Year on the active campus. Create the
           Academic Year with this programme in Academic Setup first.
         </p>
       ) : null}

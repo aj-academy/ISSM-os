@@ -71,7 +71,7 @@ function textOrNull(value: unknown): string | null {
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -336,7 +336,7 @@ async function loadEnrolments(
 
     const academicYearLabel = academicYear
       ? academicYear.code && academicYear.name
-        ? `${academicYear.code} — ${academicYear.name}`
+        ? `${academicYear.code} · ${academicYear.name}`
         : academicYear.name ?? academicYear.code
       : null;
 
@@ -893,7 +893,7 @@ async function loadStudentActivity(
     actorRole: textOrNull(row.actor_role),
     reason: textOrNull(row.reason),
     summary: row.reason
-      ? `${formatAcademicActivityAction(String(row.action))} — ${String(row.reason)}`
+      ? `${formatAcademicActivityAction(String(row.action))} · ${String(row.reason)}`
       : formatAcademicActivityAction(String(row.action)),
   }));
 }
@@ -1073,7 +1073,7 @@ async function loadCampusScopedAcademicOptions(
   const yearLabelById = new Map(
     excludeHiddenIds(years.data ?? [], hidden.ACADEMIC_YEAR).map((row) => [
       row.id,
-      `${row.code} — ${row.name}`,
+      `${row.code} · ${row.name}`,
     ]),
   );
   const batchYearById = new Map(
@@ -1085,11 +1085,11 @@ async function loadCampusScopedAcademicOptions(
     options: {
       programmes: activeProgrammes.map((row) => ({
         id: row.id,
-        label: `${row.code} — ${row.name}`,
+        label: `${row.code} · ${row.name}`,
       })),
       academicYears: excludeHiddenIds(years.data ?? [], hidden.ACADEMIC_YEAR).map((row) => ({
         id: row.id,
-        label: `${row.code} — ${row.name}`,
+        label: `${row.code} · ${row.name}`,
       })),
       batches: (batches.data ?? [])
         .filter((row) => activeProgrammeIds.has(row.programme_id))
@@ -1436,7 +1436,7 @@ async function loadCampusHouseOptions(
   }
   return active.map((row) => ({
     id: String(row.id),
-    label: `${row.code} — ${row.name}`,
+    label: `${row.code} · ${row.name}`,
     mentorName: mentorNameByHouse.get(String(row.id)) ?? null,
     mentorUserId: mentorUserByHouse.get(String(row.id)) ?? null,
     studentCount: studentCountByHouse.get(String(row.id)) ?? 0,
@@ -1495,7 +1495,7 @@ async function loadStudentCurrentHouse(
   }
   return {
     houseId,
-    houseName: house.code ? `${house.code} — ${house.name}` : textOrNull(house.name),
+    houseName: house.code ? `${house.code} · ${house.name}` : textOrNull(house.name),
     mentorUserId,
     mentorName,
   };

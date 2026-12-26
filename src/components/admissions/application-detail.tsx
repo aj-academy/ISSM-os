@@ -918,7 +918,7 @@ export function AdmissionsApplicationDetail({
               Programme
             </dt>
             <dd className="m-0 font-semibold">
-              {application.programme_code} — {application.programme_name}
+              {application.programme_code} · {application.programme_name}
             </dd>
           </div>
           <div>
@@ -1323,7 +1323,7 @@ export function AdmissionsApplicationDetail({
         className="mb-3"
         leading={<AdmissionsBackButton fallbackHref="/admissions/applications" />}
         title={applicantName}
-        description={`${application.application_number} · ${application.programme_code} — ${application.programme_name}`}
+        description={`${application.application_number} · ${application.programme_code} · ${application.programme_name}`}
         meta={
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             <AdmissionsStatusBadge

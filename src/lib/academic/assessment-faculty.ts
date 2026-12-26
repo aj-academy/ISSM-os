@@ -93,7 +93,7 @@ function codeAndName(value: Embedded | Embedded[] | undefined) {
   const row = embedded(value);
   const name = row?.name?.trim();
   const code = row?.code?.trim();
-  if (code && name) return `${code} — ${name}`;
+  if (code && name) return `${code} · ${name}`;
   return name || code || "—";
 }
 
@@ -149,7 +149,7 @@ export function facultyAssignmentClassLabel(
 }
 
 export function facultyAssignmentLabel(assignment: FacultyAssessmentAssignment) {
-  return `${assignment.subjectLabel} — ${facultyAssignmentClassLabel(assignment)}`;
+  return `${assignment.subjectLabel} · ${facultyAssignmentClassLabel(assignment)}`;
 }
 
 export function facultyAssignmentWindowLabel(

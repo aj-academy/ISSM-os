@@ -375,9 +375,9 @@ export function ReportsWorkspace({
       {!configured ? (
         <Card>
           <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
+            <CardTitle>This page is unavailable</CardTitle>
             <CardDescription>
-              Connect a development Supabase project before loading Placement reports.
+              This page cannot be loaded right now. Try again later or contact your administrator.
             </CardDescription>
           </CardHeader>
         </Card>

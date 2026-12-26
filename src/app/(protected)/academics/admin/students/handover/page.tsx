@@ -67,7 +67,7 @@ export default async function AcademicsAdmissionsHandoverPage({
         : "Fetch from Admissions could not be loaded.";
     }
   } else {
-    loadError = "Database is not configured.";
+    loadError = "This page cannot be loaded right now. Try again later or contact your administrator.";
   }
 
   const deskAuth = await resolveSoftDeskAuthStamp(session, { role: "MODULE_ADMIN" });

@@ -155,7 +155,7 @@ type ResolvedScopeContext = {
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -686,7 +686,7 @@ async function hydrateLeads(
       lead,
       sourceCode,
       sourceLabel: sourceDisplayLabel(sourceCode, catalogue?.name),
-      programme: programme ? `${programme.code} — ${programme.name}` : "—",
+      programme: programme ? `${programme.code} · ${programme.name}` : "—",
       assignedTo: lead.assigned_to_user_id
         ? (staffNames.get(lead.assigned_to_user_id) ?? "Assigned")
         : "Unassigned",

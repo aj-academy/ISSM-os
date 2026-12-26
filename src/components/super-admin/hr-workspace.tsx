@@ -26,10 +26,10 @@ import {
 const STATUS_BADGE: Record<string, string> = {
   IMPLEMENTED: "bg-emerald-50 text-emerald-800 border-emerald-200",
   "QA VERIFIED": "bg-emerald-50 text-emerald-800 border-emerald-200",
-  "DEMO ONLY": "bg-amber-50 text-amber-900 border-amber-200",
+  "Unavailable": "bg-amber-50 text-amber-900 border-amber-200",
   "NOT CONNECTED": "bg-slate-100 text-slate-700 border-slate-200",
   "BLOCKED BY VENDOR": "bg-rose-50 text-rose-800 border-rose-200",
-  "NOT PRODUCTION READY": "bg-rose-50 text-rose-800 border-rose-200",
+  "Not ready": "bg-rose-50 text-rose-800 border-rose-200",
   "NOT IMPLEMENTED": "bg-slate-100 text-slate-600 border-slate-200",
 };
 
@@ -220,7 +220,7 @@ export function SuperAdminHrWorkspace({
     }
     const lower = file.name.toLowerCase();
     if (!lower.endsWith(".csv") && !lower.endsWith(".txt")) {
-      setImportNote("Only CSV/TXT import is enabled. Excel is not claimed verified.");
+      setImportNote("Upload a CSV file.");
       return;
     }
     startTransition(async () => {
@@ -251,10 +251,10 @@ export function SuperAdminHrWorkspace({
       setImportNote(
         result.schemaStatus === "SCHEMA_NOT_APPLIED"
           ? result.message ??
-              "HR/eSSL attendance schema is not applied. Import writes are blocked; existing attendance history was not changed."
+              "Attendance import is not available yet. Existing attendance history was not changed."
           : result.summary?.format === "DAILY_SUMMARY"
-            ? "Daily-summary preview ready. Mapping-blocked rows are not importable until company→campus maps are approved. Vendor status is not payroll-authoritative."
-            : "Preview ready. Confirm import only for authorized synthetic/test data. No Production writes.",
+            ? "Daily-summary preview is ready. Rows without a campus mapping cannot be imported yet. Vendor status is not payroll-authoritative."
+            : "Preview is ready. Review the rows before confirming.",
       );
     });
   }
@@ -390,20 +390,18 @@ export function SuperAdminHrWorkspace({
     <div className="space-y-5">
       <section className="rounded border border-[var(--issm-line)] bg-white p-4">
         <div className="flex flex-wrap items-center gap-2">
-          <StatusChip label="DEMO ONLY" />
-          <StatusChip label="NOT PRODUCTION READY" />
-          <StatusChip label="NOT CONNECTED" />
+          <StatusChip label="CSV import" />
+          <StatusChip label="Live biometric sync not connected" />
         </div>
         <p className="mt-3 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-medium text-slate-800">
-          eSSL Cloud API not connected — CSV import available.
+          Live biometric sync is not connected. CSV import is available.
         </p>
         <p className="mt-3 text-sm text-[var(--issm-muted)]">
-          HR biometric attendance uses authorized CSV import only. Academic student attendance is out of
-          scope. No present/absent/late classification is computed. Payroll is not implemented.
+          Staff attendance uses authorized CSV import. Academic student attendance is recorded separately.
         </p>
         {schemaMessage ? (
           <p className="mt-2 rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-            Schema: {schemaStatus}. {schemaMessage}
+            {schemaMessage}
           </p>
         ) : null}
         <dl className="mt-3 grid gap-2 text-sm md:grid-cols-2">
@@ -467,7 +465,7 @@ export function SuperAdminHrWorkspace({
                 <tr>
                   <td colSpan={7} className="px-3 py-8 text-center text-[var(--issm-muted)]">
                     {schemaStatus === "SCHEMA_NOT_APPLIED"
-                      ? "No HR employees yet — schema migration pending QA approval."
+                      ? "HR records are not available yet."
                       : "No employees match the current filters."}
                   </td>
                 </tr>
@@ -479,7 +477,7 @@ export function SuperAdminHrWorkspace({
                     <td className="px-3 py-2">{row.employmentStatus}</td>
                     <td className="px-3 py-2">{row.employmentCategory}</td>
                     <td className="px-3 py-2">{row.departmentName ?? "—"}</td>
-                    <td className="px-3 py-2">{row.campusName ?? "Campus Not Assigned"}</td>
+                    <td className="px-3 py-2">{row.campusName ?? "No campus assigned"}</td>
                     <td className="px-3 py-2">{row.vendorEmployeeCode ?? "—"}</td>
                   </tr>
                 ))
@@ -492,11 +490,10 @@ export function SuperAdminHrWorkspace({
       <section className="rounded border border-[var(--issm-line)] bg-white p-4">
         <h2 className="text-base font-semibold text-[var(--issm-ink)]">Attendance CSV import</h2>
         <p className="mt-1 text-sm text-[var(--issm-muted)]">
-          Secure server-side validation for raw-punch CSV and eSSL daily-summary CSV (Punch Records).
-          Vendor status is preserved for review and is never used directly for payroll. Do not import
-          Production salary files or unverified personal exports.
+          Upload a raw-punch CSV or eSSL daily-summary CSV. Review the preview before confirming.
+          Vendor status is preserved for review and is never used directly for payroll.
           {schemaStatus === "SCHEMA_NOT_APPLIED" || previewSchemaStatus === "SCHEMA_NOT_APPLIED"
-            ? " Import commits stay blocked until the required HR/eSSL schema is applied."
+            ? " Import is not available yet."
             : null}
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -970,7 +967,7 @@ export function SuperAdminHrWorkspace({
                 <tr>
                   <td colSpan={10} className="px-3 py-8 text-center text-[var(--issm-muted)]">
                     {schemaStatus === "SCHEMA_NOT_APPLIED"
-                      ? "Attendance dashboard unavailable until HR schema is applied."
+                      ? "Attendance records are not available yet."
                       : "No attendance records match the current filters."}
                   </td>
                 </tr>
@@ -980,7 +977,7 @@ export function SuperAdminHrWorkspace({
                     <td className="px-3 py-2 font-medium">{row.employeeName}</td>
                     <td className="px-3 py-2">{row.employeeCode}</td>
                     <td className="px-3 py-2">{row.departmentName ?? "—"}</td>
-                    <td className="px-3 py-2">{row.campusName ?? "Campus Not Assigned"}</td>
+                    <td className="px-3 py-2">{row.campusName ?? "No campus assigned"}</td>
                     <td className="px-3 py-2">{row.attendanceDate}</td>
                     <td className="px-3 py-2">{row.punchTimestamps.join(", ")}</td>
                     <td className="px-3 py-2">{row.totalPunches}</td>
@@ -1030,7 +1027,7 @@ export function SuperAdminHrWorkspace({
         {historyEmployeeId && historyTitle ? (
           <div className="mt-4 rounded border border-[var(--issm-line)] p-3">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">Punch history — {historyTitle}</h3>
+              <h3 className="text-sm font-semibold">Punch history: {historyTitle}</h3>
               <button
                 type="button"
                 className="text-sm underline"
@@ -1081,17 +1078,6 @@ export function SuperAdminHrWorkspace({
         ) : null}
       </section>
 
-      <section className="rounded border border-[var(--issm-line)] bg-white p-4">
-        <h2 className="text-base font-semibold">Capability board</h2>
-        <ul className="mt-2 grid gap-2 text-sm md:grid-cols-2">
-          <li>Employee master — <StatusChip label="IMPLEMENTED" /> UI / <StatusChip label="DEMO ONLY" /></li>
-          <li>CSV import preview + confirm — <StatusChip label="IMPLEMENTED" /></li>
-          <li>Attendance dashboard — <StatusChip label="IMPLEMENTED" /></li>
-          <li>Live eSSL sync — <StatusChip label="NOT CONNECTED" /></li>
-          <li>Attendance policy / leave — <StatusChip label="NOT IMPLEMENTED" /></li>
-          <li>Payroll engine UI — <StatusChip label="NOT IMPLEMENTED" /></li>
-        </ul>
-      </section>
     </div>
   );
 }

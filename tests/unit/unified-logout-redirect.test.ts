@@ -21,10 +21,10 @@ describe("unified application-wide logout to common login", () => {
     expect(button).toContain('router.replace("/login?reason=signed_out")');
   });
 
-  it("canonical /login page renders Sign in to ISSM OS with SMART module", () => {
+  it("canonical /login page renders Sign in to ISSM College OS with SMART module", () => {
     const loginPage = read("src/app/(auth)/login/page.tsx");
     expect(loginPage).toContain('module="SMART"');
-    expect(loginPage).toContain('label="Sign in to ISSM OS"');
+    expect(loginPage).toContain('label="Sign in to ISSM College OS"');
   });
 
   it("AuthIdentityGuard routes signed-out tabs to /login?reason=signed_out instead of module reload", () => {

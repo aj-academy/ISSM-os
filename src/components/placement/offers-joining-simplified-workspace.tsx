@@ -1599,10 +1599,10 @@ export function OffersJoiningSimplifiedWorkspace({
         <PlacementStaffSurface className="space-y-4">
           <PlacementPageHeader
             title="Offers & Joining"
-            description="Configure Supabase to manage offer decisions and joining outcomes."
+            description="This page cannot be loaded right now. Try again later or contact your administrator."
           />
           <p className="text-sm text-[var(--issm-muted)]" role="status">
-            Configure Supabase to manage Offers & Joining.
+            This page cannot be loaded right now. Try again later or contact your administrator.
           </p>
         </PlacementStaffSurface>
       </div>

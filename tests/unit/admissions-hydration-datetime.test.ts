@@ -44,7 +44,7 @@ describe("admissions hydration datetime", () => {
     expect(service).not.toContain("supplied || (await allocateAssessmentCode");
     expect(action).not.toContain("code: String(payload.code");
     expect(service).toContain(
-      "Assessment codes cannot be assigned until the assessment code migration is applied. Nothing was saved.",
+      "Assessment codes cannot be assigned yet. Nothing was saved. Contact your administrator.",
     );
   });
 

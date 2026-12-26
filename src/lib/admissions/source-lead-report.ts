@@ -101,7 +101,7 @@ export function formatLeadFeedback(latest: SourceLeadCallSnapshot | null): strin
   if (!latest) return "Not Contacted";
   const remarks = (latest.remarks ?? "").trim();
   const status = callOutcomeLabel(latest.outcome);
-  return remarks ? `${status} — ${remarks}` : status;
+  return remarks ? `${status} · ${remarks}` : status;
 }
 
 export function formatCompleteCallHistory(

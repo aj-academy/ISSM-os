@@ -83,11 +83,11 @@ async function loadAcademicSelectOptionsInternal(
 
   return {
     campusId,
-    programmes: activeProgrammes.map((row) => ({ id: row.id, label: `${row.code} — ${row.name}` })),
+    programmes: activeProgrammes.map((row) => ({ id: row.id, label: `${row.code} · ${row.name}` })),
     academicYears: excludeHiddenIds(
       (years.data ?? []).map((row) => ({
         id: row.id,
-        label: `${row.code} — ${row.name}`,
+        label: `${row.code} · ${row.name}`,
       })),
       hidden.ACADEMIC_YEAR,
     ),
@@ -124,7 +124,7 @@ async function loadAcademicSelectOptionsInternal(
         .filter((row) => activeProgrammeIds.has(row.programme_id))
         .map((row) => ({
           id: row.id,
-          label: `${row.code} — ${row.name}`,
+          label: `${row.code} · ${row.name}`,
           programmeId: row.programme_id,
           semesterId: row.semester_id,
         })),
@@ -142,7 +142,7 @@ async function loadAcademicSelectOptionsInternal(
     ),
     faculty: faculty.map((row) => ({
       id: row.facultyProfileId,
-      label: `${row.employeeId} — ${row.fullName}`,
+      label: `${row.employeeId} · ${row.fullName}`,
     })) as MasterOption[],
   };
 }
@@ -189,7 +189,7 @@ export async function listSubjectsForSchedulingClass(programmeId: string, semest
       if (hidden.SUBJECT.includes(row.id)) continue;
       subjects.push({
         id: row.id,
-        label: `${row.code} — ${row.name}`,
+        label: `${row.code} · ${row.name}`,
         programmeId: row.programme_id,
         semesterId: row.semester_id,
       });

@@ -137,8 +137,8 @@ function item(status: AcademicAssessmentStatus, n: number): AssessmentListItem {
     title: `${status} assessment`,
     assessmentType: "QUIZ",
     status,
-    subjectLabel: "CS101 — Programming",
-    programmeLabel: "BCA — Computer Applications",
+    subjectLabel: "CS101 · Programming",
+    programmeLabel: "BCA · Computer Applications",
     batchLabel: "2025",
     semesterLabel: "Semester 1",
     sectionLabel: "A",
@@ -251,8 +251,8 @@ describe("Faculty access resolution", () => {
   });
 
   it("FACC-05 labels are friendly and never UUIDs", () => {
-    expect(CS_A.subjectLabel).toBe("CS101 — Programming");
-    expect(CS_A.programmeLabel).toBe("BCA — Computer Applications");
+    expect(CS_A.subjectLabel).toBe("CS101 · Programming");
+    expect(CS_A.programmeLabel).toBe("BCA · Computer Applications");
     for (const a of ASSIGNMENTS) {
       expect(`${a.subjectLabel} ${a.programmeLabel} ${a.batchLabel} ${a.sectionLabel}`).not.toMatch(UUID_RE);
     }
@@ -307,7 +307,7 @@ describe("Faculty scope is limited to exact assignments", () => {
       .filter(([, value]) => ASSIGNMENTS.some((a) => a.id === value))
       .map(([, , label]) => label);
     expect(options).toHaveLength(2);
-    expect(options.join(" ")).toContain("CS101 — Programming");
+    expect(options.join(" ")).toContain("CS101 · Programming");
     expect(options.join(" ")).toContain("Section B");
     for (const field of ["programmeId", "batchId", "semesterId", "sectionId", "subjectId"]) {
       expect(html).not.toContain(`name="${field}"`);
@@ -604,7 +604,7 @@ describe("Faculty list, create and detail views", () => {
       "Status",
       "Actions",
     ]);
-    expect(html).toContain("BCA — Computer Applications · 2025 · Semester 1 · Section A");
+    expect(html).toContain("BCA · Computer Applications · 2025 · Semester 1 · Section A");
     expect(html).toMatch(/<ul class="[^"]*md:hidden/);
     expect(visibleText(html)).not.toMatch(UUID_RE);
   });

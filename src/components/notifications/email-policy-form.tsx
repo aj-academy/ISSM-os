@@ -20,7 +20,7 @@ export function EmailPolicyForm({ policy }: { policy: Record<ActiveEmailEventKey
       <CardHeader>
         <CardTitle>Email event policy</CardTitle>
         <CardDescription>
-          In-app notifications stay on. Email is off by default until DEC-08 is decided. Provider keys are not shown here.
+          In-app notifications stay on. Email is off until it is enabled for this institution.
         </CardDescription>
       </CardHeader>
       <CardContent>

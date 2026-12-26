@@ -17,6 +17,7 @@ import {
 } from "@/server/actions/admissions-communications";
 import type { EmailDiagnosticsStatus } from "@/server/services/admissions/communications/email-diagnostics";
 import type { AdmissionCommunicationJob } from "@/types/admissions";
+import { staffDeliveryErrorText } from "@/lib/admissions/staff-delivery-error";
 
 function newOperationKey() {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -146,8 +147,7 @@ function JobSummary({ job }: { job: AdmissionCommunicationJob }) {
             Error
           </p>
           <p className="m-0 mt-1 text-sm text-[var(--issm-danger)]">
-            {job.last_error_category}
-            {job.last_error_message ? `: ${job.last_error_message}` : ""}
+            {staffDeliveryErrorText(job.last_error_category, job.last_error_message)}
           </p>
         </div>
       ) : null}

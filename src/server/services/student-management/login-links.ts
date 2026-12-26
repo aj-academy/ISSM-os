@@ -84,7 +84,7 @@ export async function listStudentLoginLinks(): Promise<
   if (missingStorage(error) || error?.code === "42703" || error?.code === "PGRST204") {
     return {
       ok: false,
-      message: "Student login link storage is not available until the prepared migration is applied.",
+      message: "Student login links are not available yet. Contact your administrator.",
     };
   }
   if (error) return { ok: false, message: "Unable to load student login links." };
@@ -147,7 +147,7 @@ export async function proposeStudentLoginLink(input: {
   if (missingStorage(existingError)) {
     return {
       ok: false,
-      message: "Student login link storage is not available until the prepared migration is applied.",
+      message: "Student login links are not available yet. Contact your administrator.",
     };
   }
   if (existingError) return { ok: false, message: "Existing proposals could not be checked." };
@@ -357,7 +357,7 @@ export async function decideStudentLoginLink(input: {
   if (missingStorage(error) || error?.code === "42703" || error?.code === "PGRST204") {
     return {
       ok: false,
-      message: "Student login link storage is not available until the prepared migration is applied.",
+      message: "Student login links are not available yet. Contact your administrator.",
     };
   }
   if (error || !data) return { ok: false, message: "That proposal was not found." };

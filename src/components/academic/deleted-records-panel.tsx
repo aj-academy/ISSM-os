@@ -69,7 +69,7 @@ export function DeletedRecordsPanel({
   return (
     <div className="space-y-3">
       <p className="m-0 text-[13px] text-[var(--issm-muted)]">
-        Soft-deleted Academic Setup records for {campusName}. Restore returns a record to active use
+        Deleted Academic Setup records for {campusName}. Restore returns a record to active use
         when parents and uniqueness allow it.
       </p>
       <IssmDataTable

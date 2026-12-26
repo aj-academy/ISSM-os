@@ -229,12 +229,12 @@ async function ApplicationsWorkspaceLoader({
   const selectedOffering = openOfferings.find((offering) => offering.id === query.offeringId);
   const selectedIntake = intakes.find((intake) => intake.id === query.intakeId);
   const scopeLabel = applicationsScopeLabel({
-    cycleName: selectedCycle ? `${selectedCycle.code} — ${selectedCycle.name}` : null,
+    cycleName: selectedCycle ? `${selectedCycle.code} · ${selectedCycle.name}` : null,
     programmeName: selectedProgramme
-      ? `${selectedProgramme.code} — ${selectedProgramme.name}`
+      ? `${selectedProgramme.code} · ${selectedProgramme.name}`
       : null,
     offeringName: selectedOffering?.label ?? null,
-    intakeName: selectedIntake ? `${selectedIntake.code} — ${selectedIntake.name}` : null,
+    intakeName: selectedIntake ? `${selectedIntake.code} · ${selectedIntake.name}` : null,
   });
 
   return (

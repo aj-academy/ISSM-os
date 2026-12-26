@@ -37,7 +37,7 @@ function one<T>(value: Embedded<T>): T | null {
 function nameOf(value: unknown) {
   const row = one(value as Embedded<{ code?: string; name?: string }>);
   if (row && typeof row === "object" && "name" in row) {
-    return row.code ? `${row.code} — ${row.name}` : String(row.name ?? "—");
+    return row.code ? `${row.code} · ${row.name}` : String(row.name ?? "—");
   }
   return "—";
 }

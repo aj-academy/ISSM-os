@@ -31,7 +31,7 @@ export default async function CampusTransfersPage() {
   let loadError: string | undefined;
 
   if (!configured) {
-    loadError = "Database is not configured.";
+    loadError = "This page cannot be loaded right now. Try again later or contact your administrator.";
   } else {
     try {
       rows = await listReadyCampusTransfers();

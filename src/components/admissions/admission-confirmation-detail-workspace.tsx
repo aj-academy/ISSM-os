@@ -282,7 +282,7 @@ export function AdmissionConfirmationDetailWorkspace({
 
       <AdmissionsSectionCard
         title="Student handover"
-        description={`Student Handover — ${handoverStatusLabel(handoverStatus)}`}
+        description={`Student handover: ${handoverStatusLabel(handoverStatus)}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <AdmissionsStatusBadge

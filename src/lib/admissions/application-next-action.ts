@@ -68,7 +68,7 @@ export function nextActionFromStages(stages: LifecycleStage[]): ApplicationNextA
   if (blocked) {
     return {
       label: blocked.detail
-        ? `Resolve: ${blocked.label} — ${blocked.detail}`
+        ? `Resolve: ${blocked.label} · ${blocked.detail}`
         : `Resolve blocked stage: ${blocked.label}`,
       tabId: STAGE_TAB[blocked.id] ?? "overview",
       tone: "danger",

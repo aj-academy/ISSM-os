@@ -293,7 +293,7 @@ export function ConfirmedAdmissionsWorkspace({
       </form>
 
       {!configured ? (
-        <AdmissionsErrorState description="Database is not configured." />
+        <AdmissionsErrorState description="This page cannot be loaded right now. Try again later or contact your administrator." />
       ) : null}
 
       {loadError ? <AdmissionsErrorState description={loadError} /> : null}

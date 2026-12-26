@@ -94,8 +94,8 @@ describe("admissions calls activities UX", () => {
     expect(workspace).toContain("Open Lead");
     expect(workspace).toContain("Log Again");
     expect(workspace).toContain("md:hidden");
-    expect(workspace).toContain("Clear Filters");
-    expect(workspace).toContain("Lead Command Desk");
+    expect(workspace).toContain("Clear filters");
+    expect(workspace).toContain("Lead Desk");
   });
 
   it("keeps server-side TEAM authorization and MY counsellor lock", () => {

@@ -103,7 +103,7 @@ describe("Super Admin Roles & Permissions redesign — Phase C", () => {
     expect(hr).toMatchObject({
       href: "/super-admin/hr",
       label: "HR / Biometric",
-      group: "HR (Demo)",
+      group: "HR",
     });
     expect(globalSuperAdminNavLinks.map((link) => link.key)).toEqual([
       "dashboard",

@@ -53,7 +53,7 @@ export function CoordinatorFacultyDeskTable({ rows }: { rows: CoordinatorFaculty
       renderRow={(row) => (
         <>
           <td className="font-medium text-[var(--issm-navy)]">
-            {row.employeeId} — {row.fullName}
+            {row.employeeId} · {row.fullName}
             {row.designation ? (
               <span className="mt-0.5 block text-[12px] font-normal text-muted-foreground">
                 {row.designation}

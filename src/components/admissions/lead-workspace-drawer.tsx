@@ -153,7 +153,7 @@ export function AdmissionsLeadWorkspaceDrawer({
 
   if (loading && !data) {
     return (
-      <AdmissionsDrawer open onClose={close} title="Lead desk" description="Loading…">
+      <AdmissionsDrawer open onClose={close} title="Lead Desk" description="Loading…">
         <AdmissionsLoadingState label="Opening lead workspace…" className="min-h-[12rem] py-8" />
       </AdmissionsDrawer>
     );
@@ -188,7 +188,7 @@ export function AdmissionsLeadWorkspaceDrawer({
   }).map(({ time: _time, kind: _kind, ...rest }) => rest);
 
   const programmeLabel = lead.programme_code
-    ? `${lead.programme_code}${lead.programme_name ? ` — ${lead.programme_name}` : ""}`
+    ? `${lead.programme_code}${lead.programme_name ? ` · ${lead.programme_name}` : ""}`
     : "Programme undecided";
 
   return (
@@ -559,7 +559,7 @@ export function AdmissionsLeadWorkspaceDrawer({
           {lead.status !== "CONVERTED" || !lead.converted_application_id ? (
             <AdmissionsEmptyState
               title="Application not started"
-              description="Lead → Applicant → Application remain separate. Convert when the lead is qualified."
+              description="Convert this lead when it is ready for an application."
               className="py-6"
               action={
                 lead.status === "QUALIFIED" ||

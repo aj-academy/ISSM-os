@@ -52,9 +52,9 @@ export function classifyAuthInviteFailure(error: {
  * Never auto-deletes Auth users from application code.
  */
 export const AUTH_INVITE_ORPHAN_RECOVERY = [
-  "Do not assign Admissions/platform membership until invite email delivery succeeds.",
-  "Verify Supabase Auth SMTP (not application EMAIL_PROVIDER), Site URL, and redirect allowlist.",
-  "Retry the invite after Auth SMTP is healthy — never-activated Auth users get a resend attempt.",
-  "If an Auth orphan remains and must be removed, use the Supabase Auth admin console deliberately; the app will not delete production Auth users automatically.",
-  "After mailbox proof, prefer password-reset from Team Access only for users who already have authorized membership.",
+  "Do not assign Admissions or platform membership until invite email delivery succeeds.",
+  "Ask an administrator to check invitation email delivery settings.",
+  "Retry the invite after invitation email delivery is working. Users who never activated still get a resend attempt.",
+  "If an unused account remains and must be removed, do that deliberately. The app will not delete production Auth users automatically.",
+  "After mailbox proof, prefer password reset from Team Access only for users who already have authorized membership.",
 ].join(" ");

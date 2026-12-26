@@ -323,7 +323,7 @@ describe("invitePlatformUser persistence and data_class classification", () => {
 });
 
 describe("derivePlatformUserInvitationStatus", () => {
-  it("reports Invitation sent — pending acceptance after GSA invite before sign-in", () => {
+  it("reports Invitation sent, pending acceptance after GSA invite before sign-in", () => {
     const derived = derivePlatformUserInvitationStatus({
       authLookupOk: true,
       invitedAt: "2026-12-04T09:00:00.000Z",
@@ -336,7 +336,7 @@ describe("derivePlatformUserInvitationStatus", () => {
       },
     });
     expect(derived.status).toBe("INVITATION_PENDING");
-    expect(derived.label).toBe("Invitation sent — pending acceptance");
+    expect(derived.label).toBe("Invitation sent, pending acceptance");
   });
 
   it("reports Invitation accepted only when last_sign_in_at is at or after the latest invite", () => {
@@ -369,7 +369,7 @@ describe("derivePlatformUserInvitationStatus", () => {
       },
     });
     expect(derived.status).toBe("INVITATION_PENDING");
-    expect(derived.label).toBe("Invitation sent — pending acceptance");
+    expect(derived.label).toBe("Invitation sent, pending acceptance");
   });
 
   it("does not treat an old login before a newer invite as acceptance", () => {
@@ -385,7 +385,7 @@ describe("derivePlatformUserInvitationStatus", () => {
       },
     });
     expect(derived.status).toBe("INVITATION_PENDING");
-    expect(derived.label).toBe("Invitation sent — pending acceptance");
+    expect(derived.label).toBe("Invitation sent, pending acceptance");
   });
 
   it("never displays a failed invitation attempt as sent", () => {

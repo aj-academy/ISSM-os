@@ -140,7 +140,7 @@ export function AcademicQuestionBuilder({
           <p className="text-[12px] text-[var(--issm-muted)]">
             {building
               ? `Step — Build questions for ${assessmentTitle}. Add, edit, then save.`
-              : `Native questions for ${assessmentTitle}. Objective items can carry an answer key.`}
+              : `Questions for ${assessmentTitle}. Objective questions can include an answer key.`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -153,7 +153,7 @@ export function AcademicQuestionBuilder({
           ) : null}
           <Button asChild size="compact" variant="outline">
             <Link href={libraryHref} onClick={confirmLeave(libraryHref)}>
-              Assessment library
+              Assessments
             </Link>
           </Button>
         </div>

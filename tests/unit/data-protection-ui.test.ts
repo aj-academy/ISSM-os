@@ -59,7 +59,7 @@ describe("data protection shared UI", () => {
 
   it("shows a professional empty state without fake rows", () => {
     expect(workspace).toContain("No deleted records");
-    expect(workspace).toContain("Phase 3 recovery covers Admissions leads only");
+    expect(workspace).toContain("There are currently no deleted records in supported trash.");
     expect(workspace).toContain("Permanent deletion, document recovery, and automated purge are out of scope");
   });
 });

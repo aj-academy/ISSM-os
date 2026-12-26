@@ -90,9 +90,9 @@ export function InviteUserWizard({
   async function submit() {
     if (pending || !canSubmit || !module || !campusResolution.ok) return;
     const accepted = await ask("SAVE", {
-      title: "Invite this module admin?",
-      message: "Are you sure you want to save these changes?",
-      confirmLabel: "Save",
+      title: "Invite this user?",
+      message: "An invitation will be sent to this email.",
+      confirmLabel: "Invite",
     });
     if (!accepted) return;
     setError(null);
@@ -142,7 +142,7 @@ export function InviteUserWizard({
 
   return (
     <AcademicsLargeModal
-      title="Invite Module Admin"
+      title="Invite user"
       subtitle={
         success
           ? success.partial

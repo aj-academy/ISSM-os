@@ -367,7 +367,7 @@ describe("Phase 6C DR Center & restore verification", () => {
   it("UI and docs keep flags OFF and forbid live restore", () => {
     const ui = read("src/components/super-admin/data-protection-dr-center-workspace.tsx");
     expect(ui).toContain("RESTORE_TESTED");
-    expect(ui).toContain("Physical purge authorized: No");
+    expect(ui).toContain("Physical purge is not available");
     expect(ui).not.toContain("Restore now");
     expect(ui).not.toContain("Run restore");
 

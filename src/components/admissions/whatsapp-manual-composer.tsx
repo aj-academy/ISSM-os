@@ -89,7 +89,7 @@ export function WhatsAppManualComposer({
           {mobile ? ` · ${mobile}` : " · No mobile on file"}
         </p>
         <p className="m-0 text-[11px] text-[var(--issm-muted)]">
-          Consent: {consentStatus ?? "UNKNOWN"} · Channel + live kill switch enforced server-side
+          Consent: {consentStatus ?? "UNKNOWN"} · Channel and live sending are checked before send
         </p>
       </div>
 

@@ -132,7 +132,7 @@ export default async function StudentAttendancePage() {
 
       <div className="space-y-4">
 
-        {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
+        {!configured ? <p className="text-muted-foreground">Attendance cannot be shown right now. Try again later or contact the academic office.</p> : null}
 
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
 

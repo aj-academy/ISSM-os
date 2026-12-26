@@ -85,7 +85,7 @@ export default async function PlacementAttendancePage({
           />
         ) : (
           <p className="text-sm text-muted-foreground">
-            {loadError ?? (configured ? "Drive was not found." : "Database is not configured.")}
+            {loadError ?? (configured ? "Drive was not found." : "This page cannot be loaded right now. Try again later or contact your administrator.")}
           </p>
         )}
       </div>

@@ -47,7 +47,7 @@ import { getStudentHandoverReadinessForApplication } from "@/server/services/adm
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -376,12 +376,12 @@ export async function getDetailedAdmissionConfirmationReadiness(
   if (!applicationReady) blockers.push("Application must be submitted.");
   // Documents are optional and non-blocking in the approved admission journey.
   if (!eligibilityReady) {
-    blockers.push("Eligibility must be ELIGIBLE or CONDITIONALLY_ELIGIBLE.");
+    blockers.push("Eligibility must be Eligible or Conditionally eligible.");
   }
   if (!assessmentReady) blockers.push("Required assessments must be passed.");
   if (!interviewReady) blockers.push("Required interviews must be complete.");
-  if (!selectionReady) blockers.push("Selection decision must be SELECTED.");
-  if (!offerReady) blockers.push("An ACCEPTED offer is required.");
+  if (!selectionReady) blockers.push("Selection decision must be Selected.");
+  if (!offerReady) blockers.push("An accepted offer is required.");
   if (!capacityReady) {
     blockers.push(
       seatCapacity == null

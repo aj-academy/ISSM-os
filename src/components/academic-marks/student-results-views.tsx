@@ -40,7 +40,7 @@ export function StudentResultsListView({
   if (!configured) {
     return (
       <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-4 text-[13px] text-[var(--issm-muted)]">
-        Results are unavailable until Supabase is configured.
+        Results cannot be shown right now. Try again later or contact the academic office.
       </div>
     );
   }
@@ -77,9 +77,6 @@ export function StudentResultsListView({
 
   return (
     <div className="space-y-3">
-      <p className="text-[13px] text-[var(--issm-muted)]">
-        Published assessment results for your student record.
-      </p>
       <div className="issm-table-scroll hidden rounded-md border border-[var(--issm-line)] bg-white md:block">
         <table className="min-w-[820px] w-full border-collapse text-left text-[13px]">
           <thead className="bg-[#f7f8fb] text-[12px] uppercase tracking-wide text-[var(--issm-muted)]">
@@ -211,9 +208,8 @@ export function StudentResultDetailView({ item }: { item: StudentPublishedResult
         </div>
       </dl>
       <p className="text-[12px] text-[var(--issm-muted)]">
-        Deep link:{" "}
         <Link className="underline" href={`${STUDENT_RESULTS_PATH}/${item.assessmentId}`}>
-          open full page
+          View full page
         </Link>
       </p>
     </div>

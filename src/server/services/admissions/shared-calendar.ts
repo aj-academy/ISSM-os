@@ -126,7 +126,7 @@ export async function loadSharedAdmissionsCalendar(
     events.push({
       id: String(row.id),
       kind: "INTERVIEW",
-      title: `Personal Interview${applicantName ? ` — ${applicantName}` : ""}`,
+      title: `Personal Interview${applicantName ? `: ${applicantName}` : ""}`,
       startAt,
       endAt,
       bufferMinutes,
@@ -156,7 +156,7 @@ export async function loadSharedAdmissionsCalendar(
     events.push({
       id: String(row.id),
       kind: "COUNSELLING",
-      title: `Counsellor Discussion${applicantName ? ` — ${applicantName}` : ""}`,
+      title: `Counsellor Discussion${applicantName ? `: ${applicantName}` : ""}`,
       startAt,
       endAt,
       bufferMinutes,
@@ -186,7 +186,7 @@ export async function loadSharedAdmissionsCalendar(
     events.push({
       id: String(row.id),
       kind: "FEE_DISCUSSION",
-      title: `Fee Discussion${applicantName ? ` — ${applicantName}` : ""}`,
+      title: `Fee Discussion${applicantName ? `: ${applicantName}` : ""}`,
       startAt,
       endAt,
       bufferMinutes,

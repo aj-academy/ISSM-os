@@ -167,7 +167,7 @@ export async function loadComplianceHubPage(input: {
     repository = loadedRepository;
     if (ready) {
       options = {
-        campuses: campuses.map((row) => ({ id: row.id, label: `${row.code} — ${row.name}` })),
+        campuses: campuses.map((row) => ({ id: row.id, label: `${row.code} · ${row.name}` })),
         programmes: academicOptions?.programmes ?? [],
         academicYears: academicOptions?.academicYears ?? [],
         batches: academicOptions?.batches ?? [],

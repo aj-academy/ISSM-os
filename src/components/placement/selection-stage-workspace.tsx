@@ -508,8 +508,8 @@ export function SelectionStageWorkspace({
 
       {!configured ? (
         <PlacementEmptyState
-          title="Database not configured"
-          description="Selection stages cannot be loaded or created until the database is configured."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 
@@ -832,7 +832,7 @@ export function SelectionStageWorkspace({
             <div className="mt-3">
               <PlacementSectionHeading
                 title="Bulk import"
-                description="CSV columns: register_number, decision, gd_group_code, remarks"
+                description="CSV columns: register number, decision, GD group, remarks. Header names may also be register_number, decision, gd_group_code, and remarks."
               />
             <div className="mt-3">
               {!canDecide ? (

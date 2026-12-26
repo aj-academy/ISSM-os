@@ -284,7 +284,7 @@ export async function setStaffCommunicationOverride(input: {
     if (error.code === "42883" || error.code === "PGRST202" || error.code === "42P01") {
       throw new AppError(
         "VALIDATION_ERROR",
-        "Communication permissions are unavailable until the grants migration is applied on this database.",
+        "Communication permissions are not available yet. Contact your administrator.",
       );
     }
     logger.error("setStaffCommunicationOverride failed", { code: error.code });

@@ -17,7 +17,7 @@ import { createServiceRoleClient } from "@/server/db/service-role-client";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -140,7 +140,7 @@ export async function recordEmailConsent(input: {
     if (error.code === "PGRST205" || error.message?.includes("institution_email_consents")) {
       throw new AppError(
         "VALIDATION_ERROR",
-        "Email consent table is not applied yet. Review migration 20261111223000 before QA activation.",
+        "Email consent is not available yet. Contact your administrator.",
       );
     }
     logger.error("recordEmailConsent failed", { code: error.code });

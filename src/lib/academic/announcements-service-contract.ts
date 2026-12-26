@@ -56,7 +56,7 @@ export type AcademicAnnouncementsService = {
 };
 
 export const ACADEMIC_ANNOUNCEMENTS_DEFERRED_MESSAGE =
-  "Academic Announcements persistence is not configured for this environment yet.";
+  "Academic announcements are not available yet.";
 
 export function canCreateAcademicAnnouncements(role: AcademicAnnouncementAccessRole) {
   return role === "ACADEMIC_ADMIN" || role === "FACULTY_COORDINATOR";

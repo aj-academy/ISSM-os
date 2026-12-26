@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 function read(rel: string) {
-  return readFileSync(resolve(process.cwd(), rel), "utf8");
+  return readFileSync(resolve(process.cwd(), rel), "utf8").replace(/\r\n/g, "\n");
 }
 
 describe("Academics Notifications P0 contracts (static & security)", () => {

@@ -74,6 +74,6 @@ describe("Faculty → Admin marks path (mocked / source contracts)", () => {
     );
     expect(views).toContain('data-assessment-center="academic"');
     expect(views).toContain("AcademicAssessmentCenterWorkspace");
-    expect(center).toContain("Assessment library");
+    expect(center).toContain("Assessments");
   });
 });

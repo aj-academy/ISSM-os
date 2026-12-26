@@ -194,7 +194,7 @@ export async function listHrVendorCompanyMaps(): Promise<{
         status: "SCHEMA_NOT_APPLIED",
         items: [],
         campuses: [],
-        message: "HR daily-summary schema is not applied.",
+        message: "HR attendance import is not available yet.",
       };
     }
     return { status: "ERROR", items: [], campuses: [], message: mapsResult.error.message };
@@ -271,7 +271,7 @@ export async function approveHrVendorCompanyMap(input: {
     if (isHrRelationMissing(error)) {
       return {
         status: "SCHEMA_NOT_APPLIED",
-        message: "HR daily-summary schema is not applied.",
+        message: "HR attendance import is not available yet.",
       };
     }
     throw new AppError("INTERNAL_ERROR", "Unable to save vendor company map.");
@@ -356,7 +356,7 @@ export async function previewHrAttendanceCsv(input: {
       return {
         status: "SCHEMA_NOT_APPLIED",
         message:
-          "HR daily-summary schema migration is prepared but not applied. CSV preview ran in memory only; commit is unavailable.",
+          "HR records are not available yet. Preview ran without saving. Import is unavailable.",
         summary,
         preview: dailyPreviewAsPunchPreview(dailyPreview),
         dailyPreview,
@@ -419,7 +419,7 @@ export async function previewHrAttendanceCsv(input: {
     return {
       status: "SCHEMA_NOT_APPLIED",
       message:
-        "HR schema migration is prepared but not applied. CSV preview ran in memory only; commit is unavailable.",
+        "HR records are not available yet. Preview ran without saving. Import is unavailable.",
       summary: summarizeAttendanceImportPreview(preview),
       preview,
       dailyPreview: null,
@@ -899,7 +899,7 @@ export async function listHrAttendanceDashboard(input?: {
     if (isHrRelationMissing(error)) {
       return {
         status: "SCHEMA_NOT_APPLIED",
-        message: "HR schema is not applied. Attendance dashboard is unavailable until migration.",
+        message: "HR attendance records are not available yet.",
         rows: [],
         page: 1,
         pageSize: input?.pageSize ?? 20,
@@ -1048,7 +1048,7 @@ export async function listHrEmployeePunchHistory(input: {
   const { data, error } = await query;
   if (error) {
     if (isHrRelationMissing(error)) {
-      return { status: "SCHEMA_NOT_APPLIED", items: [], message: "HR schema is not applied." };
+      return { status: "SCHEMA_NOT_APPLIED", items: [], message: "HR attendance records are not available yet." };
     }
     return { status: "ERROR", items: [], message: error.message };
   }

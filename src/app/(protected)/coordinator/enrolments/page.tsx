@@ -27,11 +27,7 @@ export default async function CoordinatorEnrolmentsPage() {
       title="Students"
       backFallbackHref={academicsPath("/academics/coordinator")}
     >
-      <p className="m-0 text-[13px] text-[var(--issm-muted)]">
-        Enrolments visible inside your assigned academic scope. Out-of-scope students are not
-        listed.
-      </p>
-      {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
+      {!configured ? <p className="text-muted-foreground">This page cannot be loaded right now. Try again later or contact your administrator.</p> : null}
       {loadError ? <p className="text-destructive">{loadError}</p> : null}
       {configured && !loadError ? <CoordinatorEnrolmentsDesk rows={rows} /> : null}
     </AcademicsDeskPageChrome>

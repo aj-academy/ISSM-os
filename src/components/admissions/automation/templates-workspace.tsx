@@ -482,7 +482,7 @@ export function AutomationTemplatesWorkspace({
         description={
           modalMode === "preview"
             ? "Sample student data is shown for staff review only."
-            : "Use {{variable}} placeholders from the allowlist. Meta Approved status comes from provider sync only."
+            : "Use {{variable}} placeholders from the approved list. Approved status is updated from the provider."
         }
         size="lg"
         footer={

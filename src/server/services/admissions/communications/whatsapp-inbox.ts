@@ -55,7 +55,7 @@ import type { RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -959,7 +959,7 @@ export async function queueWhatsAppSessionReply(input: {
   if (!isWhatsAppSessionWindowOpen(conversation.service_window_expires_at as string | null)) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Customer-service window is closed. Send an approved template instead.",
+      "The 24-hour reply window is closed. Send an approved template instead.",
     );
   }
 
@@ -1119,7 +1119,7 @@ export async function queueWhatsAppSessionMediaReply(input: {
   if (!isWhatsAppSessionWindowOpen(conversation.service_window_expires_at as string | null)) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Customer-service window is closed. Send an approved template instead.",
+      "The 24-hour reply window is closed. Send an approved template instead.",
     );
   }
   if (!isSafeWhatsAppMediaLink(input.mediaLink)) {

@@ -221,12 +221,12 @@ export function sessionValidationCopy(status: SessionValidationStatus): {
     case "revoked":
       return {
         title: "Sign-in is no longer valid",
-        guidance: "This session was revoked. Sign in again. Other causes are not assumed.",
+        guidance: "This session is no longer valid. Sign in again.",
       };
     case "unauthenticated":
       return {
         title: "Sign-in required",
-        guidance: "No active identity was found. Sign in again to continue.",
+        guidance: "You need to sign in again to continue.",
       };
     case "network":
       return {
@@ -248,7 +248,7 @@ export function sessionValidationCopy(status: SessionValidationStatus): {
       };
     case "indeterminate":
       return {
-        title: "CouldnΓÇÖt verify session yet",
+        title: "Couldn't verify session yet",
         guidance:
           "You were not signed out. We will retry. Re-check permissions before sensitive saves.",
       };

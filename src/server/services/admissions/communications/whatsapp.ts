@@ -424,7 +424,7 @@ export async function sendWhatsAppSessionText(input: {
       ok: false,
       retryable: false,
       category: "SESSION_WINDOW_CLOSED",
-      message: "Customer-service window is closed; use an approved template.",
+      message: "The 24-hour reply window is closed. Use an approved template.",
       gateReason: "SESSION_WINDOW_CLOSED",
     };
   }
@@ -487,7 +487,7 @@ export async function sendWhatsAppSessionMedia(input: {
       ok: false,
       retryable: false,
       category: "SESSION_WINDOW_CLOSED",
-      message: "Customer-service window is closed; use an approved template.",
+      message: "The 24-hour reply window is closed. Use an approved template.",
       gateReason: "SESSION_WINDOW_CLOSED",
     };
   }

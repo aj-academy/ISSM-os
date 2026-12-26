@@ -12,7 +12,7 @@ describe("admissions Command Center premium redesign", () => {
   const commandCenter = read("src/components/admissions/command-center.tsx");
 
   it("keeps the Command Center title and foundation string anchors", () => {
-    expect(commandCenter).toContain("Admissions Command Center");
+    expect(commandCenter).toContain("Admissions Dashboard");
     expect(commandCenter).toContain("Today's priorities");
     expect(commandCenter).toContain("Today's Action Center");
     expect(commandCenter).toContain("Five-round admissions funnel");

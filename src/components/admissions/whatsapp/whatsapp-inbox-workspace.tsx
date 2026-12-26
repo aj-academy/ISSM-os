@@ -1,5 +1,6 @@
 "use client";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+import { staffDeliveryErrorText } from "@/lib/admissions/staff-delivery-error";
 import { useActionResultToast } from "@/components/feedback/use-action-result-toast";
 
 import { useActionState, useEffect, useMemo, useState, useTransition } from "react";
@@ -280,7 +281,7 @@ export function WhatsAppInboxWorkspace({
             <div className="p-4">
               <AdmissionsEmptyState
                 title="No conversations"
-                description="Inbound WhatsApp threads will appear here after students message your Cloud API number."
+                description="New conversations appear after a student messages the institution number."
               />
             </div>
           ) : (
@@ -352,7 +353,7 @@ export function WhatsAppInboxWorkspace({
               disabled={page <= 1 || pending}
               onClick={() => navigate({ page: page - 1 })}
             >
-              Prev
+              Previous
             </Button>
             <Button
               type="button"
@@ -422,8 +423,8 @@ export function WhatsAppInboxWorkspace({
                     <AdmissionsStatusBadge
                       label={
                         windowOpen
-                          ? `CS window open until ${formatWhen(thread.conversation.service_window_expires_at)}`
-                          : "CS window closed — templates only"
+                          ? `24-hour reply window open until ${formatWhen(thread.conversation.service_window_expires_at)}`
+                          : "24-hour reply window closed. Templates only."
                       }
                       tone={windowOpen ? "success" : "warning"}
                     />
@@ -529,7 +530,7 @@ export function WhatsAppInboxWorkspace({
                       <input
                         name="leadId"
                         required
-                        placeholder="Paste eligible lead UUID"
+                        placeholder="Enter the lead reference"
                         className="h-10 rounded-md border border-[var(--issm-border)] bg-white px-3"
                       />
                     </label>
@@ -553,7 +554,7 @@ export function WhatsAppInboxWorkspace({
               {canReply ? (
                 <AdmissionsSectionCard
                   title="Composer"
-                  description="All sends go through the server-side communication queue. Browser JavaScript never calls Meta."
+                  description="Replies are sent by ISSM OS after they are queued."
                 >
                   <div className="mb-3 flex flex-wrap gap-2">
                     <Button
@@ -586,8 +587,7 @@ export function WhatsAppInboxWorkspace({
 
                   {!windowOpen && composerMode !== "template" ? (
                     <p className="mb-3 text-xs text-[var(--issm-warning)]">
-                      The 24-hour customer-service window is closed. Only approved templates can be
-                      queued.
+                      The 24-hour reply window is closed. Only approved templates can be queued.
                     </p>
                   ) : null}
 
@@ -603,7 +603,7 @@ export function WhatsAppInboxWorkspace({
                           rows={3}
                           maxLength={4096}
                           disabled={!windowOpen || sendBusy}
-                          placeholder="Type a reply within the open customer-service window"
+                          placeholder="Type a reply within the 24-hour reply window"
                           className="rounded-md border border-[var(--issm-border)] bg-white px-3 py-2"
                         />
                       </label>
@@ -841,7 +841,7 @@ function MessageBubble({ message }: { message: WhatsAppInboxMessageRow }) {
             </span>
           ) : null}
           {message.delivery_status === "FAILED" && message.last_error_message ? (
-            <span>{message.last_error_message}</span>
+            <span>{staffDeliveryErrorText(null, message.last_error_message)}</span>
           ) : null}
         </div>
       </div>

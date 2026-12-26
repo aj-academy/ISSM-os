@@ -12,7 +12,7 @@ export function coordinatorAssessmentsSubnav(): AcademicsDeskSubnavItem[] {
     {
       kind: "link",
       href: academicsPath("/academics/coordinator/assessments"),
-      label: "List Assessments",
+      label: "Assessments",
       exact: true,
     },
     {
@@ -28,7 +28,7 @@ export function coordinatorMarksSubnav(): AcademicsDeskSubnavItem[] {
     {
       kind: "link",
       href: academicsPath("/academics/coordinator/marks"),
-      label: "List Marks",
+      label: "Marks",
       exact: true,
     },
     {
@@ -49,7 +49,7 @@ export function facultyAssessmentsSubnav(): AcademicsDeskSubnavItem[] {
     {
       kind: "link",
       href: academicsPath("/academics/faculty/assessments"),
-      label: "List Assessments",
+      label: "Assessments",
       exact: true,
     },
     {
@@ -65,7 +65,7 @@ export function facultyMarksSubnav(): AcademicsDeskSubnavItem[] {
     {
       kind: "link",
       href: academicsPath("/academics/faculty/marks"),
-      label: "List Marks",
+      label: "Marks",
       exact: true,
     },
     {
@@ -81,7 +81,7 @@ export function studentAssessmentsSubnav(): AcademicsDeskSubnavItem[] {
     {
       kind: "link",
       href: academicsPath("/academics/student/assessments"),
-      label: "List Assessments",
+      label: "Assessments",
       exact: true,
     },
   ];
@@ -108,7 +108,7 @@ export function adminAssessmentsSubnav(): AcademicsDeskSubnavItem[] {
     {
       kind: "link",
       href: academicsPath("/academics/admin/assessments"),
-      label: "List Assessments",
+      label: "Assessments",
       exact: true,
     },
     {
@@ -124,7 +124,7 @@ export function adminMarksSubnav(): AcademicsDeskSubnavItem[] {
     {
       kind: "link",
       href: academicsPath("/academics/admin/marks"),
-      label: "List Marks",
+      label: "Marks",
       exact: true,
     },
     {
@@ -140,7 +140,7 @@ export function adminTimetableSubnav(): AcademicsDeskSubnavItem[] {
     {
       kind: "link",
       href: academicsPath("/academics/admin/timetable"),
-      label: "List Timetable",
+      label: "Timetable",
       exact: true,
     },
     {
@@ -156,7 +156,7 @@ export function coordinatorTimetableSubnav(): AcademicsDeskSubnavItem[] {
     {
       kind: "link",
       href: academicsPath("/academics/coordinator/timetable"),
-      label: "List Timetable",
+      label: "Timetable",
       exact: true,
     },
     {

@@ -206,8 +206,8 @@ export function AdmissionsSetupWorkspace({
 
       {!configured ? (
         <AdmissionsEmptyState
-          title="Database is not configured"
-          description="Connect the development Supabase project and apply Admissions migrations before entering masters data."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 
@@ -689,7 +689,7 @@ export function AdmissionsSetupWorkspace({
                         <option value="">Select programme</option>
                         {programmes.map((programme) => (
                           <option key={programme.id} value={programme.id}>
-                            {programme.code} — {programme.name}
+                            {programme.code} · {programme.name}
                           </option>
                         ))}
                       </select>
@@ -784,7 +784,7 @@ export function AdmissionsSetupWorkspace({
                         <div className="min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <p className="m-0 break-words font-semibold">
-                              {offering.programme_code} — {offering.programme_name}
+                              {offering.programme_code} · {offering.programme_name}
                             </p>
                             <StatusBadge
                               label={
@@ -819,7 +819,7 @@ export function AdmissionsSetupWorkspace({
                             </Button>
                           ) : null}
                           <SetupStatusMoreMenu
-                            label={`${offering.programme_code} — ${offering.programme_name}`}
+                            label={`${offering.programme_code} · ${offering.programme_name}`}
                             actions={ADMISSION_PROGRAM_OFFERING_TRANSITIONS[offering.status].map(
                               (status) => ({
                                 key: status,

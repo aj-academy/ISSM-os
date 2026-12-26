@@ -12,7 +12,7 @@ const ADMIN_LINKS: Array<{
 }> = [
   {
     title: "Dashboard",
-    description: "Command Center KPIs, queues, and funnel for this institution.",
+    description: "Counts, queues, and funnel for this institution.",
     href: "/admissions/dashboard",
   },
   {
@@ -27,22 +27,22 @@ const ADMIN_LINKS: Array<{
   },
   {
     title: "Leads",
-    description: "Enquiry CRM — track leads through to conversion.",
+    description: "Track leads through to conversion.",
     href: "/admissions/leads",
   },
   {
     title: "Deleted Leads",
-    description: "Read-only monitor — deletion history, filters, and audit trail.",
+    description: "Deletion history, filters, and audit trail.",
     href: "/admissions/deleted-leads",
   },
   {
     title: "Imports",
-    description: "Bulk lead intake — upload CSV/XLSX, review, and confirm.",
+    description: "Upload CSV or Excel, review, and confirm.",
     href: "/admissions/imports",
   },
   {
     title: "Integrations",
-    description: "Meta, Google Ads, Sheets, Website API — common lead intake.",
+    description: "Meta, Google Ads, Sheets, and website lead intake.",
     href: "/admissions/integrations",
   },
   {

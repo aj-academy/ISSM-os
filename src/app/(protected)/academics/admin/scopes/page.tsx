@@ -58,7 +58,7 @@ export default async function CoordinatorScopesPage() {
       members = [];
     }
   } else {
-    loadError = "Database is not configured.";
+    loadError = "This page cannot be loaded right now. Try again later or contact your administrator.";
   }
 
   return (

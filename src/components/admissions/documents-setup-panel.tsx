@@ -238,7 +238,7 @@ export function DocumentsSetupPanel({
               <option value="">Select offering</option>
               {offerings.map((offering) => (
                 <option key={offering.id} value={offering.id}>
-                  {offering.programme_code} — {offering.programme_name} ({offering.status})
+                  {offering.programme_code} · {offering.programme_name} ({offering.status})
                 </option>
               ))}
             </select>

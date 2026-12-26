@@ -574,8 +574,8 @@ export function OffersWorkspace({
   if (!configured) {
     return (
       <PlacementEmptyState
-        title="Database is not configured"
-        description="Offers cannot be loaded until Supabase is configured."
+        title="This page is unavailable"
+        description="This page cannot be loaded right now. Try again later or contact your administrator."
       />
     );
   }

@@ -73,7 +73,7 @@ describe("Platform module ownership UX", () => {
 
   it("Admissions staff management remains the Admissions team surface", () => {
     const team = read("src/components/admissions/team-workspace.tsx");
-    expect(team).toContain("Add Staff");
+    expect(team).toContain("Add staff");
     expect(team).toContain("admissions");
   });
 });

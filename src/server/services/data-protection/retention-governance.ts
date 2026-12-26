@@ -24,7 +24,7 @@ import { assertRetentionGovernanceEnabled } from "@/server/services/data-protect
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -62,7 +62,7 @@ function mapRpcError(error: { message?: string | null; code?: string | null }, c
   if (error.code === "PGRST202" || error.code === "42883") {
     throw new AppError(
       "INTERNAL_ERROR",
-      "Retention governance is not available until the Phase 5A migration is applied.",
+      "Retention is not available yet.",
     );
   }
   logger.error(`${context} failed`, { code: error.code ?? "UNKNOWN" });
@@ -350,7 +350,7 @@ export async function listGovernanceReport(input?: {
     if (error.code === "PGRST202" || error.code === "42883") {
       return parseGovernanceReport({
         code: "UNAVAILABLE",
-        message: "Governance reporting requires the Phase 5B migration.",
+        message: "Governance reporting is not available yet.",
       });
     }
     mapRpcError(error, "listGovernanceReport");

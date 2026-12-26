@@ -40,7 +40,7 @@ function isLoginNavigationRedirect(error: unknown): boolean {
 
 export async function vendorLoginAction(formData: FormData): Promise<ActionResult> {
   if (!isPublicSupabaseConfigured()) {
-    return { ok: false, message: "Authentication is not configured." };
+    return { ok: false, message: "Sign-in is temporarily unavailable. Please try again shortly." };
   }
 
   const parsed = loginSchema.safeParse({
@@ -65,7 +65,7 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
       await clearSessionPolicyCookies();
       return {
         ok: false,
-        message: `Your workspace could not be loaded. This was not an invalid password. Reference ${crypto.randomUUID()}.`,
+        message: "Your workspace could not be loaded. This was not an invalid password.",
       };
     }
     await stampSessionPolicyStart(identity);
@@ -137,14 +137,14 @@ export async function vendorLoginAction(formData: FormData): Promise<ActionResul
     logger.error("Vendor login post-auth failed", { reference });
     return {
       ok: false,
-      message: `Your workspace could not be loaded. This was not an invalid password. Reference ${reference}.`,
+      message: "Your workspace could not be loaded. This was not an invalid password.",
     };
   }
 }
 
 export async function vendorForgotPasswordAction(formData: FormData): Promise<ActionResult> {
   if (!isPublicSupabaseConfigured()) {
-    return { ok: false, message: "Authentication is not configured." };
+    return { ok: false, message: "Sign-in is temporarily unavailable. Please try again shortly." };
   }
 
   const parsed = forgotPasswordSchema.safeParse({

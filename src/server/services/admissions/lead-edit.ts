@@ -11,7 +11,7 @@ import type { AdmissionLeadListItem } from "@/types/admissions";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -87,7 +87,7 @@ export async function loadLeadEditCatalogues(leadId: string): Promise<LeadEditCa
     return {
       id: String(row.id),
       programmeId: String(row.programme_id ?? ""),
-      label: `${code} — ${name} · ${intakeName}`,
+      label: `${code} · ${name} · ${intakeName}`,
     };
   });
 

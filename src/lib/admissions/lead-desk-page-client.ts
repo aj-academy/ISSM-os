@@ -221,7 +221,7 @@ export async function fetchLeadDeskDrawerClient(
       return {
         ok: false,
         code: code ?? classifyHttpStatus(response.status),
-        message: payload?.message ?? "Lead desk request failed.",
+        message: payload?.message ?? "Lead Desk could not be loaded.",
         data: null,
       };
     }
@@ -238,7 +238,7 @@ export async function fetchLeadDeskDrawerClient(
     return {
       ok: false,
       code: "NETWORK",
-      message: "Lead desk request failed.",
+      message: "Lead Desk could not be loaded.",
       data: null,
     };
   }

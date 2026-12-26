@@ -575,7 +575,7 @@ export function AcademicsAdmissionsHandoverWorkspace({
 
       {(detailLoading || detail) && (
         <AcademicsLargeModal
-          title={detail ? `Set Up Student — ${detail.studentName}` : "Set Up Student"}
+          title={detail ? `Set up student: ${detail.studentName}` : "Set up student"}
           description="Confirmed admission details and academic readiness"
           onClose={() => {
             if (pending) return;

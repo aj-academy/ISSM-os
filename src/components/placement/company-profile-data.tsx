@@ -16,7 +16,7 @@ export async function CompanyProfileView({
   drivesBasePath: string;
 }) {
   if (!isPublicSupabaseConfigured()) {
-    return <p className="text-sm">Database is not configured.</p>;
+    return <p className="text-sm">This page cannot be loaded right now. Try again later or contact your administrator.</p>;
   }
 
   let company: Awaited<ReturnType<typeof getPlacementCompany>> | null = null;

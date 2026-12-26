@@ -15,6 +15,7 @@ import {
   type QueueWhatsAppDiagnosticActionResult,
 } from "@/server/actions/admissions-communications";
 import { staffCommunicationDeliveryLabel } from "@/lib/admissions/staff-email-status";
+import { staffDeliveryErrorText } from "@/lib/admissions/staff-delivery-error";
 import type { WhatsAppDiagnosticsStatus } from "@/server/services/admissions/communications/whatsapp-diagnostics";
 import type { AdmissionCommunicationJob } from "@/types/admissions";
 
@@ -67,10 +68,9 @@ function JobRow({ job }: { job: AdmissionCommunicationJob }) {
         <p className="m-0 text-[11px] text-[var(--issm-muted)]">
           {job.recipient_address_redacted ?? "redacted"} · {job.id}
         </p>
-        {job.last_error_category ? (
+        {job.last_error_category || job.last_error_message ? (
           <p className="m-0 mt-1 text-[12px] text-red-700">
-            {job.last_error_category}
-            {job.last_error_message ? `: ${job.last_error_message}` : ""}
+            {staffDeliveryErrorText(job.last_error_category, job.last_error_message)}
           </p>
         ) : null}
       </div>
@@ -120,18 +120,18 @@ export function WhatsAppDiagnosticsWorkspace({
 
   const blockedReasons: string[] = [];
   if (!status.channelEnabled) blockedReasons.push("WhatsApp channel is disabled");
-  if (!status.liveEnabled) blockedReasons.push("live_enabled is false (kill switch)");
-  if (!status.secretsConfigured) blockedReasons.push("channel secrets are incomplete");
-  if (!status.templateActive) blockedReasons.push(`template ${status.templateCode} is missing/inactive`);
+  if (!status.liveEnabled) blockedReasons.push("Live sending is off");
+  if (!status.secretsConfigured) blockedReasons.push("WhatsApp connection details are incomplete");
+  if (!status.templateActive) blockedReasons.push(`The diagnostic template is missing or inactive`);
   if (status.approvedRecipientEntries.length === 0) {
-    blockedReasons.push("ADMISSIONS_WHATSAPP_DIAGNOSTIC_ALLOWLIST is empty");
+    blockedReasons.push("No approved staff test numbers are configured");
   }
 
   return (
     <div className="grid gap-4">
       <AdmissionsSectionCard
         title="WhatsApp diagnostics"
-        description="Staff-handset allowlist only. Never uses students. Live Meta send still requires channel + live kill switch."
+        description="Diagnostic messages go only to approved staff numbers. Live sending must be on."
       >
         <div className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
@@ -139,7 +139,7 @@ export function WhatsAppDiagnosticsWorkspace({
             <p className="m-0 mt-1">{status.channelEnabled ? "Enabled" : "Disabled"}</p>
           </div>
           <div>
-            <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Live kill switch</p>
+            <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Live sending</p>
             <p className="m-0 mt-1">{status.liveEnabled ? "ON" : "OFF"}</p>
           </div>
           <div>
@@ -160,7 +160,7 @@ export function WhatsAppDiagnosticsWorkspace({
         ) : null}
       </AdmissionsSectionCard>
 
-      <AdmissionsSectionCard title="Queue diagnostic" description="Exact allowlisted numbers only. Explicit test consent required.">
+      <AdmissionsSectionCard title="Queue diagnostic" description="Send only to approved staff test numbers. Test consent is required.">
         <form data-issm-confirm="save" action={action} className="grid max-w-xl gap-3">
           <input type="hidden" name="operationKey" value={operationKey} />
           <input type="hidden" name="confirmSend" value={confirmSend ? "true" : "false"} />
@@ -181,7 +181,7 @@ export function WhatsAppDiagnosticsWorkspace({
               required
             >
               {status.approvedRecipientEntries.length === 0 ? (
-                <option value="">No allowlisted numbers</option>
+                <option value="">No approved staff test numbers</option>
               ) : (
                 status.approvedRecipientEntries.map((e) => (
                   <option key={e.e164} value={e.e164}>
@@ -217,7 +217,7 @@ export function WhatsAppDiagnosticsWorkspace({
               checked={confirmSend}
               onChange={(e) => setConfirmSend(e.target.checked)}
             />
-            <span>Queue this diagnostic WhatsApp send (worker enforces live kill switch again).</span>
+            <span>Queue this diagnostic WhatsApp send. Live sending is checked again before it is sent.</span>
           </label>
           <Button
             type="submit"

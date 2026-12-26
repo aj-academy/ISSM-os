@@ -103,10 +103,10 @@ test.describe("Student management full enhancement QA verification", () => {
     await expect(page).toHaveURL(/\/academics\/admin\/students\/[0-9a-f-]+\/academic$/, {
       timeout: 30_000,
     });
-    await expect(page.getByText(/Academic Record —/)).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText(/Academic Record:/)).toBeVisible({ timeout: 30_000 });
     await expect(page.getByText(/Overall Attendance/)).toBeVisible();
     await expect(
-      page.getByText("Credits / SGPA / CGPA are not recorded in the academic schema"),
+      page.getByText("Credits, SGPA, and CGPA are not recorded here."),
     ).toBeVisible();
 
     // 3. Back to Students list -> Academic Record modal

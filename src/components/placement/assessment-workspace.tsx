@@ -208,7 +208,7 @@ export function AssessmentWorkspace({
         <CardContent className="space-y-4">
           {createNotice ? <PlacementFeedback ok message={createNotice} /> : null}
           {!configured ? (
-            <p className="text-sm text-muted-foreground">Database is not configured.</p>
+            <p className="text-sm text-muted-foreground">This page cannot be loaded right now. Try again later or contact your administrator.</p>
           ) : null}
 
           {configured && assessments.length === 0 && !loadError ? (

@@ -54,7 +54,7 @@ export type PlatformInvitationStatus = (typeof PLATFORM_INVITATION_STATUSES)[num
 
 export const PLATFORM_INVITATION_STATUS_LABELS: Record<PlatformInvitationStatus, string> = {
   INVITATION_ACCEPTED: "Invitation accepted",
-  INVITATION_PENDING: "Invitation sent — pending acceptance",
+  INVITATION_PENDING: "Invitation sent, pending acceptance",
   INVITATION_NOT_SENT: "Invitation not sent",
   INVITATION_FAILED: "Invitation failed",
   STATUS_UNAVAILABLE: "Invitation status unavailable",

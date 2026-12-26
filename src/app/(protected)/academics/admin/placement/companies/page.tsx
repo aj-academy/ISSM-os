@@ -45,8 +45,7 @@ export default async function PlacementCompaniesPage({
     >
       <div className="space-y-2">
         <p className="text-sm text-muted-foreground">
-          Maintain Placement employer records for this institution. Drives, eligibility, and offers
-          are not in this phase.
+          Maintain Placement employer records for this institution.
         </p>
         <CompanyWorkspace
           rows={rows}

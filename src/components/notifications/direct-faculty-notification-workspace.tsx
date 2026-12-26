@@ -292,7 +292,6 @@ export function DirectFacultyNotificationWorkspace({
         <Card>
           <CardHeader>
             <CardTitle>Inbox</CardTitle>
-            <CardDescription>Your notifications only. Newest first.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             {inboxLoadError ? (

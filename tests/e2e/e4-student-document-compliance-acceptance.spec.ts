@@ -286,7 +286,7 @@ test.describe("E4 Student Document Compliance browser acceptance", () => {
     await loginStudent(page);
     const studentRow = await openChecklistRow(page, title);
     await expect(
-      studentRow.getByRole("cell", { name: "Rejected — resubmission required", exact: true }),
+      studentRow.getByRole("cell", { name: "Rejected: resubmission required", exact: true }),
     ).toBeVisible({ timeout: 60_000 });
     await expect(studentRow.getByText(reason)).toBeVisible();
     // Rejected allows resubmit in product rules.

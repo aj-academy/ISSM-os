@@ -830,7 +830,7 @@ export function AdmissionsApplicationsWorkspace({
       {
         key: "programme",
         label: "Programme",
-        getValue: (row) => `${row.programme_code} — ${row.programme_name}`,
+        getValue: (row) => `${row.programme_code} · ${row.programme_name}`,
         className: "hidden md:table-cell",
       },
       {
@@ -987,7 +987,7 @@ export function AdmissionsApplicationsWorkspace({
         className="relative mb-3 border-b-0 pb-0 [&>div:last-child]:ml-auto"
         actions={
           <AdmissionsBackButton
-            label="Back To previous page"
+            label="Back"
             fallbackHref="/admissions/dashboard"
             compactOnMobile={false}
             className="border-0 bg-transparent text-[var(--issm-ink)] shadow-none hover:bg-transparent [&_svg]:text-[#c93656]"
@@ -1094,8 +1094,8 @@ export function AdmissionsApplicationsWorkspace({
 
       {!configured ? (
         <AdmissionsErrorState
-          title="Database is not configured"
-          description="Connect Supabase before managing applications."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 
@@ -1557,7 +1557,7 @@ export function AdmissionsApplicationsWorkspace({
             filterBadgeCount === 0 ? (
               <AdmissionsEmptyState
                 title="No applications yet"
-                description="Create a new application or adjust intake to get started."
+                description="Create a new application, or change the intake filter."
                 action={
                   canManageApplications ? (
                     <Button type="button" size="sm" onClick={() => setMode("new")}>
@@ -1619,7 +1619,7 @@ export function AdmissionsApplicationsWorkspace({
                       </td>
                       <td className="font-mono text-[11px]">{row.application_number}</td>
                       <td className="hidden max-w-[9rem] truncate text-[11px] md:table-cell">
-                        {row.programme_code} — {row.programme_name}
+                        {row.programme_code} · {row.programme_name}
                       </td>
                       <td className="hidden max-w-[8rem] truncate text-[11px] lg:table-cell">
                         {row.awarding_university_name || "—"}
@@ -1753,7 +1753,7 @@ export function AdmissionsApplicationsWorkspace({
                   <option value="">All cycles</option>
                   {liveCycles.map((cycle) => (
                     <option key={cycle.id} value={cycle.id}>
-                      {cycle.code} — {cycle.name}
+                      {cycle.code} · {cycle.name}
                     </option>
                   ))}
                 </select>
@@ -1784,7 +1784,7 @@ export function AdmissionsApplicationsWorkspace({
                   <option value="">All programmes</option>
                   {liveProgrammes.map((programme) => (
                     <option key={programme.id} value={programme.id}>
-                      {programme.code} — {programme.name}
+                      {programme.code} · {programme.name}
                     </option>
                   ))}
                 </select>
@@ -1859,7 +1859,7 @@ export function AdmissionsApplicationsWorkspace({
                     : liveIntakes
                   ).map((intake) => (
                     <option key={intake.id} value={intake.id}>
-                      {intake.code} — {intake.name}
+                      {intake.code} · {intake.name}
                     </option>
                   ))}
                 </select>

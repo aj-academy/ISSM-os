@@ -18,6 +18,50 @@ import {
 import type { WhatsAppJourneyListItem } from "@/lib/admissions/communications/whatsapp-journeys";
 import type { AdmissionCommunicationTemplate } from "@/types/admissions";
 
+function previewText(value: unknown, fallback = "—") {
+  if (typeof value === "string" && value.trim()) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return fallback;
+}
+
+function JourneyPreviewDetails({ preview }: { preview: Record<string, unknown> }) {
+  const notes = Array.isArray(preview.notes)
+    ? preview.notes.filter((note): note is string => typeof note === "string" && note.trim().length > 0)
+    : [];
+  const rows: Array<[string, string]> = [
+    ["Journey", previewText(preview.journeyKey)],
+    ["Audience", preview.audience === "STUDENT" ? "Student" : preview.audience === "COUNSELLOR_INTERNAL" ? "Counsellor" : previewText(preview.audience)],
+    ["Channel", preview.channel === "WHATSAPP" ? "WhatsApp" : preview.channel === "EMAIL" ? "Email" : previewText(preview.channel)],
+    ["Trigger", previewText(preview.eventType).replaceAll("_", " ").toLowerCase()],
+    ["Delay", `${previewText(preview.delaySeconds, "0")} seconds`],
+    ["Follow-ups", previewText(preview.maxFollowUps, "0")],
+    ["Office hours only", previewText(preview.officeHoursOnly)],
+    ["Cancel on reply", previewText(preview.cancelOnInboundReply)],
+    ["Enabled", previewText(preview.enabled)],
+  ];
+
+  return (
+    <div className="mt-2 space-y-2">
+      <dl className="grid gap-2 sm:grid-cols-2">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">{label}</dt>
+            <dd className="m-0 mt-0.5 capitalize text-[var(--issm-ink)]">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {notes.length > 0 ? (
+        <ul className="m-0 list-disc space-y-1 pl-4 text-[var(--issm-muted)]">
+          {notes.map((note) => (
+            <li key={note}>{note}</li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
 function JourneyCard({
   journey,
   templates,
@@ -116,7 +160,7 @@ function JourneyCard({
             Enable journey
             {!journey.config.enabled ? (
               <span className="text-[11px] text-[var(--issm-muted)]">
-                (default off — does not imply live Meta sending)
+                (default off. This does not turn on live sending.)
               </span>
             ) : null}
           </label>
@@ -226,16 +270,14 @@ function JourneyCard({
                 {previewResult.message}
               </p>
               {previewResult.preview ? (
-                <pre className="mt-2 overflow-x-auto whitespace-pre-wrap font-mono text-[11px]">
-                  {JSON.stringify(previewResult.preview, null, 2)}
-                </pre>
+                <JourneyPreviewDetails preview={previewResult.preview} />
               ) : null}
             </div>
           ) : null}
         </form>
       ) : (
         <p className="m-0 text-sm text-[var(--issm-muted)]">
-          Lead Ops managers can enable journeys and map templates.
+          Lead Desk managers can enable journeys and map templates.
         </p>
       )}
     </AdmissionsSectionCard>
@@ -270,7 +312,7 @@ export function WhatsAppJourneysWorkspace({
     <div className="space-y-5">
       <AdmissionsSectionCard
         title="Journey catalog"
-        description="Twelve admissions journeys reuse the existing automation engine. All default disabled. Student WhatsApp still requires channel enabled, live kill switch, consent, and an approved Meta template at send time. Counsellor escalations use internal email — never Meta."
+        description="Journeys stay disabled until an Admissions manager enables them. Student WhatsApp still requires the channel, live sending, consent, and an approved template. Counsellor escalations use internal email."
       >
         {canManage ? (
           <form data-issm-confirm="save" action={ensureAction} className="flex flex-wrap items-center gap-3">

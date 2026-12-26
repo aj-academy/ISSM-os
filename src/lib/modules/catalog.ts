@@ -2,7 +2,7 @@ export const OS_MODULES = ["ACADEMICS", "ADMISSIONS", "PLACEMENTS"] as const;
 export type OsModule = (typeof OS_MODULES)[number];
 
 export const MODULE_LABEL: Record<OsModule, string> = {
-  ACADEMICS: "Academic Operations",
+  ACADEMICS: "Academics",
   ADMISSIONS: "Admissions",
   PLACEMENTS: "Placements",
 };

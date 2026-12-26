@@ -283,8 +283,8 @@ export function AdmissionsSetupHub({
 
       {!configured ? (
         <AdmissionsEmptyState
-          title="Database is not configured"
-          description="Connect Supabase and apply Admissions migrations before configuring masters."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 

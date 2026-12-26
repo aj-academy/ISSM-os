@@ -402,11 +402,11 @@ export function SessionInactivityGuard({ children }: { children: ReactNode }) {
             </h2>
             <p id="issm-reconnect-body" className="mt-2 text-sm text-muted-foreground">
               {reconnectCopy.guidance}
-              {retrying ? " RetryingΓÇª" : ""}
+              {retrying ? " Retrying…" : ""}
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <Button type="button" onClick={retryReconnect} disabled={retrying}>
-                {retrying ? "RetryingΓÇª" : "Retry connection"}
+                {retrying ? "Retrying…" : "Retry connection"}
               </Button>
             </div>
           </div>

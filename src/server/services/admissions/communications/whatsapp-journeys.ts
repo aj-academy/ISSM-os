@@ -43,7 +43,7 @@ import type { RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -387,7 +387,7 @@ export async function listWhatsAppJourneys(): Promise<WhatsAppJourneyView[]> {
       if (!enabled) enableBlockers.push("WhatsApp channel is disabled.");
       if (!security.liveEnabled) {
         enableBlockers.push(
-          "Live kill switch is off — journey may be enabled for scheduling, but sends remain blocked until live is approved.",
+          "Live sending is off. This journey can still be scheduled, but messages stay blocked until live sending is approved.",
         );
       }
     }
@@ -400,7 +400,7 @@ export async function listWhatsAppJourneys(): Promise<WhatsAppJourneyView[]> {
       pendingJobs,
       ruleEnabled: rule?.enabled === true,
       canEnable: enableBlockers.length === 0 || definition.channel === "EMAIL",
-      enableBlockers: definition.channel === "EMAIL" ? [] : enableBlockers.filter((b) => !b.includes("Live kill switch")),
+      enableBlockers: definition.channel === "EMAIL" ? [] : enableBlockers.filter((b) => !b.includes("Live sending is off")),
     });
   }
   return views;
@@ -544,9 +544,9 @@ export async function previewWhatsAppJourney(journeyKey: string): Promise<{
   const views = await listWhatsAppJourneys();
   const view = views.find((v) => v.definition.key === journey.key);
   const notes = [
-    "Journeys default disabled until an Admissions Lead Ops manager enables them.",
-    "Student WhatsApp sends still require channel enabled + live kill switch + consent at send time.",
-    "Internal counsellor journeys use EMAIL and never call Meta.",
+    "Journeys stay disabled until an Admissions manager enables them.",
+    "Student WhatsApp messages still require the channel, live sending, and consent at send time.",
+    "Internal counsellor journeys use email.",
     ...(view?.enableBlockers ?? []),
   ];
   return {
