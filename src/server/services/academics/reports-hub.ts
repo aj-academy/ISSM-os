@@ -140,7 +140,7 @@ export async function loadAcademicReportsHubData(
     return {
       roleScope,
       configured: false,
-      loadError: "Database is not configured.",
+      loadError: "This page cannot be loaded right now. Try again later or contact your administrator.",
       filters: emptyFilters,
       categories: [],
     };
@@ -220,7 +220,7 @@ export async function loadAcademicReportsHubData(
       detailHref: `${basePath}/assessments/reports`,
       detailLabel: "Open Assessment Reports",
       secondaryHref: `${basePath}/assessments`,
-      secondaryLabel: "List Assessments",
+      secondaryLabel: "Assessments",
       supportsExport: true,
     },
     {
@@ -233,7 +233,7 @@ export async function loadAcademicReportsHubData(
       detailHref: `${basePath}/marks/reports`,
       detailLabel: "Open Marks Reports",
       secondaryHref: `${basePath}/marks`,
-      secondaryLabel: "List Marks",
+      secondaryLabel: "Marks",
       supportsExport: true,
     },
     {

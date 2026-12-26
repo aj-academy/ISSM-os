@@ -5,7 +5,15 @@ import {
   AdmissionsStatusBadge,
 } from "@/components/admissions/ui";
 import { emailCenterFiltersToParams, type EmailCenterFilters } from "@/lib/admissions/email-center/filters";
+import { staffDeliveryErrorText } from "@/lib/admissions/staff-delivery-error";
 import type { EmailCenterHistoryResult } from "@/server/services/admissions/communications/email-center";
+
+function humanizeStatus(value: string) {
+  return value
+    .replace(/[._-]+/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
 
 function toneForStatus(status: string) {
   switch (status) {
@@ -49,11 +57,11 @@ export function EmailCenterHistoryPanel({
     <div className="space-y-5">
       <AdmissionsSectionCard
         title="Email history"
-        description={`${history.total} job(s) · ${history.dateRangeLabel} · ${history.timeZone}`}
+        description={`${history.total} ${history.total === 1 ? "email" : "emails"} · ${history.dateRangeLabel} · ${history.timeZone}`}
       >
         {history.rows.length === 0 ? (
           <AdmissionsEmptyState
-            title="No email jobs match these filters"
+            title="No emails match these filters"
             description="Try widening the date range or clearing recipient/subject search."
           />
         ) : (
@@ -82,7 +90,7 @@ export function EmailCenterHistoryPanel({
                     <td className="py-2 pr-3 text-[var(--issm-muted)]">{row.emailTypeLabel}</td>
                     <td className="py-2 pr-3 text-[var(--issm-muted)]">{row.originLabel}</td>
                     <td className="py-2 pr-3">
-                      <AdmissionsStatusBadge tone={toneForStatus(row.status)} label={row.status} />
+                      <AdmissionsStatusBadge tone={toneForStatus(row.status)} label={humanizeStatus(row.status)} />
                     </td>
                     <td className="py-2 pr-3 tabular-nums">{row.attemptCount}</td>
                     <td className="py-2">
@@ -149,12 +157,12 @@ export function EmailCenterHistoryPanel({
               ["Recipient", detail.recipient],
               ["Subject", detail.subject],
               ["Template", detail.templateName ?? detail.templateCode ?? "—"],
-              ["Trigger", detail.triggerSource],
+              ["Trigger", humanizeStatus(detail.triggerSource)],
               ["Created", detail.createdAtLabel],
               ["Sent", detail.sentAtLabel],
-              ["Status", detail.status],
+              ["Status", humanizeStatus(detail.status)],
               ["Attempts", String(detail.attemptCount)],
-              ["Failure reason", detail.lastErrorMessage ?? detail.lastErrorCategory ?? "—"],
+              ["Failure reason", staffDeliveryErrorText(detail.lastErrorCategory, detail.lastErrorMessage) ?? "—"],
               ["Provider message id", detail.providerMessageId ?? "—"],
             ].map(([label, value]) => (
               <div key={label}>

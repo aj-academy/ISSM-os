@@ -602,8 +602,8 @@ export function IntegrationConnectionPanel({
                 <code className="text-[11px]">
                   POST /api/public/admissions/applications/&#123;institutionId&#125;
                 </code>
-                . See <code className="text-[11px]">docs/admissions-website-application-api.md</code>.
-                Channel is stored as WEBSITE (not acquisition source).
+                . Ask ISSM support for the website application setup guide.
+                Channel is stored as Website.
               </p>
             </div>
           ) : null}

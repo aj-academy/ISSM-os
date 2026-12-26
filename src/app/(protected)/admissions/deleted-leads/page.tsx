@@ -40,7 +40,7 @@ export default async function AdmissionsDeletedLeadsPage({
   let loadError: string | undefined;
 
   if (!isPublicSupabaseConfigured()) {
-    loadError = "Database is not configured.";
+    loadError = "This page cannot be loaded right now. Try again later or contact your administrator.";
   } else {
     try {
       const loaded = await listAdmissionsDeletedLeadsMonitor({

@@ -1,18 +1,12 @@
 /** Canonical KPI definitions for the Global Super Admin dashboard (single-institution scope). */
 export const GSA_KPI_DEFINITIONS = {
-  totalUsers:
-    "Distinct users in the current institution directory (all statuses).",
-  activeUsers: "Distinct users with users.status = ACTIVE.",
-  inactiveUsers:
-    "Distinct users with users.status in (INACTIVE, SUSPENDED).",
-  moduleAdmins:
-    "Distinct active users with an ACTIVE MODULE_ADMIN assignment in user_module_roles.",
-  academicsAccess:
-    "Distinct users with ACTIVE Academics rows in user_module_access.",
-  admissionsAccess:
-    "Distinct users with ACTIVE Admissions rows in user_module_access.",
-  placementsAccess:
-    "Distinct users with ACTIVE Placements rows in user_module_access.",
+  totalUsers: "Users in this institution, including inactive accounts.",
+  activeUsers: "Active users in this institution.",
+  inactiveUsers: "Inactive or suspended users in this institution.",
+  moduleAdmins: "Active module admins in this institution.",
+  academicsAccess: "Users with Academics access.",
+  admissionsAccess: "Users with Admissions access.",
+  placementsAccess: "Users with Placements access.",
 } as const;
 
 export const PLATFORM_AUDIT_ACTIONS = [

@@ -46,7 +46,7 @@ describe("source-wise lead report helpers", () => {
     const lead = aggregates.get("lead-1");
     expect(lead?.attemptCount).toBe(2);
     expect(lead?.latest?.outcome).toBe("INTERESTED");
-    expect(formatLeadFeedback(lead?.latest ?? null)).toBe("Interested — Wants brochure");
+    expect(formatLeadFeedback(lead?.latest ?? null)).toBe("Interested · Wants brochure");
     expect(formatLeadFeedback(null)).toBe("Not Contacted");
 
     const history = formatCompleteCallHistory(

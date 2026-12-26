@@ -46,7 +46,7 @@ const TABS = [
   { id: "history", label: "History" },
   { id: "reports", label: "Reports" },
   { id: "templates", label: "Templates" },
-  { id: "settings", label: "Provider settings" },
+  { id: "settings", label: "Connection settings" },
 ] as const;
 
 export default async function AdmissionsEmailCampaignsPage({
@@ -103,7 +103,6 @@ export default async function AdmissionsEmailCampaignsPage({
       <CommunicationsShell>
         <AdmissionsPageHeader
           title="Email Campaigns"
-          description="Email contacts, templates, composer, drafts, history, reports, and provider settings."
           leading={<Mail className="size-5 text-[var(--issm-brand)]" aria-hidden />}
         />
 
@@ -116,8 +115,8 @@ export default async function AdmissionsEmailCampaignsPage({
 
         {!configured ? (
           <AdmissionsEmptyState
-            title="Database is not configured"
-            description="Connect Supabase before viewing email history."
+            title="This page is unavailable"
+            description="This page cannot be loaded right now. Try again later or contact your administrator."
           />
         ) : !ctx.canManageLeadOps ? (
           <AdmissionsEmptyState

@@ -272,7 +272,7 @@ export function MarksStandaloneRegisterPanel({
     if (!selectedScope || previewRows.length === 0 || issues.length > 0) return;
     setErrorMsg(null);
     setStatusMsg(null);
-    const registerTitle = `${selectedScope.subjectLabel} — ${ACADEMIC_ASSESSMENT_TYPE_LABELS[category]}`;
+    const registerTitle = `${selectedScope.subjectLabel} · ${ACADEMIC_ASSESSMENT_TYPE_LABELS[category]}`;
     startTransition(async () => {
       const res = await createStandaloneMarksRegisterAction({
         assignmentId: selectedScope.assignmentId,

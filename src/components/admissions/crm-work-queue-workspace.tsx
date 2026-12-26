@@ -334,8 +334,8 @@ export function AdmissionsCrmWorkQueueWorkspace({
 
       {!configured ? (
         <AdmissionsErrorState
-          title="Database is not configured"
-          description="Connect Supabase before using the work queue."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
       {accessDenied ? (
@@ -495,7 +495,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
           action={
             hasAdvancedFilters ? (
               <Button type="button" size="sm" variant="outline" onClick={clearAllApplied}>
-                Clear Filters
+                Clear filters
               </Button>
             ) : (
               <Button asChild size="sm" variant="outline">
@@ -669,7 +669,7 @@ export function AdmissionsCrmWorkQueueWorkspace({
               <option value="">All</option>
               {programmes.map((programme) => (
                 <option key={programme.id} value={programme.id}>
-                  {programme.code} — {programme.name}
+                  {programme.code} · {programme.name}
                 </option>
               ))}
             </select>

@@ -56,7 +56,7 @@ export type EmailCampaignRow = {
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -256,7 +256,7 @@ export async function saveEmailCampaignDraft(input: Record<string, unknown>) {
     if (campaignTablesMissing(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Email campaigns need the QA migration 20261225133000 before drafts can be stored.",
+        "Email campaign drafts cannot be stored yet. Contact your administrator.",
       );
     }
     throw new AppError("INTERNAL_ERROR", "Unable to save the campaign draft.");
@@ -509,7 +509,7 @@ export async function queueEmailCampaign(input: Record<string, unknown>) {
     if (campaignTablesMissing(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Email campaigns need the QA migration 20261225133000 before sends can be queued.",
+        "Email campaign sends cannot be queued yet. Contact your administrator.",
       );
     }
     throw new AppError("INTERNAL_ERROR", "Unable to create the email campaign.");

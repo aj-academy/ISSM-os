@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function StudentLoginLinksPage() {
   const listed = await listStudentLoginLinks();
   return (
-    <GlobalSuperAdminPageShell title="Student login links">
+    <GlobalSuperAdminPageShell title="Student Login Links">
       <StudentLoginLinksWorkspace
         rows={listed.ok ? listed.rows : []}
         loadError={listed.ok ? null : listed.message}

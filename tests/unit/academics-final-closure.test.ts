@@ -40,7 +40,7 @@ describe("Academics final closure contracts", () => {
     expect(specializationAppliesForSemesterSequence(2)).toBe(false);
     expect(specializationAppliesForSemesterSequence(3)).toBe(true);
     expect(read("src/app/(protected)/academics/admin/placement-data/page.tsx")).toContain(
-      "source of truth",
+      "This page shows which student academic records are complete for Placement.",
     );
   });
 

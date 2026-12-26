@@ -190,7 +190,6 @@ export function PwaInstallDialog() {
           <h2 id="issm-install-title" className="m-0 mt-4 text-[1.35rem] font-bold leading-tight text-[var(--issm-navy)]">
             Install ISSM College OS
           </h2>
-          <p className="m-0 mt-1 text-sm font-semibold text-[var(--issm-brand)]">Your campus, one tap away.</p>
           <p id="issm-install-description" className="m-0 mt-2 text-sm leading-relaxed text-[var(--issm-muted)]">
             Access attendance, academics, admissions and placements directly from your home screen.
           </p>
@@ -201,7 +200,7 @@ export function PwaInstallDialog() {
               disabled={pending}
               className="h-11 w-full bg-[var(--issm-brand)] text-white hover:bg-[var(--issm-brand-dark)]"
             >
-              Install App
+              Install
             </Button>
             <Button
               type="button"
@@ -210,7 +209,7 @@ export function PwaInstallDialog() {
               disabled={pending}
               className="h-11 w-full border-[var(--issm-line)] text-[var(--issm-navy)]"
             >
-              Not Now
+              Not now
             </Button>
           </div>
         </div>

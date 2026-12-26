@@ -418,7 +418,7 @@ export function DuplicateInboxWorkspace({
         className="relative mb-3 border-b-0 pb-0 [&>div:last-child]:ml-auto"
         actions={
           <AdmissionsBackButton
-            label="Back To previous page"
+            label="Back"
             fallbackHref="/admissions/leads"
             compactOnMobile={false}
             className="border-0 bg-transparent text-[var(--issm-ink)] shadow-none hover:bg-transparent [&_svg]:text-[#c93656]"
@@ -429,7 +429,7 @@ export function DuplicateInboxWorkspace({
       {!configured ? (
         <AdmissionsErrorState
           title="Not configured"
-          description="Connect Supabase to load the Duplicate Inbox."
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : loadError ? (
         <AdmissionsErrorState title="Could not load duplicates" description={loadError} />

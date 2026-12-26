@@ -103,7 +103,7 @@ describe("Academics client-review readiness", () => {
 
     const placement = read("src/app/(protected)/academics/admin/placement-data/page.tsx");
     expect(placement).toContain("Placement Data");
-    expect(placement).toContain("source of truth");
+    expect(placement).toContain("This page shows which student academic records are complete for Placement.");
     const readiness = read("src/server/services/academic-mapping/placement-readiness.ts");
     expect(readiness).toContain("resolveActorCampusId");
     expect(readiness).toContain("current_campus_id");

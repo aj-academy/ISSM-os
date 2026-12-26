@@ -305,13 +305,13 @@ function LeadAssignDialogBody({
         {target.mode === "single" && isReassign ? (
           <div className="rounded-lg border border-[var(--issm-line)] bg-[var(--issm-bg)] px-3 py-2 text-sm">
             <p className="m-0 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              Current Counselor
+              Current Counsellor
             </p>
             <p className="m-0 mt-0.5 font-semibold text-[var(--issm-ink)]">
               {target.currentOwnerName ?? "Assigned"}
             </p>
             <p className="m-0 mt-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-              New Counselor
+              New Counsellor
             </p>
             <p className="m-0 mt-0.5 font-semibold text-[var(--issm-ink)]">
               {selectedStaff ? selectedStaff.full_name : "Select a team member below"}
@@ -327,7 +327,7 @@ function LeadAssignDialogBody({
             {isPureReassign ? (
               <>
                 <p className="m-0 mt-3 text-[11px] font-semibold uppercase tracking-wide text-[var(--issm-muted)]">
-                  New Counselor
+                  New Counsellor
                 </p>
                 <p className="m-0 mt-0.5 font-semibold text-[var(--issm-ink)]">
                   {selectedStaff ? selectedStaff.full_name : "Select a team member below"}

@@ -481,13 +481,13 @@ describe("fetch from admissions source contracts", () => {
     expect(academicsSetupStatusLabel("EXCEPTIONS")).toBe("Exception");
   });
 
-  it("labels the students tab List Students and Confirmed Admissions Intake and previews mentor and class teacher", () => {
-    expect(nav).toContain("List Students");
+  it("labels the students tab Students and Confirmed Admissions Intake and previews mentor and class teacher", () => {
+    expect(nav).toContain("Students");
     expect(nav).toContain("Confirmed Admissions Intake");
     expect(workspace).toContain("Fetch Confirmed Students");
     expect(nav).toContain("Import Students");
     expect(nav).toContain("Campus Transfers");
-    expect(workspace).toContain("Set Up Student");
+    expect(workspace).toContain("Set up student");
     expect(workspace).toContain("Awarding university");
     expect(workspace).toContain("House mentor");
     expect(workspace).toContain("Class teacher");

@@ -170,7 +170,7 @@ export function MarksListView({
   if (!configured) {
     return (
       <div className="rounded-md border border-[var(--issm-line)] bg-white px-3 py-4 text-[13px] text-[var(--issm-muted)]">
-        Marks is unavailable until Supabase is configured.
+        This page cannot be loaded right now. Try again later or contact your administrator.
       </div>
     );
   }

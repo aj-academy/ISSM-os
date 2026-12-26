@@ -143,7 +143,10 @@ export function SharedCalendarWorkspace({
               </div>
               <div className="flex items-center gap-2">
                 <span className="rounded bg-muted px-2 py-0.5 text-xs font-medium">
-                  {event.status}
+                  {event.status
+                    .replace(/[._-]+/g, " ")
+                    .toLowerCase()
+                    .replace(/\b\w/g, (letter) => letter.toUpperCase())}
                 </span>
                 {event.applicationId ? (
                   <Button asChild size="sm" variant="outline">

@@ -372,8 +372,7 @@ export function DataProtectionRequestsWorkspace({
 
       {unavailable ? (
         <p className="rounded-[10px] border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-          Deletion request functions are not available in this environment yet. Apply the Phase 2
-          database migration before using this screen in production.
+          Deletion requests are not available yet.
         </p>
       ) : null}
 
@@ -816,7 +815,7 @@ export function DataProtectionRequestsWorkspace({
                         </ul>
                       ) : (
                         <p className="m-0 text-amber-900">
-                          Retention details unavailable. Fail closed — no purge.
+                          Retention details are unavailable. Deletion stays blocked.
                         </p>
                       )}
                       {preview.retentionGovernance?.blockingReasons?.length ? (

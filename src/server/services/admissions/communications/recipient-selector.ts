@@ -61,7 +61,7 @@ export type RecipientSelectorRow = RecipientDecision & {
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -424,7 +424,7 @@ export async function listCampaignRecipientCatalogues() {
     sources: sources.map((row) => ({ code: row.code, name: row.name })),
     programmes: (programmes.data ?? []).map((row) => ({
       id: String(row.id),
-      label: `${row.code} — ${row.name}`,
+      label: `${row.code} · ${row.name}`,
     })),
     campuses: (campuses.data ?? []).map((row) => ({
       id: String(row.id),
@@ -542,7 +542,7 @@ async function persistSnapshot(input: {
     if (snapshotTablesMissing(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Recipient snapshots need the QA migration 20261225120000 before large selections can be stored.",
+        "Large recipient selections cannot be stored yet. Contact your administrator.",
       );
     }
     logger.error("recipient snapshot insert failed", { code: error?.code });
@@ -648,7 +648,7 @@ export async function revalidateCampaignRecipientSnapshot(snapshotId: string) {
     if (snapshotTablesMissing(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Recipient snapshots need the QA migration 20261225120000 before they can be revalidated.",
+        "Recipient selections cannot be rechecked yet. Contact your administrator.",
       );
     }
     throw new AppError("INTERNAL_ERROR", "Unable to load the recipient snapshot.");
@@ -681,7 +681,7 @@ async function loadSnapshotLeadIds(snapshotId: string, institutionId: string): P
     if (snapshotTablesMissing(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Recipient snapshots need the QA migration 20261225120000 before consent can be recorded for a large selection.",
+        "Consent cannot be recorded for this large selection yet. Contact your administrator.",
       );
     }
     throw new AppError("INTERNAL_ERROR", "Unable to load snapshot recipients.");

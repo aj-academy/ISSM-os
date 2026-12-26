@@ -525,7 +525,7 @@ export async function disableWhatsAppLiveKillSwitchAction(): Promise<AdmissionsC
     revalidatePath("/admissions/automation/channels");
     revalidatePath("/admissions/communications/whatsapp-automation");
     revalidatePath("/admissions/communications/whatsapp-campaigns");
-    return { ok: true, message: "WhatsApp live kill switch confirmed OFF. Pending sends remain blocked." };
+    return { ok: true, message: "Live sending is off. Pending sends remain blocked." };
   } catch (error) {
     const safe = toSafeClientError(error);
     return { ok: false, message: safe.message, fieldErrors: safe.fieldErrors };
@@ -865,8 +865,8 @@ export async function previewWhatsAppJourneyAction(
     return {
       ok: true,
       message: preview.enabled
-        ? "Preview: journey is ENABLED (still subject to live kill switch + consent at send)."
-        : "Preview: journey is DISABLED — no jobs will be enqueued from this journey.",
+        ? "This journey is enabled. Live sending and consent are still checked before a message is sent."
+        : "This journey is disabled. No messages will be sent from it.",
       preview,
     };
   } catch (error) {

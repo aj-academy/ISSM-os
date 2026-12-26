@@ -83,7 +83,7 @@ export function DashboardHeader({
       )}
       data-testid="command-center-header"
     >
-      <h1 className="sr-only">Admissions Command Center</h1>
+      <h1 className="sr-only">Admissions Dashboard</h1>
 
       <div className="flex flex-wrap items-center gap-2">
         <DateRangeTrigger

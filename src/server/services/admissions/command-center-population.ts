@@ -313,7 +313,7 @@ async function loadInstitutionLeads(
   } catch (error) {
     if (error instanceof BoundedPageFetchError) {
       logger.error("Command Center lead filter fetch failed", { code: error.causeError?.code });
-      throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+      throw new AppError("INTERNAL_ERROR", "Admissions Dashboard filters could not be loaded.");
     }
     throw error;
   }
@@ -329,7 +329,7 @@ async function loadOfferings(institutionId: string): Promise<Map<string, Command
     .eq("institution_id", institutionId);
   if (error) {
     logger.error("Command Center offering filter fetch failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+    throw new AppError("INTERNAL_ERROR", "Admissions Dashboard filters could not be loaded.");
   }
   const map = new Map<string, CommandCenterOfferingRef>();
   for (const row of data ?? []) {
@@ -466,7 +466,7 @@ async function loadApplications(
         );
         if (error) {
           logger.error("Command Center application id-chunk fetch failed", { code: error.code });
-          throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+          throw new AppError("INTERNAL_ERROR", "Admissions Dashboard filters could not be loaded.");
         }
         for (const row of (data ?? []) as Array<Record<string, unknown>>) {
           rows.push(mapApplicationFilterRow(row));
@@ -501,7 +501,7 @@ async function loadApplications(
   } catch (error) {
     if (error instanceof BoundedPageFetchError) {
       logger.error("Command Center application filter fetch failed", { code: error.causeError?.code });
-      throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+      throw new AppError("INTERNAL_ERROR", "Admissions Dashboard filters could not be loaded.");
     }
     throw error;
   }
@@ -552,7 +552,7 @@ async function loadConfirmationEvents(
           .order("id", { ascending: false });
         if (error) {
           logger.error("Command Center confirmation id-chunk fetch failed", { code: error.code });
-          throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+          throw new AppError("INTERNAL_ERROR", "Admissions Dashboard filters could not be loaded.");
         }
         ingest(
           (data ?? []) as Array<{
@@ -595,7 +595,7 @@ async function loadConfirmationEvents(
       logger.error("Command Center confirmation event fetch failed", {
         code: error.causeError?.code,
       });
-      throw new AppError("INTERNAL_ERROR", "Command Center filters could not be loaded.");
+      throw new AppError("INTERNAL_ERROR", "Admissions Dashboard filters could not be loaded.");
     }
     throw error;
   }

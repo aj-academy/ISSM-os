@@ -321,8 +321,8 @@ export function FacultyAssignmentsEditorModal({
       <AcademicDialog
         title={
           context
-            ? `Edit Assignments — ${context.faculty.fullName}`
-            : `Edit Assignments${initialName ? ` — ${initialName}` : ""}`
+            ? `Edit assignments: ${context.faculty.fullName}`
+            : `Edit assignments${initialName ? `: ${initialName}` : ""}`
         }
         subtitle={
           context
@@ -441,7 +441,7 @@ export function FacultyAssignmentsEditorModal({
                           ))}
                         </select>
                       </Field>
-                      <Field name="batch" label="Batch / Cohort">
+                      <Field name="batch" label="Batch">
                         <select
                           id="batch"
                           value={batchId}
@@ -566,7 +566,7 @@ export function FacultyAssignmentsEditorModal({
                   <div className="space-y-3 rounded-md border border-[var(--issm-info)]/40 bg-white p-3">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-[13px] font-semibold text-[var(--issm-ink)]">
-                        Edit Dates — {editingSubject.subjectName} ({editingSubject.sectionName})
+                        Edit dates: {editingSubject.subjectName} ({editingSubject.sectionName})
                       </p>
                       <Button
                         type="button"
@@ -870,7 +870,7 @@ export function FacultyAssignmentsEditorModal({
                       <option value="">Select house…</option>
                       {context.options.houses.map((h) => (
                         <option key={h.id} value={h.id}>
-                          {h.code ? `${h.code} — ${h.label}` : h.label}
+                          {h.code ? `${h.code} · ${h.label}` : h.label}
                         </option>
                       ))}
                     </select>

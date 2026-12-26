@@ -67,7 +67,7 @@ type RecoveryRow = Record<string, unknown>;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -84,7 +84,7 @@ function throwRpcError(
   if (isRpcMissingError(error)) {
     throw new AppError(
       "INTERNAL_ERROR",
-      "Document recovery is not available until the database migration is applied.",
+      "Document Recovery is not available yet.",
     );
   }
   const mapped = mapDocumentRecoveryRpcError(error);
@@ -444,7 +444,7 @@ async function loadRecoveryRow(recoveryId: string) {
     if (isRpcMissingError(error)) {
       throw new AppError(
         "INTERNAL_ERROR",
-        "Document recovery is not available until the database migration is applied.",
+        "Document Recovery is not available yet.",
       );
     }
     logger.error("Document recovery load failed", { code: error.code ?? "UNKNOWN" });

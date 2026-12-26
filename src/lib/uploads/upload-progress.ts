@@ -100,25 +100,25 @@ export function uploadStatusLabel(task: Pick<UploadTask, "phase" | "files" | "pe
     case "preparing":
       return `Preparing ${name}`;
     case "uploading":
-      return task.percent == null ? `Uploading ${name}` : `Uploading ${name} — ${task.percent}%`;
+      return task.percent == null ? `Uploading ${name}` : `Uploading ${name} · ${task.percent}%`;
     case "transferred":
       return `Transferred ${name}. Waiting for the server.`;
     case "validating":
       return `Transferred ${name}. Waiting for the server to confirm.`;
     case "processing":
       if (task.processedRecords != null && task.totalRecords != null) {
-        return `Processing ${name} — ${task.processedRecords} of ${task.totalRecords} records`;
+        return `Processing ${name} · ${task.processedRecords} of ${task.totalRecords} records`;
       }
       if (task.processedRecords != null) {
-        return `Processing ${name} — ${task.processedRecords} records`;
+        return `Processing ${name} · ${task.processedRecords} records`;
       }
       return `Transferred ${name}. The server is validating and processing it.`;
     case "completed":
-      return `Upload complete — ${name}`;
+      return `Upload complete: ${name}`;
     case "failed":
-      return `Upload failed — ${name}`;
+      return `Upload failed: ${name}`;
     case "cancelled":
-      return `Upload cancelled — ${name}`;
+      return `Upload cancelled: ${name}`;
     default:
       return name;
   }

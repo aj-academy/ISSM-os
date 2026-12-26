@@ -35,7 +35,7 @@ describe("Super Admin Phase 2 — dashboard + audit", () => {
     expect(dashboardSvc).toContain("academicsAccess");
     expect(dashboardSvc).toContain("moduleAdmins");
     expect(dashboardSvc).not.toContain("for (const user of users");
-    expect(GSA_KPI_DEFINITIONS.totalUsers).toContain("Distinct users");
+    expect(GSA_KPI_DEFINITIONS.totalUsers).toContain("Users in this institution");
   });
 
   it("renders KPI cards, visuals, attention, activity, and quick actions", () => {
@@ -90,7 +90,7 @@ describe("Super Admin Phase 2 — dashboard + audit", () => {
         metadata: { module: "ACADEMICS" },
         targetName: "Riya",
       }),
-    ).toContain("Academic Operations");
+    ).toContain("Academics");
     expect(
       auditAreaFromRecord({
         action: "MODULE_ACCESS_REVOKED",

@@ -370,7 +370,7 @@ export function describeStudentJourney(
     const decision = round.decision
       ? selectionDecisionLabelForStage(round.stageType, round.decision)
       : "Pending";
-    steps.push(`${round.stageName} — ${decision}`);
+    steps.push(`${round.stageName} · ${decision}`);
   }
 
   if (row.final_selection === "SELECTED") steps.push("Selected");

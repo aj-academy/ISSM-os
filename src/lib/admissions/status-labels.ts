@@ -55,7 +55,7 @@ const DOCUMENT_STATUS_LABELS: Record<string, string> = {
   UPLOADED: "Uploaded",
   UNDER_REVIEW: "Under review",
   VERIFIED: "Verified",
-  REJECTED: "Rejected — resubmission required",
+  REJECTED: "Rejected: resubmission required",
 };
 
 const INTERVIEW_STATUS_LABELS: Record<string, string> = {

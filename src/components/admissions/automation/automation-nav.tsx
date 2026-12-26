@@ -18,7 +18,7 @@ const TABS = [
   { href: "/admissions/communications/email-campaigns?tab=templates", label: "Templates", key: "templates" },
   { href: "/admissions/communications/email-campaigns?tab=settings", label: "Channels", key: "channels" },
   { href: "/admissions/communications/email-automation?tab=history", label: "Operations", key: "operations" },
-  { href: "/admissions/communications/whatsapp-automation?tab=ops", label: "WhatsApp ops", key: "whatsapp-ops" },
+  { href: "/admissions/communications/whatsapp-automation?tab=ops", label: "WhatsApp operations", key: "whatsapp-ops" },
   { href: "/admissions/communications/email-campaigns?tab=settings", label: "Diagnostics", key: "diagnostics" },
 ] as const;
 
@@ -49,6 +49,13 @@ export function AutomationNav({ current }: { current: (typeof TABS)[number]["key
       })}
     </nav>
   );
+}
+
+function humanizeJobLabel(value: string) {
+  return value
+    .replace(/[._-]+/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
 function toneForJob(status: string) {
@@ -195,7 +202,7 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
         <AdmissionsSectionCard
           className="lg:col-span-3"
           title="Recent communications"
-          description="Newest institution jobs. Open Operations for filters and retries."
+          description="Newest institution messages. Open Operations for filters and retries."
           actions={
             <Link
               href="/admissions/communications/email-automation?tab=history"
@@ -206,7 +213,7 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
           }
         >
           {overview.recentJobs.length === 0 ? (
-            <p className="m-0 text-sm text-[var(--issm-muted)]">No recent jobs.</p>
+            <p className="m-0 text-sm text-[var(--issm-muted)]">No recent messages.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[480px] text-left text-sm">
@@ -224,11 +231,11 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
                       <td className="py-2 pr-3 text-[12px]">
                         {formatDisplayDateTime(job.created_at)}
                       </td>
-                      <td className="py-2 pr-3 text-[12px]">{job.channel}</td>
-                      <td className="py-2 pr-3 text-[12px]">{job.trigger_source}</td>
+                      <td className="py-2 pr-3 text-[12px]">{humanizeJobLabel(job.channel)}</td>
+                      <td className="py-2 pr-3 text-[12px]">{humanizeJobLabel(job.trigger_source)}</td>
                       <td className="py-2">
                         <AdmissionsStatusBadge
-                          label={job.status}
+                          label={humanizeJobLabel(job.status)}
                           tone={toneForJob(job.status)}
                         />
                       </td>
@@ -248,14 +255,14 @@ export function AutomationOverviewCards({ overview }: { overview?: AutomationOve
             {
               href: "/admissions/communications/whatsapp-automation?tab=journeys",
               title: "WhatsApp journeys",
-              body: "Default disabled · consent + kill switch gated.",
+              body: "Disabled by default. Consent and live sending are required.",
             },
             { href: "/admissions/communications/email-campaigns?tab=templates", title: "Templates", body: "Preview subjects and bodies." },
             { href: "/admissions/communications/email-campaigns?tab=settings", title: "Channels", body: "Configure without exposing secrets." },
             {
               href: "/admissions/communications/email-automation?tab=history",
               title: "Operations",
-              body: "Inspect jobs and authorized retries.",
+              body: "Inspect messages and authorized retries.",
             },
           ] as const
         ).map((item) => (

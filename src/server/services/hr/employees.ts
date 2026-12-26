@@ -69,7 +69,7 @@ export async function listHrEmployees(opts?: {
         status: "SCHEMA_NOT_APPLIED",
         employees: [],
         message:
-          "HR schema migration is prepared but not applied to this database. DEMO ONLY / NOT PRODUCTION READY.",
+          "HR records are not available yet.",
       };
     }
     return { status: "ERROR", employees: [], message: error.message };

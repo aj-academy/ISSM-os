@@ -132,7 +132,7 @@ export async function getStaffMoodTodayStatus(): Promise<StaffMoodTodayStatus> {
         userId: session.user.id,
         existingStatus: null,
         message:
-          "Staff mood check-in schema is prepared but not applied. DEMO ONLY / NOT PRODUCTION READY.",
+          "Wellbeing check-in is not available yet.",
       };
     }
     return {
@@ -204,7 +204,7 @@ export async function submitStaffMoodCheckin(input: {
     if (isStaffMoodRelationMissing(error)) {
       return {
         ok: false,
-        message: "Staff mood check-in schema is not applied yet.",
+        message: "Staff mood check-in is not available yet.",
         code: "SCHEMA_NOT_APPLIED",
       };
     }
@@ -247,7 +247,7 @@ export async function skipStaffMoodCheckin(): Promise<
     if (isStaffMoodRelationMissing(error)) {
       return {
         ok: false,
-        message: "Staff mood check-in schema is not applied yet.",
+        message: "Staff mood check-in is not available yet.",
         code: "SCHEMA_NOT_APPLIED",
       };
     }
@@ -298,7 +298,7 @@ export async function listOwnStaffMoodHistory(): Promise<{
         items: [],
         timeZone,
         message:
-          "Staff mood check-in schema is prepared but not applied. DEMO ONLY / NOT PRODUCTION READY.",
+          "Wellbeing check-in is not available yet.",
       };
     }
     return {
@@ -374,7 +374,7 @@ export async function listStaffMoodInstitutionSummary(input?: {
         fromDate,
         toDate,
         message:
-          "Staff wellbeing schema is prepared but not applied. Aggregates unavailable until QA migration.",
+          "Staff wellbeing reports are not available yet.",
       };
     }
     return {

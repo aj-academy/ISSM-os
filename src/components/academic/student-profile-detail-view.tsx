@@ -255,7 +255,7 @@ export function StudentProfileDetailView({
               {activeDocTotal} active · {complianceSubmissions.length} compliance
             </p>
             <p className="text-[11px] text-[var(--issm-muted)]">
-              Private bucket · signed URLs
+              Private files · time-limited download links
             </p>
           </div>
         </CardContent>
@@ -325,7 +325,7 @@ export function StudentProfileDetailView({
                 <div className="grid gap-3 sm:grid-cols-2">
                   <InfoField
                     label="Programme"
-                    value={`${currentEnrolment.programmeCode} — ${currentEnrolment.programmeName}`}
+                    value={`${currentEnrolment.programmeCode} · ${currentEnrolment.programmeName}`}
                   />
                   <InfoField
                     label="Academic Year"
@@ -451,7 +451,7 @@ export function StudentProfileDetailView({
                       {enrolments.map((row) => (
                         <tr key={row.id}>
                           <td>
-                            {row.programmeCode} — {row.programmeName}
+                            {row.programmeCode} · {row.programmeName}
                           </td>
                           <td>{row.academicYearLabel ?? "—"}</td>
                           <td>{row.semesterName}</td>
@@ -572,7 +572,7 @@ export function StudentProfileDetailView({
                       {attendance.bySubject.map((row) => (
                         <tr key={row.subjectId}>
                           <td>
-                            {row.subjectCode ? `${row.subjectCode} — ` : ""}
+                            {row.subjectCode ? `${row.subjectCode} · ` : ""}
                             {row.subjectName}
                           </td>
                           <td>{row.conductedPeriods}</td>
@@ -666,7 +666,7 @@ export function StudentProfileDetailView({
                           </p>
                         </td>
                         <td>
-                          {row.subjectCode ? `${row.subjectCode} — ` : ""}
+                          {row.subjectCode ? `${row.subjectCode} · ` : ""}
                           {row.subjectName}
                         </td>
                         <td>{row.semesterName}</td>
@@ -921,7 +921,7 @@ export function StudentProfileDetailView({
                 value={
                   placements.houseName
                     ? placements.houseCode
-                      ? `${placements.houseCode} — ${placements.houseName}`
+                      ? `${placements.houseCode} · ${placements.houseName}`
                       : placements.houseName
                     : "Not assigned"
                 }

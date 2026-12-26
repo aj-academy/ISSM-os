@@ -33,7 +33,7 @@ const TABS = [
   { id: "overview", label: "Overview" },
   { id: "rules", label: "Rules" },
   { id: "templates", label: "Templates" },
-  { id: "history", label: "Execution history" },
+  { id: "history", label: "History" },
 ] as const;
 
 export default async function AdmissionsEmailAutomationPage({
@@ -95,8 +95,8 @@ export default async function AdmissionsEmailAutomationPage({
         />
         {!configured ? (
           <AdmissionsEmptyState
-            title="Database is not configured"
-            description="Connect Supabase before managing email automation."
+            title="This page is unavailable"
+            description="This page cannot be loaded right now. Try again later or contact your administrator."
           />
         ) : !ctx.canManageLeadOps ? (
           <AdmissionsEmptyState

@@ -69,7 +69,7 @@ async function DashboardStream({
   }
 
   if (contextError) {
-    return <AdmissionsEmptyState title="Unable to load Command Center" description={contextError} />;
+    return <AdmissionsEmptyState title="Unable to load Admissions Dashboard" description={contextError} />;
   }
 
   const ctx = context ?? fallback;
@@ -112,8 +112,8 @@ export default async function AdmissionsDashboardPage({
       <>
         <ShellPageChrome />
         <AdmissionsEmptyState
-          title="Database is not configured"
-          description="Connect the development Supabase project before using the Admissions Command Center."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       </>
     );

@@ -178,8 +178,7 @@ export function AcademicReportsHub({ data }: { data: AcademicReportsHubData }) {
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold">Report Filters</CardTitle>
             <CardDescription className="text-xs">
-              Filter exported datasets by academic hierarchy and date range. All exports enforce your
-              campus and role authorization.
+              Filter reports by programme, year, and date. Exports follow your campus and role access.
             </CardDescription>
           </CardHeader>
           <CardContent>

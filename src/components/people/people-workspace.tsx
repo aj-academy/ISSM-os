@@ -543,7 +543,7 @@ export function PeopleWorkspace({
           {
             kind: "link",
             href: "/academics/admin/students",
-            label: "List Students",
+            label: "Students",
             exact: true,
           },
           {
@@ -1306,10 +1306,9 @@ export function PeopleWorkspace({
       />
       {!configured ? (
         <div className="rounded-md border border-[var(--issm-line)] bg-white p-4">
-          <p className="font-semibold text-[var(--issm-ink)]">Database is not configured</p>
+          <p className="font-semibold text-[var(--issm-ink)]">This page is unavailable</p>
           <p className="mt-1 text-muted-foreground">
-            Connect a development Supabase project before entering{" "}
-            {kind === "students" ? "student" : "faculty"} data.
+            This page cannot be loaded right now. Try again later or contact your administrator.
           </p>
         </div>
       ) : null}

@@ -37,7 +37,7 @@ const UUID_RE =
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -562,7 +562,7 @@ export async function storeMetMonitoringSnapshotFromToken(input: {
     if (/relation|schema cache|does not exist/i.test(insertError.message ?? "")) {
       throw new AppError(
         "VALIDATION_ERROR",
-        "Monitoring evidence storage is not available until the migration is applied.",
+        "Monitoring evidence is not available yet. Contact your administrator.",
       );
     }
     throw new AppError("INTERNAL_ERROR");

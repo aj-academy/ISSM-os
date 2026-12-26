@@ -56,7 +56,7 @@ const SUBMIT_GRACE_MS = 15_000;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -1626,7 +1626,7 @@ export async function submitHtmlMetAttempt(rawToken: string, payload: unknown): 
     if (/function|schema cache|does not exist/i.test(error.message ?? "")) {
       throw new AppError(
         "VALIDATION_ERROR",
-        "HTML submission is not available until the assessment center migration is applied.",
+        "This HTML assessment cannot be submitted yet. Contact your administrator.",
       );
     }
     mapRpcError(error);

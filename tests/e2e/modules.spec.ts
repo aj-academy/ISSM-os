@@ -19,7 +19,7 @@ test("MOD-01 root is a public sign-in landing without the module chooser", async
 test("MOD-02 Academic login is reachable without the module chooser", async ({ page }) => {
   await page.goto("/academics/login");
   await expect(page).toHaveURL(/\/academics\/login/);
-  await expect(page.getByRole("heading", { name: "Academic Operations" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Academics" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to home" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to Module Selection" })).toHaveCount(0);
@@ -188,7 +188,7 @@ test.describe("authenticated module boundaries", () => {
         });
       } else {
         await page.goto("/admissions/dashboard");
-        await expect(page.getByRole("heading", { name: "Command Center" })).toBeVisible({
+        await expect(page.getByRole("heading", { name: "Admissions Dashboard" })).toBeVisible({
           timeout: 30_000,
         });
         await expect(page.getByRole("link", { name: "Team Access" })).toHaveCount(0);

@@ -36,7 +36,7 @@ export {
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -56,7 +56,7 @@ function isMissingColumn(error: { message?: string; code?: string } | null) {
 }
 
 const CODE_MIGRATION_MESSAGE =
-  "Assessment codes cannot be assigned until the assessment code migration is applied. Nothing was saved.";
+  "Assessment codes cannot be assigned yet. Nothing was saved. Contact your administrator.";
 
 function isMissingAllocator(error: { message?: string; code?: string } | null) {
   const message = error?.message ?? "";
@@ -207,7 +207,7 @@ export async function createMetTest(
     if (probe.error && isMissingColumn(probe.error)) {
       throw new AppError(
         "VALIDATION_ERROR",
-        "HTML assessments need the assessment center migration before they can be saved.",
+        "These assessment settings are not available yet. Contact your administrator.",
       );
     }
   }
@@ -234,7 +234,7 @@ export async function createMetTest(
     if (input.deliveryMode === "HTML") {
       throw new AppError(
         "VALIDATION_ERROR",
-        "HTML assessments need the assessment center migration before they can be saved.",
+        "These assessment settings are not available yet. Contact your administrator.",
       );
     }
     const retry = await supabase
@@ -340,7 +340,7 @@ export async function updateMetTestDraft(
     if (needsMigration) {
       throw new AppError(
         "VALIDATION_ERROR",
-        "Those assessment settings need the assessment center migration before they can be saved.",
+        "These assessment settings are not available yet. Contact your administrator.",
       );
     }
     const basePatch = { ...patch };

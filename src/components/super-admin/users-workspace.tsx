@@ -79,7 +79,7 @@ function campusSummary(row: PlatformUserDirectoryRow) {
   if (row.platform_roles.includes("GLOBAL_SUPER_ADMIN") || row.platform_roles.includes("SUPER_ADMIN")) {
     return "All campuses";
   }
-  return row.campus_name?.trim() || "Campus Not Assigned";
+  return row.campus_name?.trim() || "No campus assigned";
 }
 
 export function SuperAdminUsersWorkspace({
@@ -443,7 +443,7 @@ export function SuperAdminUsersWorkspace({
             className="rounded-[2px]"
             onClick={clearFilters}
           >
-            Clear Filters
+            Clear filters
           </Button>
         ) : null}
         <Button
@@ -516,7 +516,7 @@ export function SuperAdminUsersWorkspace({
               </option>
             ))}
             {campuses.length >= 2 ? <option value="BOTH">Both Campuses</option> : null}
-            <option value="NONE">No Campus Assigned</option>
+            <option value="NONE">No campus assigned</option>
           </select>
         </label>
       </div>
@@ -616,10 +616,10 @@ export function SuperAdminUsersWorkspace({
             panel === "view"
               ? selected.full_name
               : panel === "edit"
-                ? `Edit user — ${selected.full_name}`
+                ? `Edit user: ${selected.full_name}`
                 : panel === "access"
-                  ? `Manage access — ${selected.full_name}`
-                  : `${selected.status === "ACTIVE" ? "Deactivate" : "Activate"} — ${selected.full_name}`
+                  ? `Manage access: ${selected.full_name}`
+                  : `${selected.status === "ACTIVE" ? "Deactivate" : "Activate"}: ${selected.full_name}`
           }
           subtitle={selected.email}
           onClose={closePanel}

@@ -45,7 +45,7 @@ export type AdmissionR1Decision = {
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -74,7 +74,7 @@ function mapWriteError(error: { message?: string; code?: string } | null) {
   if (error?.code === "42P01") {
     throw new AppError(
       "VALIDATION_ERROR",
-      "R1 progression is not available until the database migration is applied.",
+      "R1 progression is not available yet. Contact your administrator.",
     );
   }
   if (message.includes("ADMISSIONS_FORBIDDEN")) {

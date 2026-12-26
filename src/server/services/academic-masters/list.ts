@@ -73,7 +73,7 @@ export async function listAcademicMasters<T>(
   options?: { expectedCampusId?: unknown; session?: SessionUser },
 ) {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 
   const session = options?.session ?? (await requireActiveUser());
@@ -292,7 +292,7 @@ export async function listMasterOptions(
     programmes: excludeHiddenIds(
       (programmes.data ?? []).map((row) => ({
         id: row.id,
-        label: `${row.code} — ${row.name}`,
+        label: `${row.code} · ${row.name}`,
         code: row.code,
       })),
       hidden.PROGRAMME,
@@ -300,7 +300,7 @@ export async function listMasterOptions(
     academicYears: excludeHiddenIds(
       (years.data ?? []).map((row) => ({
         id: row.id,
-        label: `${row.code} — ${row.name}`,
+        label: `${row.code} · ${row.name}`,
         code: row.code,
         startsOn: row.starts_on,
         endsOn: row.ends_on,
@@ -474,7 +474,7 @@ export async function listSetupDisplayOptions(
       : excludeHiddenIds(
           (programmes.data ?? []).map((row) => ({
             id: row.id as string,
-            label: `${row.code} — ${row.name}`,
+            label: `${row.code} · ${row.name}`,
             code: row.code as string,
           })),
           hidden.PROGRAMME,
@@ -484,7 +484,7 @@ export async function listSetupDisplayOptions(
       : excludeHiddenIds(
           (years.data ?? []).map((row) => ({
             id: row.id as string,
-            label: `${row.code} — ${row.name}`,
+            label: `${row.code} · ${row.name}`,
             code: row.code as string,
             startsOn: row.starts_on as string,
             endsOn: row.ends_on as string,

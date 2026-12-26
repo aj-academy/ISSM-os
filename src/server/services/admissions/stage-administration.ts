@@ -25,7 +25,7 @@ import type { RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -34,7 +34,7 @@ function mapWriteError(error: { message?: string; code?: string } | null): never
   if (error?.code === "42P01" || error?.code === "PGRST205") {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Stage administration is not available until the database migration is applied.",
+      "Stage administration is not available yet. Contact your administrator.",
     );
   }
   if (message.includes("ADMISSIONS_FORBIDDEN")) {

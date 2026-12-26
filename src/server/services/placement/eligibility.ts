@@ -34,7 +34,7 @@ import {
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -214,7 +214,7 @@ export async function listEligibilityMasterOptions() {
   return {
     programmes: (programmes.data ?? []).map((row) => ({
       id: row.id,
-      label: `${row.code} — ${row.name}`,
+      label: `${row.code} · ${row.name}`,
     })),
     batches: (batches.data ?? []).map((row) => ({
       id: row.id,
@@ -232,7 +232,7 @@ export async function listEligibilityMasterOptions() {
     })),
     specializations: (specializations.data ?? []).map((row) => ({
       id: row.id,
-      label: row.code ? `${row.code} — ${row.name}` : row.name,
+      label: row.code ? `${row.code} · ${row.name}` : row.name,
       programmeId: row.programme_id,
     })),
   } satisfies Record<string, EligibilityMasterOption[]>;
@@ -472,12 +472,12 @@ async function loadAcademicLabels(
   }
 
   await Promise.all([
-    load("programmes", programmeIds, (row) => `${row.code} — ${row.name}`),
+    load("programmes", programmeIds, (row) => `${row.code} · ${row.name}`),
     load("batches", batchIds, (row) => String(row.name ?? "")),
     load("semesters", semesterIds, (row) => String(row.name ?? "")),
     load("sections", sectionIds, (row) => String(row.name ?? "")),
     load("specializations", specializationIds, (row) =>
-      row.code ? `${row.code} — ${row.name}` : String(row.name ?? ""),
+      row.code ? `${row.code} · ${row.name}` : String(row.name ?? ""),
     ),
   ]);
   return labels;

@@ -52,7 +52,7 @@ export type AcademicDocumentsService = {
 };
 
 export const ACADEMIC_DOCUMENTS_DEFERRED_MESSAGE =
-  "Academic Documents persistence is not configured for this environment yet.";
+  "Academic documents are not available yet.";
 
 /** Intended app-level capabilities — DB/storage RLS remains the future authority. */
 export function canListAcademicDocuments(role: AcademicDocumentAccessRole) {

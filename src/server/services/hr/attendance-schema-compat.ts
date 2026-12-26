@@ -85,16 +85,13 @@ export function isHrSchemaCapabilityMissing(error: unknown) {
 
 export function esslBatchColumnsRequiredMessage() {
   return (
-    "HR eSSL attendance schema is not applied on this database. " +
-    "Daily-summary import and eSSL-only columns (import_format / preview_metrics / reporting period) " +
-    "are unavailable until the authorized migrations are applied. Existing attendance history was not modified."
+    "Daily-summary attendance import is not available yet. Existing attendance history was not modified."
   );
 }
 
 export function hrFoundationSchemaRequiredMessage() {
   return (
-    "HR foundation schema is not applied on this database. " +
-    "Attendance CSV import is unavailable until the HR foundation migration is applied."
+    "HR records are not available yet."
   );
 }
 

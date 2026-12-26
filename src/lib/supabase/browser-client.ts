@@ -11,7 +11,7 @@ let refreshInFlight: Promise<"authenticated" | "unauthenticated" | "transient"> 
 
 export function createBrowserSupabaseClient() {
   if (!isPublicSupabaseConfigured()) {
-    throw new Error("Authentication is not configured.");
+    throw new Error("Sign-in is temporarily unavailable. Please try again shortly.");
   }
 
   assertPublicSupabaseDeploymentIsolationFromEnv();

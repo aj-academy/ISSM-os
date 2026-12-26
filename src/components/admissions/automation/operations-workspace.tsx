@@ -19,6 +19,7 @@ import {
   type AdmissionsCommunicationsActionResult,
 } from "@/server/actions/admissions-communications";
 import type { AdmissionCommunicationJob } from "@/types/admissions";
+import { staffDeliveryErrorText } from "@/lib/admissions/staff-delivery-error";
 
 function toneForStatus(status: string) {
   switch (status) {
@@ -114,7 +115,10 @@ export function AutomationOperationsWorkspace({
         </form>
       </AdmissionsSectionCard>
 
-      <AdmissionsSectionCard title="Jobs" description={`${jobs.length} recent job(s)`}>
+      <AdmissionsSectionCard
+        title="Jobs"
+        description={`${jobs.length} recent ${jobs.length === 1 ? "message" : "messages"}`}
+      >
         {jobs.length === 0 ? (
           <AdmissionsEmptyState title="No jobs" description="Outbound messages will appear here." />
         ) : (
@@ -178,12 +182,7 @@ function JobRow({ job, canManage }: { job: AdmissionCommunicationJob; canManage:
         {typeof job.max_attempts === "number" ? `/${job.max_attempts}` : ""}
       </td>
       <td className="py-2 pr-3 text-[12px] text-[var(--issm-muted)]">
-        {job.last_error_category ?? "—"}
-        {job.last_error_message ? (
-          <div className="max-w-[220px] truncate" title={job.last_error_message}>
-            {job.last_error_message}
-          </div>
-        ) : null}
+        {staffDeliveryErrorText(job.last_error_category, job.last_error_message) ?? "—"}
       </td>
       <td className="py-2">
         {canRetry ? (

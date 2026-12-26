@@ -4,7 +4,15 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AdmissionsEmptyState, AdmissionsErrorState } from "@/components/admissions/ui";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
+import { staffDeliveryErrorText } from "@/lib/admissions/staff-delivery-error";
 import type { CampaignReportChannel } from "@/lib/admissions/communications/campaign-report-policy";
+
+function humanizeStatus(value: string) {
+  return value
+    .replace(/[._-]+/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
 
 type ReportPayload = {
   name: string;
@@ -95,18 +103,21 @@ export function CampaignReportPanel({
             {report.jobs.replied === null ? " · replies are shown on the lead and inbox history" : ` · replied ${report.jobs.replied}`}
           </p>
           {report.recipients.length === 0 ? (
-            <AdmissionsEmptyState title="No recipient jobs yet" description="Recipient rows appear after the worker queues this campaign." />
+            <AdmissionsEmptyState title="No recipients yet" description="Recipient rows appear after this campaign is queued." />
           ) : (
             <ul className="mt-2 m-0 list-none space-y-1 p-0">
-              {report.recipients.map((row) => (
+              {report.recipients.map((row) => {
+                const failure = staffDeliveryErrorText(null, row.lastErrorMessage);
+                return (
                 <li key={row.jobId} className="text-[12px] text-[var(--issm-ink)]">
-                  {row.address ?? "Redacted"} · {row.status}
+                  {row.address ?? "Redacted"} · {humanizeStatus(row.status)}
                   {row.sentAt ? ` · sent ${formatDisplayDateTime(row.sentAt)}` : ""}
                   {row.deliveredAt ? ` · delivered ${formatDisplayDateTime(row.deliveredAt)}` : ""}
                   {channel === "WHATSAPP" && row.readAt ? ` · read ${formatDisplayDateTime(row.readAt)}` : ""}
-                  {row.lastErrorMessage ? ` · ${row.lastErrorMessage}` : ""}
+                  {failure ? ` · ${failure}` : ""}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
           {report.recipientTotal > report.recipients.length || report.page > 1 ? (

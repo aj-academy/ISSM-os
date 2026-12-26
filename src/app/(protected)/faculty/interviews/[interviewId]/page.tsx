@@ -22,7 +22,7 @@ export default async function FacultyInterviewDetailPage({
             ← Back to Assigned Interviews
           </Link>
           <h1 className="mt-1 text-xl font-semibold tracking-tight">
-            Interview Evaluation — {dossier.applicant.applicationNumber}
+            Interview evaluation: {dossier.applicant.applicationNumber}
           </h1>
         </div>
       </div>

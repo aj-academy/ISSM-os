@@ -300,7 +300,7 @@ describe("Student access resolution", () => {
       batchId: ID.batch,
       semesterId: ID.semester,
       sectionId: ID.sectionA,
-      programmeLabel: "BCA — Computer Applications",
+      programmeLabel: "BCA · Computer Applications",
       sectionLabel: "A",
     });
     expect(studentAccessNotice(READY)).toBeNull();
@@ -589,7 +589,7 @@ describe("Student views", () => {
     expect(text).toContain("Published results");
     expect(text).toContain("Cancelled assessments");
     expect(text).not.toMatch(/\bDraft\b|\bTotal\b/);
-    expect(text).toContain("BCA — Computer Applications · 2025 · Semester 1 · Section A");
+    expect(text).toContain("BCA · Computer Applications · 2025 · Semester 1 · Section A");
   });
 
   it("SUI-02 scheduled tab renders read-only table without status filter or mutations", () => {

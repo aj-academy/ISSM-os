@@ -446,7 +446,7 @@ export function RequirementsWorkspace({
 
       {editor ? (
         <AcademicsLargeModal
-          title={editor === "new" ? "Request Document" : "Edit requirement"}
+          title={editor === "new" ? "Request Document" : "Edit drive"}
           subtitle="Target by campus / programme / year / batch / semester / section (blank = any)."
           onClose={() => setEditor(null)}
           footer={

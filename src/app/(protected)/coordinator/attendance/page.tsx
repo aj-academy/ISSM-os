@@ -105,7 +105,7 @@ export default async function CoordinatorAttendancePage({
       backFallbackHref={academicsPath("/academics/coordinator")}
     >
       <div className="space-y-3">
-      {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
+      {!configured ? <p className="text-muted-foreground">This page cannot be loaded right now. Try again later or contact your administrator.</p> : null}
       {loadError ? <p className="text-destructive">{loadError}</p> : null}
       {configured && today && tab === "ops" ? (
         report ? (

@@ -92,7 +92,7 @@ export async function loadFacultyAssignmentsEditorContext(
   facultyProfileId: string,
 ): Promise<FacultyAssignmentsEditorContext> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   const session = await requireAcademicAdmin();
   const institutionId = session.user.institution_id;
@@ -301,7 +301,7 @@ export async function loadFacultyAssignmentsEditorContext(
   const yearById = new Map(
     yearRows.map((r) => [
       String(r.id),
-      r.code && r.name ? `${String(r.code)} — ${String(r.name)}` : String(r.name ?? r.code ?? "—"),
+      r.code && r.name ? `${String(r.code)} · ${String(r.name)}` : String(r.name ?? r.code ?? "—"),
     ]),
   );
   const batchById = new Map(
@@ -319,7 +319,7 @@ export async function loadFacultyAssignmentsEditorContext(
   const subById = new Map(
     subRows.map((r) => [
       String(r.id),
-      r.code ? `${String(r.code)} — ${String(r.name ?? "")}` : String(r.name ?? "—"),
+      r.code ? `${String(r.code)} · ${String(r.name ?? "")}` : String(r.name ?? "—"),
     ]),
   );
   const specById = new Map(specRows.map((r) => [String(r.id), String(r.name ?? "—")]));
@@ -440,11 +440,11 @@ export async function loadFacultyAssignmentsEditorContext(
     options: {
       programmes: visibleProgs.map((r) => ({
         id: String(r.id),
-        label: r.code ? `${String(r.code)} — ${String(r.name)}` : String(r.name),
+        label: r.code ? `${String(r.code)} · ${String(r.name)}` : String(r.name),
       })),
       academicYears: visibleYears.map((r) => ({
         id: String(r.id),
-        label: r.code ? `${String(r.code)} — ${String(r.name)}` : String(r.name),
+        label: r.code ? `${String(r.code)} · ${String(r.name)}` : String(r.name),
       })),
       batches: visibleBatches.map((r) => ({
         id: String(r.id),
@@ -465,13 +465,13 @@ export async function loadFacultyAssignmentsEditorContext(
       })),
       subjects: visibleSubs.map((r) => ({
         id: String(r.id),
-        label: r.code ? `${String(r.code)} — ${String(r.name)}` : String(r.name),
+        label: r.code ? `${String(r.code)} · ${String(r.name)}` : String(r.name),
         programmeId: String(r.programme_id),
         semesterId: r.semester_id ? String(r.semester_id) : null,
       })),
       specializations: visibleSpecs.map((r) => ({
         id: String(r.id),
-        label: r.code ? `${String(r.code)} — ${String(r.name)}` : String(r.name),
+        label: r.code ? `${String(r.code)} · ${String(r.name)}` : String(r.name),
         programmeId: String(r.programme_id),
       })),
       houses: houseRows.map((r) => ({

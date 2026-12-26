@@ -181,7 +181,7 @@ function StudentEmailComposerSession({
       if (!canWriteCustom) {
         setResult({
           ok: false,
-          message: "Custom compose is not enabled for your role. Ask Lead Ops for the write_custom grant.",
+          message: "Custom compose is not enabled for your role. Ask Lead Desk for access.",
         });
         setPending(false);
         return;
@@ -244,7 +244,7 @@ function StudentEmailComposerSession({
       open
       onClose={onClose}
       title="Email student"
-      description="Sends through Admissions mail queue / SMTP. Queued or provider-accepted is not mailbox proof."
+      description="The email is queued for sending. Delivery to the inbox is not confirmed here."
       size="lg"
       footer={
         <div className="flex flex-wrap justify-end gap-2">
@@ -300,7 +300,7 @@ function StudentEmailComposerSession({
             title={
               canWriteCustom
                 ? "Write a freeform message"
-                : "Requires write_custom communication grant"
+                : "Requires custom email access"
             }
           >
             Compose email
@@ -309,7 +309,7 @@ function StudentEmailComposerSession({
 
         {composeMode === "MANUAL" && !canWriteCustom ? (
           <p className="m-0 text-sm text-[var(--issm-muted)]" role="status">
-            Custom compose needs the write_custom staff communication grant from Lead Ops.
+            Custom compose needs extra communication access from Lead Desk.
           </p>
         ) : null}
 

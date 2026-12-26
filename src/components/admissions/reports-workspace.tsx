@@ -600,8 +600,8 @@ export function AdmissionsReportsWorkspace({
 
       {!configured ? (
         <AdmissionsErrorState
-          title="Database is not configured"
-          description="Connect Supabase before viewing reports."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
       {loadError ? (
@@ -947,7 +947,7 @@ export function AdmissionsReportsWorkspace({
         onBack={() => setHistoryRowIndex(null)}
         title={
           historyRowIndex !== null && report?.rows[historyRowIndex]
-            ? `Call History — ${String(report.rows[historyRowIndex].name ?? "Lead")}`
+            ? `Call history: ${String(report.rows[historyRowIndex].name ?? "Lead")}`
             : "Call History"
         }
         backLabel="Close call history"

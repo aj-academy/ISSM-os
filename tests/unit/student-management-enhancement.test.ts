@@ -232,7 +232,7 @@ describe("student management enhancement contracts", () => {
     expect(profileView).toContain("No academic results recorded yet.");
     expect(profileView).toContain("No academic documents uploaded yet.");
     expect(academicView).toContain(
-      "Credits / SGPA / CGPA are not recorded in the academic schema",
+      "Credits, SGPA, and CGPA are not recorded here.",
     );
   });
 });

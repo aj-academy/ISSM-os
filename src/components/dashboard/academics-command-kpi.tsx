@@ -24,7 +24,7 @@ const ICONS = {
 
 export type AcademicsCommandKpiIcon = keyof typeof ICONS;
 
-/** Selected Admissions Command Center KPI card — academic metrics only. */
+/** Selected Admissions Dashboard KPI card — academic metrics only. */
 export function AcademicsCommandKpi({
   label,
   value,

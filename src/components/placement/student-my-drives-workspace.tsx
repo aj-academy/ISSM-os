@@ -70,8 +70,8 @@ export function StudentMyDrivesWorkspace({
 
       {!configured ? (
         <StudentEmptyCopy
-          title="Database is not configured"
-          description="Connect Supabase before students can respond to open placement drives."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 
@@ -91,7 +91,7 @@ export function StudentMyDrivesWorkspace({
       {configured && !loadError && rows.length === 0 ? (
         <StudentEmptyCopy
           title="No opportunities right now"
-          description="New hiring requirements will appear here when they open."
+          description="New opportunities will appear here when they open."
         />
       ) : null}
 

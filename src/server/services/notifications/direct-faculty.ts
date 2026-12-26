@@ -49,7 +49,7 @@ function mapDirectFacultyRpcError(error: { code?: string; message?: string }): A
   if (msg.includes("function") || error.code === "PGRST202") {
     return new AppError(
       "INTERNAL_ERROR",
-      "Direct faculty notifications database migration has not been applied yet.",
+      "Direct faculty notifications are not available yet.",
     );
   }
   return new AppError("INTERNAL_ERROR", "Notification request could not be completed.");
@@ -104,7 +104,7 @@ export async function sendDirectFacultyNotification(rawInput: {
   campusId?: unknown;
 }): Promise<SendDirectFacultyResult> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   if (!isNotificationsEnabled()) {
     throw new AppError("CONFLICT", "Notifications are currently disabled.");

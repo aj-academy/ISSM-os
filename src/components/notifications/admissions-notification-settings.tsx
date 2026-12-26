@@ -80,7 +80,7 @@ export function AdmissionsNotificationSettings({
     setSoundMuted(false);
     playNotificationArrivalBeeps({ force: true });
     setSoundDemoPlayed(true);
-    setStatusMessage("Spaceline notification sound played twice. Click again to mute.");
+    setStatusMessage("Alert sound played. Click again to mute.");
     setErrorMessage(null);
   }
 
@@ -142,7 +142,7 @@ export function AdmissionsNotificationSettings({
 
   async function onEnablePushThisDevice() {
     if (!webPushEnabled || !vapidPublicKey) {
-      setErrorMessage("Web push is not configured in this environment.");
+      setErrorMessage("Browser notifications are not set up yet.");
       return;
     }
     if (!profile?.pushSupported || typeof Notification === "undefined") {
@@ -183,7 +183,7 @@ export function AdmissionsNotificationSettings({
       const auth = json.keys?.auth ?? "";
 
       if (!endpoint || !p256dh || !auth) {
-        setErrorMessage("Browser did not return valid Web Push subscription keys.");
+        setErrorMessage("This browser could not turn on notifications. Try again or use another browser.");
         return;
       }
 
@@ -356,9 +356,7 @@ export function AdmissionsNotificationSettings({
           <div>
             <h2 className="m-0 text-sm font-bold text-[var(--issm-navy)]">Notification sound</h2>
             <p className="mt-1 text-xs text-[var(--issm-muted)]">
-              New in-app notifications play a Spaceline-style chime twice (Samsung Galaxy–inspired).
-              Click play to hear it; click again to mute. Mute also stops arrival sounds until you
-              unmute. Browsers may stay silent until you click once on the page.
+              Play the alert sound. Click again to mute.
             </p>
             {soundMuted ? (
               <p className="mt-2 text-xs font-semibold text-[var(--issm-danger)]">

@@ -289,7 +289,7 @@ function LeadWhatsAppComposerSession({
       open
       onClose={onClose}
       title="WhatsApp message"
-      description={`Personal chat for ${studentName}. Opens WhatsApp on this device — not Cloud API send.`}
+      description={`Personal chat for ${studentName}. Opens WhatsApp on this device. This is not an institutional WhatsApp send.`}
       size="md"
       footer={
         openedState && onConfirmSent ? (

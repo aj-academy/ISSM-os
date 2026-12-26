@@ -234,7 +234,7 @@ export function AssessmentFilters({
         disabled={pending || (!hasActiveAssessmentFilters(filters) && !hasActiveAssessmentFilters(local))}
         onClick={clear}
       >
-        Clear Filters
+        Clear filters
       </Button>
     </form>
   );

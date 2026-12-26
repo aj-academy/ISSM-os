@@ -102,7 +102,7 @@ export default async function PlacementsDriveOverviewPage({
     <>
 
       {!configured ? (
-        <p className="text-sm text-[var(--issm-muted)]">Database is not configured.</p>
+        <p className="text-sm text-[var(--issm-muted)]">This page cannot be loaded right now. Try again later or contact your administrator.</p>
       ) : drive ? (
         <DriveWorkspaceChrome
           drive={drive}

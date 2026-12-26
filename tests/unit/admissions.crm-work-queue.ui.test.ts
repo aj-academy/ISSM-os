@@ -39,7 +39,7 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(workspace).toContain("AdmissionsModal");
     expect(workspace).toContain("Apply Filters");
     expect(workspace).toContain("Clear All");
-    expect(workspace).toContain("Clear Filters");
+    expect(workspace).toContain("Clear filters");
     expect(workspace).toContain("No work items match these filters.");
     expect(workspace).toContain("Filters (${activeFilterCount})");
     expect(workspace).toContain("openFilters");
@@ -71,7 +71,7 @@ describe("admissions CRM work queue UI contracts", () => {
     expect(workspace).toContain("AdmissionsErrorState");
     expect(workspace).toContain('title="Unable to load work queue"');
     expect(workspace).toContain('title="Access denied"');
-    expect(workspace).toContain('title="Database is not configured"');
+    expect(workspace).toContain('title="This page is unavailable"');
     expect(workspace).toContain("onRetry={() => router.refresh()}");
     expect(workspace).toContain("blockQueueBody");
     expect(workspace).toContain("secondaryError");

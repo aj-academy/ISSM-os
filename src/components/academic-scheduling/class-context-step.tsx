@@ -117,7 +117,7 @@ export function ClassContextStep({
       <div>
         <h2 className="text-[16px] font-semibold text-[var(--issm-ink)]">Select class</h2>
         <p className="mt-1 text-[13px] text-[var(--issm-muted)]">
-          Choose the class once. Academic Setup links each academic year to its programme cohort, so the batch is filled in when that link is unique.
+          Choose the class once. Academic Setup links each academic year to its programme batch, so the batch is filled in when that link is unique.
         </p>
       </div>
 
@@ -188,7 +188,7 @@ export function ClassContextStep({
 
       {missingCohort ? (
         <p className="text-[12px] text-destructive" role="status">
-          No programme cohort is linked for this academic year yet. Create the Academic Year with the programme selected in Academic Setup.
+          No programme batch is linked for this academic year yet. Create the Academic Year with the programme selected in Academic Setup.
         </p>
       ) : null}
       {cohorts.length > 1 ? (

@@ -42,7 +42,7 @@ import type { RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -111,7 +111,7 @@ export async function getWhatsAppOpsDashboard(input: {
   const configIssues: string[] = [];
   if (!enabled) configIssues.push("WhatsApp channel is disabled.");
   if (!security.liveEnabled) {
-    configIssues.push("Live kill switch is OFF (expected in QA — blocks Meta sends).");
+    configIssues.push("Live sending is off.");
   }
   if (!accessToken || !phoneNumberId) {
     configIssues.push("WhatsApp credentials or phone number id incomplete.");
@@ -401,7 +401,7 @@ async function evaluateWhatsAppOpsAlerts(input: {
       alertKey: "WA_STUCK_JOBS",
       severity: "WARNING",
       title: "Stuck WhatsApp jobs",
-      summary: `${m.stuck} job(s) still PROCESSING longer than ${WHATSAPP_STUCK_PROCESSING_SECONDS}s.`,
+      summary: `${m.stuck} ${m.stuck === 1 ? "message is" : "messages are"} still processing longer than ${WHATSAPP_STUCK_PROCESSING_SECONDS} seconds.`,
       metricValue: m.stuck,
       persistent: false,
       acknowledgedAt: null,
@@ -510,7 +510,7 @@ export async function acknowledgeWhatsAppOpsAlert(alertKey: string): Promise<voi
   if (error) {
     throw new AppError(
       "NOT_FOUND",
-      "Alert could not be acknowledged (apply W6 ops migration if the table is missing).",
+      "Alert could not be acknowledged. Try again or contact your administrator.",
     );
   }
   await writeAuditLog({
@@ -592,7 +592,7 @@ export async function replayWhatsAppWebhookEvent(eventId: string): Promise<{
   if (!envelope || typeof envelope !== "object") {
     throw new AppError(
       "CONFLICT",
-      "Replay requires a persisted sanitized envelope. Apply the W6 ops migration and wait for new verified webhooks.",
+      "Replay needs a saved webhook event. Wait for a new verified webhook, then try again.",
     );
   }
   if (Number(event.replay_count ?? 0) >= 20) {
@@ -770,7 +770,7 @@ export async function retryWhatsAppJobWithOpsGates(jobId: string) {
     if (!expires || expires < Date.now()) {
       throw new AppError(
         "VALIDATION_ERROR",
-        "Customer-service window is closed. Use an approved template message instead.",
+        "The 24-hour reply window is closed. Use an approved template message instead.",
       );
     }
   }

@@ -195,7 +195,7 @@ export function AdmissionsCounsellingWorkspace({
         key: "programme",
         label: "Programme",
         getValue: (row) =>
-          row.programme_code ? `${row.programme_code} — ${row.programme_name}` : "",
+          row.programme_code ? `${row.programme_code} · ${row.programme_name}` : "",
         className: "hidden md:table-cell",
       },
       {
@@ -283,8 +283,8 @@ export function AdmissionsCounsellingWorkspace({
 
       {!configured ? (
         <AdmissionsEmptyState
-          title="Database is not configured"
-          description="Connect Supabase before using the counselling workspace."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
       {loadError ? (
@@ -422,7 +422,7 @@ export function AdmissionsCounsellingWorkspace({
                   {row.application_number}
                 </td>
                 <td className="hidden text-[11px] md:table-cell">
-                  {row.programme_code ? `${row.programme_code} — ${row.programme_name}` : "—"}
+                  {row.programme_code ? `${row.programme_code} · ${row.programme_name}` : "—"}
                 </td>
                 <td className="hidden text-[11px] lg:table-cell">
                   {row.awarding_university_name ?? (
@@ -516,7 +516,7 @@ export function AdmissionsCounsellingWorkspace({
               <option value="">All programmes</option>
               {programmes.map((row) => (
                 <option key={row.id} value={row.id}>
-                  {row.code} — {row.name}
+                  {row.code} · {row.name}
                 </option>
               ))}
             </select>
@@ -552,7 +552,7 @@ export function AdmissionsCounsellingWorkspace({
               <option value="">All intakes</option>
               {intakes.map((row) => (
                 <option key={row.id} value={row.id}>
-                  {row.code} — {row.name}
+                  {row.code} · {row.name}
                 </option>
               ))}
             </select>

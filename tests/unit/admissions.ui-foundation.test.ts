@@ -351,7 +351,7 @@ describe("admissions UI foundation — command center", () => {
     expect(population).toContain("getCommandCenterPrimaryMetrics");
     expect(commandCenter).toContain("visibleCommandCenterFunnelStages");
     expect(dashboard).toContain("DashboardMetricsPanel");
-    expect(commandCenter).toContain("Admissions Command Center");
+    expect(commandCenter).toContain("Admissions Dashboard");
     expect(commandCenter).toContain("Five-round admissions funnel");
     expect(commandCenter).toContain("Today's priorities");
     expect(commandCenter).toContain("Today's Action Center");
@@ -411,7 +411,7 @@ describe("admissions UI foundation — command center", () => {
     expect(labels).toContain('SUBMITTED: "Submitted"');
     expect(labels).toContain('PENDING: "Pending"');
     expect(labels).toContain('HOLD: "Hold"');
-    expect(labels).toContain("Rejected — resubmission required");
+    expect(labels).toContain("Rejected: resubmission required");
     expect(labels).not.toContain("DISQUALIFIED");
     expect(labels).not.toContain('DEFERRED: "Deferred"');
     expect(labels).toContain("labelAdmissionStatus");

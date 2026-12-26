@@ -2,21 +2,22 @@
 
 import type { BackupJobSummary, DrCenterReadiness } from "@/lib/disaster-recovery/backup-types";
 import { formatDurationMs } from "@/lib/disaster-recovery/rpo-rto";
+import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import {
   DataProtectionEmptyState,
   DataProtectionSummaryStrip,
 } from "@/components/super-admin/data-protection/ui";
 
 function verificationLabel(job: BackupJobSummary): string {
-  if (job.verificationStatus === "RESTORE_TESTED") return "RESTORE_TESTED";
+  if (job.verificationStatus === "RESTORE_TESTED") return "Restore tested";
   if (job.verificationStatus === "OFFSITE_VERIFIED" || job.offsiteVerified === true) {
-    return "OFFSITE_VERIFIED";
+    return "Offsite verified";
   }
-  if (job.verificationStatus === "BACKUP_COMPLETED") return "BACKUP_COMPLETED";
+  if (job.verificationStatus === "BACKUP_COMPLETED") return "Backup completed";
   if (job.status === "COMPLETED") {
-    return "COMPLETED (not offsite-verified)";
+    return "Completed (not offsite-verified)";
   }
-  return job.verificationStatus ?? "NOT_VERIFIED";
+  return job.verificationStatus ? "Not verified" : "Not verified";
 }
 
 function boolOrUnknown(value: boolean | null | undefined): string {
@@ -41,7 +42,7 @@ export function DataProtectionDrCenterWorkspace({
       <div className="space-y-4">
         <DataProtectionEmptyState
           title="Disaster Recovery Center not yet enabled"
-          description="Backup inventory, encryption readiness, restore drills, and alerts stay unavailable while ISSM_DR_CENTER_ENABLED is off. No backups or restores run from this page. Physical purge is not available."
+          description="Disaster Recovery is not enabled yet. No backups or restores run from this page. Physical purge is not available."
         />
       </div>
     );
@@ -56,7 +57,7 @@ export function DataProtectionDrCenterWorkspace({
             label: "Last DB backup",
             value: readiness.lastSuccessfulDatabaseBackupAt ? 1 : 0,
             hint: readiness.lastSuccessfulDatabaseBackupAt
-              ? readiness.lastSuccessfulDatabaseBackupAt.slice(0, 19)
+              ? formatDisplayDateTime(readiness.lastSuccessfulDatabaseBackupAt)
               : "None verified",
           },
           {
@@ -77,7 +78,7 @@ export function DataProtectionDrCenterWorkspace({
           {
             label: "Restore tested",
             value: readiness.lastRestoreTestAt ? 1 : 0,
-            hint: readiness.lastRestoreTestStatus ?? "NOT_VERIFIED",
+            hint: readiness.lastRestoreTestStatus ?? "Not verified",
           },
           {
             label: "Open alerts",
@@ -88,10 +89,8 @@ export function DataProtectionDrCenterWorkspace({
       />
 
       <p className="m-0 text-sm text-muted-foreground">
-        Phase 6C Disaster Recovery Center. Scheduling and DR Center stay disabled by default.
-        Restore execution is not available from this UI. Physical purge authorized: No. Do not
-        treat BACKUP_COMPLETED, OFFSITE_VERIFIED, and RESTORE_TESTED as equivalent. Metrics are
-        not invented.
+        Restore is not available from this page. Physical purge authorized: No. Backup completed,
+        offsite verified, and restore tested are separate states.
       </p>
 
       <section className="rounded-[12px] border border-[var(--issm-line)] bg-white p-4">
@@ -128,7 +127,9 @@ export function DataProtectionDrCenterWorkspace({
           <div>
             <dt className="text-xs uppercase text-muted-foreground">Last restore test</dt>
             <dd className="m-0 font-mono text-xs">
-              {readiness.lastRestoreTestAt?.slice(0, 19) ?? "NOT CONFIGURED / none"}
+              {readiness.lastRestoreTestAt
+                ? formatDisplayDateTime(readiness.lastRestoreTestAt)
+                : "Not configured"}
             </dd>
           </div>
         </dl>

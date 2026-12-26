@@ -121,7 +121,7 @@ function scheduleLoginAudit(
 
 export async function loginAction(formData: FormData): Promise<ActionResult> {
   if (!isPublicSupabaseConfigured()) {
-    return { ok: false, message: "Authentication is not configured." };
+    return { ok: false, message: "Sign-in is temporarily unavailable. Please try again shortly." };
   }
 
   const parsed = loginSchema.safeParse({
@@ -199,7 +199,7 @@ export async function loginAction(formData: FormData): Promise<ActionResult> {
     if (error instanceof AppError && error.code === "UNAUTHENTICATED") {
       return {
         ok: false,
-        message: "This account is not provisioned. Contact the administrator.",
+        message: "This account is not set up yet. Contact the administrator.",
       };
     }
     return workspaceLoadFailure();
@@ -501,7 +501,7 @@ export async function touchSessionActivityAction(): Promise<{
 
 export async function forgotPasswordAction(formData: FormData): Promise<ActionResult> {
   if (!isPublicSupabaseConfigured()) {
-    return { ok: false, message: "Authentication is not configured." };
+    return { ok: false, message: "Sign-in is temporarily unavailable. Please try again shortly." };
   }
 
   const parsed = forgotPasswordSchema.safeParse({
@@ -573,7 +573,7 @@ export async function forgotPasswordAction(formData: FormData): Promise<ActionRe
 
 export async function resetPasswordAction(formData: FormData): Promise<ActionResult> {
   if (!isPublicSupabaseConfigured()) {
-    return { ok: false, message: "Authentication is not configured." };
+    return { ok: false, message: "Sign-in is temporarily unavailable. Please try again shortly." };
   }
 
   const parsed = resetPasswordSchema.safeParse({

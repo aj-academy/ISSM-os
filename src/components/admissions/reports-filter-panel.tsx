@@ -194,7 +194,7 @@ export function AdmissionsReportsFilterPanel({
             onChange={(programmeIds) => setDraft({ ...draft, programmeIds })}
             options={programmes.map((programme) => ({
               value: programme.id,
-              label: `${programme.code} — ${programme.name}`,
+              label: `${programme.code} · ${programme.name}`,
             }))}
             searchPlaceholder="Search programmes…"
           />
@@ -206,7 +206,7 @@ export function AdmissionsReportsFilterPanel({
               onChange={(awardingUniversityId) => setDraft({ ...draft, awardingUniversityId })}
               options={awardingUniversities.map((university) => ({
                 value: university.id,
-                label: `${university.code} — ${university.name}`,
+                label: `${university.code} · ${university.name}`,
               }))}
               searchPlaceholder="Search universities…"
               emptyValue=""

@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     });
     if (!data) {
       return NextResponse.json(
-        { ok: false as const, message: "Lead desk could not be loaded.", data: null },
+        { ok: false as const, message: "Lead Desk could not be loaded.", data: null },
         { status: 404, headers: NO_STORE_HEADERS },
       );
     }

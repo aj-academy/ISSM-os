@@ -242,8 +242,7 @@ export function DataProtectionDocumentsWorkspace({
 
       {unavailable ? (
         <p className="rounded-[10px] border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-          Document recovery is not available in this environment yet. Apply the Phase 4 database
-          migration before using this screen in production.
+          Document Recovery is not available yet.
         </p>
       ) : null}
 

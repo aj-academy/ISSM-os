@@ -147,12 +147,12 @@ describe("Super Admin Phase D — Audit Trail + Organization", () => {
     const labels = globalSuperAdminNavLinks.map((link) => link.label);
     expect(labels).toContain("Dashboard");
     expect(labels).toContain("Users");
-    expect(labels).toContain("Data");
+    expect(labels).toContain("Data Oversight");
     expect(labels).toContain("Roles & Permissions");
     expect(labels).toContain("Audit Trail");
     expect(labels).toContain("Organization");
     expect(labels).toContain("Storage");
-    expect(labels).toContain("Deleted Leads");
+    expect(labels).toContain("Trash & Recovery");
   });
 
   it("third-campus readiness is data-driven (no hardcoded campus list)", () => {

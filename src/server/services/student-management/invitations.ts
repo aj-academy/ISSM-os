@@ -65,7 +65,7 @@ export function validateStudentInviteSelection(rawIds: unknown): string[] {
 
 export async function sendStudentInvitations(rawStudentProfileIds: unknown): Promise<BulkStudentInviteResult> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   const session = await requireAcademicAdmin();
   assertCanManagePeople(session.roles);

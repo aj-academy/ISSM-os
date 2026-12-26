@@ -41,7 +41,7 @@ describe("admissions premium Lead Profile", () => {
     expect(workspace).toContain("LeadCommunicationComposerShell");
     expect(workspace).toContain("mobile={lead.mobile}");
     expect(composer).toContain("Open WhatsApp");
-    expect(composer).toContain("not Cloud API send");
+    expect(composer).toContain("not an institutional WhatsApp send");
     expect(composer).toContain("formatWhatsAppRecipientDisplay");
     expect(composer).not.toContain("Business messaging is not configured");
     expect(composer).not.toMatch(/Message sent|Delivery confirmed|Send successful/i);

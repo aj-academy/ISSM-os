@@ -224,7 +224,7 @@ export async function transferStudentCampus(
   input: TransferStudentCampusInput,
 ): Promise<StudentCampusTransfer> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   rejectClientCampusFields(input);
   const session = await requireActiveUser();
@@ -425,7 +425,7 @@ export async function completeStudentCampusTransfer(
   input: CompleteStudentCampusTransferInput,
 ): Promise<CompletedStudentCampusTransfer> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   rejectCompletionClientFields(input);
   const session = await requireActiveUser();

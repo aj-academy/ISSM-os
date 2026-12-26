@@ -132,8 +132,8 @@ export function StudentAttendanceDesk({
             ]}
           />
           <p className="text-[12px] text-[var(--issm-muted)]">
-            Formula: (Present + OD) / conducted periods. Morning/Afternoon presence is separate and
-            is not included in academic %.
+            Academic attendance is Present plus OD, divided by conducted periods. Morning and afternoon
+            presence is shown separately.
           </p>
         </div>
       </AdmissionsSectionCard>

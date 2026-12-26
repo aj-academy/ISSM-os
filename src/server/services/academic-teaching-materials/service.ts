@@ -268,7 +268,7 @@ async function listMaterials(
       persistence: "NOT_CONFIGURED",
       items: [],
       total: 0,
-      message: "Teaching materials is unavailable until Supabase is configured.",
+      message: "Teaching materials cannot be shown right now. Try again later.",
     };
   }
 

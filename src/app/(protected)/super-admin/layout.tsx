@@ -29,7 +29,7 @@ export default async function GlobalSuperAdminLayout({
       productLabel="Global Platform"
       userName={session.user.full_name}
       sidebarCurrent="dashboard"
-      pageSubtitle="Platform console"
+      pageSubtitle=""
       suppressPageTitle
       authorizedModules={authorizedModules}
       campusView={campusView}

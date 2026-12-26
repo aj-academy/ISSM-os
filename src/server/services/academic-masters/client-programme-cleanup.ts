@@ -21,7 +21,7 @@ export type DummyProgrammeCleanupResult = {
 /** Archive only proven Academics dummy programmes when the existing archive rules allow it. */
 export async function archiveProvenDummyProgrammes(): Promise<DummyProgrammeCleanupResult> {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
   const session = await requireAcademicAdmin();
   const supabase = await createAuthenticatedServerClient();

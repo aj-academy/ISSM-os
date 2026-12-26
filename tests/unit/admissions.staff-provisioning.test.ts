@@ -109,7 +109,7 @@ describe("admissions staff provisioning", () => {
   });
 
   it("exposes Add Staff invite UI without password fields or global delete wording", () => {
-    expect(workspace).toContain("+ Add Staff");
+    expect(workspace).toContain("Add staff");
     expect(workspace).toContain("Send Invitation");
     expect(workspace).toContain("inviteAdmissionsStaffAction");
     expect(workspace).toContain("Send password reset");

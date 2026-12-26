@@ -2,7 +2,15 @@ import { ToastedServerActionForm } from "@/components/feedback/toasted-server-ac
 import { retryEmailDeliveryAction } from "@/server/actions/notifications";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { staffDeliveryErrorText } from "@/lib/admissions/staff-delivery-error";
 import type { DeliveryMonitorSummary, EmailDeliveryAdminRow } from "@/types/notifications";
+
+function humanizeKey(value: string) {
+  return value
+    .replace(/[._-]+/g, " ")
+    .toLowerCase()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
 
 export function DeliveryMonitor({
   summaries,
@@ -24,7 +32,7 @@ export function DeliveryMonitor({
           ) : (
             summaries.map((row) => (
               <div key={row.eventId} className="rounded-md border border-border p-3">
-                <p className="font-medium">{row.eventKey}</p>
+                <p className="font-medium">{humanizeKey(row.eventKey)}</p>
                 <p className="text-muted-foreground">
                   Recipients {row.recipientCount} · queued {row.queued} · accepted {row.accepted} ·
                   delivered {row.delivered} · failed {row.failed} · bounced {row.bounced}
@@ -46,11 +54,13 @@ export function DeliveryMonitor({
             failed.map((row) => (
               <div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3">
                 <div>
-                  <p className="font-medium">{row.eventKey}</p>
+                  <p className="font-medium">{humanizeKey(row.eventKey)}</p>
                   <p className="text-muted-foreground">
-                    {row.status} · {row.templateKey} · {row.toEmail}
+                    {humanizeKey(row.status)} · {humanizeKey(row.templateKey)} · {row.toEmail}
                   </p>
-                  {row.lastErrorMessage ? <p className="text-destructive">{row.lastErrorMessage}</p> : null}
+                  {staffDeliveryErrorText(null, row.lastErrorMessage) ? (
+                    <p className="text-destructive">{staffDeliveryErrorText(null, row.lastErrorMessage)}</p>
+                  ) : null}
                 </div>
                 {row.status === "FAILED" ? (
                   <ToastedServerActionForm action={retryEmailDeliveryAction} success="Retry queued.">

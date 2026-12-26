@@ -24,7 +24,7 @@ export const MET_ATTEMPT_STATUS_LABELS: Record<MetAttemptStatus, string> = {
 };
 
 export const MET_SHORT_TEXT_WARNING =
-  "SHORT_TEXT questions cannot be auto-scored: any attempt containing one is held as PENDING_REVIEW and receives no score until a reviewer scores it. Prefer SINGLE_CHOICE, MULTIPLE_CHOICE or NUMBER for production tests.";
+  "Short-text answers cannot be auto-scored. Attempts that include them stay pending counsellor review and receive no score until a reviewer scores them. Prefer single choice, multiple choice, or number questions.";
 
 export const MET_ANSWER_MAX_ITEMS = 50;
 export const MET_ANSWER_MAX_LENGTH = 2000;

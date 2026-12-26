@@ -903,7 +903,7 @@ function CallModal({
           <p className="m-0 break-words font-semibold">{leadLabel}</p>
         </div>
         <div className="min-w-0">
-          <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Counselor</p>
+          <p className="m-0 text-[10px] font-semibold uppercase text-[var(--issm-muted)]">Counsellor</p>
           <p className="m-0 break-words font-semibold">{counselorName || "You"}</p>
         </div>
       </div>
@@ -965,7 +965,7 @@ function CallModal({
             value={remarksText}
             onChange={(event) => setRemarksText(event.target.value)}
             className={admissionsTextareaClassName}
-            placeholder="Counselor notes from this call"
+            placeholder="Counsellor notes from this call"
           />
         </AdmissionsField>
         <AdmissionsField
@@ -1023,7 +1023,7 @@ function TaskModal({
   return (
     <ActionModal
       title="Create Task"
-      description="Lightweight follow-through task tied to this lead."
+      description="A task for this lead."
       submitLabel="Create task"
       pendingLabel="Creating…"
       submit={createCrmTaskAction}
@@ -1188,7 +1188,7 @@ function ConvertModal({
     (mode === "EXISTING" && matchingApplicants.length === 0);
   const convertBlockReason =
     openOfferings.length === 0
-      ? "No OPEN programme offerings are available. Open an offering in Admissions Setup first."
+      ? "No open programme offerings are available. Open an offering in Admissions Setup first."
       : !offeringId
         ? "Select a programme offering to continue."
         : universityConfigError
@@ -1749,7 +1749,7 @@ export function LeadCrmWorkspace({
   const primarySourceLabel =
     primaryAttribution?.source_name ?? admissionLeadSourceLabel(lead.source);
   const programmeLabel = lead.programme_code
-    ? `${lead.programme_code} — ${lead.programme_name}`
+    ? `${lead.programme_code} · ${lead.programme_name}`
     : "Undecided";
   const waHref = admissionsWhatsAppChatUrl(lead.mobile);
   const callHref = admissionsTelHref(lead.mobile);
@@ -1936,7 +1936,7 @@ export function LeadCrmWorkspace({
   if (canManageLeadOps) {
     moreItems.push({
       key: "cloud-api",
-      label: "Cloud API inbox",
+      label: "WhatsApp inbox",
       href: whatsappInboxSummary?.conversationId
         ? `/admissions/communications/whatsapp-campaigns?tab=inbox&c=${whatsappInboxSummary.conversationId}`
         : "/admissions/communications/whatsapp-campaigns?tab=inbox",
@@ -2632,7 +2632,7 @@ export function LeadCrmWorkspace({
                 <div id="lead-tasks" className="space-y-3">
                   <TabHeading
                     title="Tasks"
-                    description="Lightweight follow-through tasks tied to this lead."
+                    description="A task for this lead."
                     action={
                       canCreateTask ? (
                         <Button
@@ -2690,7 +2690,7 @@ export function LeadCrmWorkspace({
                 <div id="lead-convert" className="space-y-3">
                   <TabHeading
                     title="Application"
-                    description="Admission journey after this lead applies."
+                    description="Application progress for this lead."
                   />
                   {lead.converted_application_id ? (
                     <div className="space-y-4 rounded-lg border border-[var(--issm-line)] p-4">
@@ -2857,7 +2857,7 @@ export function LeadCrmWorkspace({
           </AdmissionsSectionCard>
 
           {canManageLeadOps && whatsappInboxSummary ? (
-            <AdmissionsSectionCard title="Cloud API conversation">
+            <AdmissionsSectionCard title="WhatsApp conversation">
               {whatsappInboxSummary.conversationId ? (
                 <>
                   <dl className="m-0 divide-y divide-[var(--issm-line)]">
@@ -2890,14 +2890,14 @@ export function LeadCrmWorkspace({
                       }
                     />
                     <InfoRow
-                      label="CS window"
+                      label="24-hour reply window"
                       value={
                         whatsappInboxSummary.windowOpen
                           ? `Open until ${formatDateTime(
                               whatsappInboxSummary.serviceWindowExpiresAt,
                               timeZone,
                             )}`
-                          : "Closed — templates only"
+                          : "Closed. Templates only."
                       }
                     />
                   </dl>
@@ -2906,7 +2906,7 @@ export function LeadCrmWorkspace({
                       <Link
                         href={`/admissions/communications/whatsapp-campaigns?tab=inbox&c=${whatsappInboxSummary.conversationId}`}
                       >
-                        Open Cloud API conversation
+                        Open WhatsApp conversation
                       </Link>
                     </Button>
                   </div>
@@ -2922,7 +2922,7 @@ export function LeadCrmWorkspace({
                     · Templates only until a student replies.
                   </p>
                   <Button asChild size="sm" variant="outline" className="min-h-10">
-                    <Link href="/admissions/communications/whatsapp-campaigns?tab=inbox">Cloud API inbox</Link>
+                    <Link href="/admissions/communications/whatsapp-campaigns?tab=inbox">WhatsApp inbox</Link>
                   </Button>
                 </div>
               )}

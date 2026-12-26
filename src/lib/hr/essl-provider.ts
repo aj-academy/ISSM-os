@@ -44,7 +44,7 @@ export function getEsslProviderConfig(
       portalUrl: "https://esslcloud.com/ISSM/Default.aspx",
       apiBaseUrl: null,
       hasCredentials: false,
-      message: "eSSL Cloud API not connected — CSV import available.",
+      message: "Live biometric sync is not connected. CSV import is available.",
     };
   }
   return {
@@ -55,7 +55,7 @@ export function getEsslProviderConfig(
     apiBaseUrl,
     hasCredentials: true,
     message:
-      "eSSL Cloud API not connected — CSV import available. Adapter remains DISABLED until vendor schema verification.",
+      "Live biometric sync is not connected. CSV import is available.",
   };
 }
 

@@ -275,7 +275,7 @@ describe("Filters", () => {
     ]) {
       expect(html).toContain(label);
     }
-    expect(html).toContain("Clear Filters");
+    expect(html).toContain("Clear filters");
     expect(html).toContain('role="search"');
   });
 

@@ -20,7 +20,7 @@ const SIGNED_URL_TTL_SECONDS = 120;
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -53,7 +53,7 @@ export async function uploadManualEmailAttachment(input: {
   if (!isManualEmailAttachmentsEnabled()) {
     throw new AppError(
       "FORBIDDEN",
-      "Email attachments are disabled until a verified malware scan/quarantine pipeline is activated (ISSM_EMAIL_ATTACHMENTS_ENABLED).",
+      "Email attachments are disabled until a verified malware scan is available.",
       { fieldErrors: { attachments: "Disabled for release safety." } },
     );
   }
@@ -109,7 +109,7 @@ export async function uploadManualEmailAttachment(input: {
     logger.error("uploadManualEmailAttachment storage failed", { message: uploadError.message });
     throw new AppError(
       "VALIDATION_ERROR",
-      "Attachment storage is not available yet. Apply migration 20261111223000 in QA before enabling uploads.",
+      "Attachment storage is not available yet. Contact your administrator.",
     );
   }
 

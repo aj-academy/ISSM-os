@@ -52,11 +52,11 @@ describe("admissions lead assignment UI contracts", () => {
 
   it("requires an operator-authored reassignment reason and shows counselor context", () => {
     expect(assignDialog).toContain("Reason for Reassignment (Required)");
-    expect(assignDialog).toContain("Current Counselor");
-    expect(assignDialog).toContain("New Counselor");
+    expect(assignDialog).toContain("Current Counsellor");
+    expect(assignDialog).toContain("New Counsellor");
     expect(assignDialog).toContain("Confirm Reassignment");
     expect(assignDialog).toContain("Optional Remarks");
-    expect(assignDialog).not.toContain("Manual reassignment from Lead Command Desk");
+    expect(assignDialog).not.toContain("Manual reassignment from Lead Desk");
     expect(leadsWorkspace).toContain("unassignedCount");
     expect(leadsWorkspace).toContain("assignedCount");
   });

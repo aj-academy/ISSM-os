@@ -160,7 +160,7 @@ async function loadTeachingLabelMaps(
       const id = String(year.id);
       const code = year.code ? String(year.code) : "";
       const name = String(year.name ?? "");
-      yearNameById.set(id, code && name ? `${code} — ${name}` : name || code || "—");
+      yearNameById.set(id, code && name ? `${code} · ${name}` : name || code || "—");
     }
   }
 
@@ -205,7 +205,7 @@ async function loadTeachingLabelMaps(
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -256,7 +256,7 @@ export async function listFacultyAssignments(query: MappingListQuery) {
       const option = labels.get(String(row.faculty_profile_id));
       return {
         ...row,
-        faculty_label: option ? `${option.employeeId} — ${option.fullName}` : "Faculty",
+        faculty_label: option ? `${option.employeeId} · ${option.fullName}` : "Faculty",
       };
     }),
     total: count ?? 0,
@@ -841,7 +841,7 @@ async function listSubjectTeachingRows(
     const option = labels.get(String(row.faculty_profile_id));
     const label = option
       ? option.employeeId
-        ? `${option.employeeId} — ${option.fullName}`
+        ? `${option.employeeId} · ${option.fullName}`
         : option.fullName
       : "Faculty";
     return mapSubjectRow(row, label, maps);
@@ -955,7 +955,7 @@ async function listClassTeacherTeachingRows(
       const userId = String(profile.user_id);
       const employee = profile.employee_id ? String(profile.employee_id) : "";
       const fullName = String(profile.full_name ?? nameByUser.get(userId) ?? "Faculty");
-      nameByUser.set(userId, employee ? `${employee} — ${fullName}` : fullName);
+      nameByUser.set(userId, employee ? `${employee} · ${fullName}` : fullName);
     }
   }
 
@@ -1063,7 +1063,7 @@ async function listClassTeacherTeachingRows(
     const id = String(year.id);
     const code = year.code ? String(year.code) : "";
     const name = String(year.name ?? "");
-    yearNameById.set(id, code && name ? `${code} — ${name}` : name || code || "—");
+    yearNameById.set(id, code && name ? `${code} · ${name}` : name || code || "—");
   }
 
   let items: TeachingAssignmentRow[] = assignmentRows.map((row) => {

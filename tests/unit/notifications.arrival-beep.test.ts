@@ -63,7 +63,7 @@ describe("notification arrival", () => {
     expect(settings).toContain("Play notification sound");
     expect(settings).toContain("notification-sound-mute");
     expect(settings).toContain("setNotificationSoundMuted");
-    expect(settings).toContain("Spaceline");
+    expect(settings).toContain("Play the alert sound");
     const bell = readFileSync(
       path.resolve(process.cwd(), "src/components/notifications/admissions-notification-bell.tsx"),
       "utf8",

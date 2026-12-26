@@ -22,7 +22,7 @@ import {
 const NO_ASSESSMENTS_MESSAGE = "No assessments are available for your current academic enrolment.";
 
 function NotConfigured() {
-  return <p className="text-muted-foreground">Database is not configured.</p>;
+  return <p className="text-muted-foreground">Assessments cannot be shown right now. Try again later or contact the academic office.</p>;
 }
 
 function detailHref(id: string) {

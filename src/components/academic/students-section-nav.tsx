@@ -32,7 +32,7 @@ export function StudentsSectionNav({
     {
       kind: "link",
       href: TAB_HREFS.all,
-      label: "List Students",
+      label: "Students",
       exact: true,
     },
     {

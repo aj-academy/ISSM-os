@@ -291,7 +291,7 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
   if (!isPublicSupabaseConfigured()) {
     return {
       ...emptyDashboard,
-      summary: { ...emptyStaff, loadError: "Database is not configured." },
+      summary: { ...emptyStaff, loadError: "This page cannot be loaded right now. Try again later or contact your administrator." },
     };
   }
   try {
@@ -999,7 +999,7 @@ export async function getPlacementStaffDashboard(): Promise<PlacementStaffDashbo
 
 export async function getPlacementStudentSummary(): Promise<PlacementStudentSummary> {
   if (!isPublicSupabaseConfigured()) {
-    return { ...emptyStudent, loadError: "Database is not configured." };
+    return { ...emptyStudent, loadError: "This page cannot be loaded right now. Try again later or contact your administrator." };
   }
   try {
     const [opportunityRead, assessments, selection] = await Promise.all([

@@ -221,8 +221,8 @@ export function DriveWorkspace({
       {!configured ? (
         <PlacementEmptyState
           icon={Briefcase}
-          title="Database is not configured"
-          description="Connect a development Supabase project and apply the Placement Drive Master migration before entering data."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       ) : null}
 
@@ -244,8 +244,8 @@ export function DriveWorkspace({
 
       <PlacementStaffSurface className="space-y-4">
         <PlacementPageHeader
-          title="Hiring Drives"
-          description={configured ? `${total} requirements` : undefined}
+          title="Placement Drives"
+          description={configured ? `${total} drives` : undefined}
           actions={
             configured ? (
               <Button
@@ -256,7 +256,7 @@ export function DriveWorkspace({
                 disabled={companies.length === 0}
               >
                 <Plus className="h-4 w-4" aria-hidden />
-                New Requirement
+                New drive
               </Button>
             ) : null
           }
@@ -304,7 +304,7 @@ export function DriveWorkspace({
                   }}
                 >
                   <Plus className="h-4 w-4" aria-hidden />
-                  New Requirement
+                  New drive
                 </Button>
               ) : null
             }
@@ -492,7 +492,7 @@ function DriveFormModal({
 
   return (
     <PlacementModal
-      title={mode === "schedule" ? "Schedule Drive" : mode === "edit" ? "Edit requirement" : "New Requirement"}
+      title={mode === "schedule" ? "Schedule Drive" : mode === "edit" ? "Edit drive" : "New drive"}
       size="lg"
       contained={mode !== "schedule"}
       onClose={onClose}

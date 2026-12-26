@@ -288,7 +288,7 @@ export function PlacementTeamWorkspace({
                   <option value="">Choose an active user</option>
                   {candidates.map((row) => (
                     <option key={row.id} value={row.id}>
-                      {row.full_name} — {row.email}
+                      {row.full_name} · {row.email}
                     </option>
                   ))}
                 </select>

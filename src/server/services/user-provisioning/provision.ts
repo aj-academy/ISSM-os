@@ -210,8 +210,8 @@ function throwInviteDeliveryOrProvisionFailure(
     throw new AppError(
       "INTERNAL_ERROR",
       orphanId
-        ? "Invitation email could not be delivered. No Admissions or platform access was granted. An Auth identity may already exist for this email — fix Supabase Auth SMTP, then retry the invite (resend). The application will not delete Auth users automatically."
-        : "Invitation email could not be delivered. No account or access was created. Verify Supabase Auth SMTP (not application EMAIL_PROVIDER), then retry the invite.",
+        ? "Invitation email could not be delivered. No Admissions or platform access was granted. An account may already exist for this email. Ask an administrator to check invitation email delivery, then retry. The application will not delete accounts automatically."
+        : "Invitation email could not be delivered. No account or access was created. Ask an administrator to check invitation email delivery, then retry.",
       {
         fieldErrors: {
           failureCode: "INVITE_EMAIL_DELIVERY_FAILED",
@@ -853,7 +853,7 @@ export async function ensureAuthAppUser(input: {
   if (!isServiceRoleConfigured()) {
     throw new AppError(
       "INTERNAL_ERROR",
-      "User provisioning requires a configured development Supabase project.",
+      "Staff invitations are temporarily unavailable. Try again later or contact your administrator.",
     );
   }
 

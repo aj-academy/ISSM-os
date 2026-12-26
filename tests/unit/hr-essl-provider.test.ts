@@ -7,7 +7,7 @@ describe("eSSL provider safety", () => {
     expect(config.status).toBe("NOT_CONFIGURED");
     expect(config.apiBaseUrl).toBeNull();
     expect(config.portalUrl).toContain("esslcloud.com");
-    expect(config.message).toContain("eSSL Cloud API not connected — CSV import available.");
+    expect(config.message).toContain("Live biometric sync is not connected. CSV import is available.");
   });
 
   it("refuses live pull even when env looks present", async () => {

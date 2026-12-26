@@ -109,7 +109,7 @@ export function getAcademicDocumentsService(): AcademicDocumentsService {
           persistence: "NOT_CONFIGURED",
           items: [],
           total: 0,
-          message: "Documents is unavailable until Supabase is configured.",
+          message: "Documents cannot be shown right now. Try again later.",
         };
       }
       const supabase = await createAuthenticatedServerClient();

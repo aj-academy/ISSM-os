@@ -47,7 +47,7 @@ export function VendorProfileForm({
       <ReadOnly label="Vendor Name" value={vendor.name} />
       <ReadOnly label="Vendor code" value={vendor.code} />
       <ReadOnly label="Status" value={vendor.status} />
-      <ReadOnly label="Login email" value={loginEmail} hint="Change login email via a secure dedicated flow." />
+      <ReadOnly label="Login email" value={loginEmail} hint="To change your login email, contact Admissions." />
       <ReadOnly label="Signed in as" value={signedInAs} />
 
       <label className="block text-xs font-semibold">
@@ -86,7 +86,7 @@ export function VendorProfileForm({
           className="mt-1 h-9 w-full rounded-md border border-[#d7e0ea] px-2 text-sm font-normal"
         />
       </label>
-      <ReadOnly label="Contact email" value={vendor.contact_email} hint="Visible for reference. Login email changes use a secure dedicated flow." />
+      <ReadOnly label="Contact email" value={vendor.contact_email} hint="Visible for reference. To change your login email, contact Admissions." />
 
       {error ? <p className="m-0 text-sm text-red-700">{error}</p> : null}
       {message ? <p className="m-0 text-sm text-emerald-700">{message}</p> : null}

@@ -178,7 +178,7 @@ export async function listVendorUsers(vendorId: string) {
 export async function inviteVendorUser(input: unknown): Promise<VendorInviteResult> {
   const ctx = await requireVendorAdmin();
   if (!isServiceRoleConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Provisioning requires a configured Supabase project.");
+    throw new AppError("INTERNAL_ERROR", "Account setup is temporarily unavailable. Please try again shortly.");
   }
 
   const parsed = inviteSchema.safeParse(input);
@@ -231,7 +231,7 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
     ) {
       inviteFailedReason =
         failureCode === "INVITE_EMAIL_DELIVERY_FAILED"
-          ? "Invite email could not be sent. Verify Supabase Auth SMTP, then retry."
+          ? "Invite email could not be sent. Ask an administrator to check invitation email delivery, then retry."
           : "Account provisioning failed before invite could complete.";
 
       // Prefer explicit resolved id; otherwise look up by email if Auth orphan may exist.
@@ -479,7 +479,7 @@ export async function inviteVendorUser(input: unknown): Promise<VendorInviteResu
 export async function resendVendorInvite(membershipId: string): Promise<VendorInviteResult> {
   const ctx = await requireVendorAdmin();
   if (!isServiceRoleConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Provisioning requires a configured Supabase project.");
+    throw new AppError("INTERNAL_ERROR", "Account setup is temporarily unavailable. Please try again shortly.");
   }
 
   const institutionId = ctx.session.user.institution_id;
@@ -577,7 +577,7 @@ export async function resendVendorInvite(membershipId: string): Promise<VendorIn
         inviteStatus = "FAILED";
         delivery = "FAILED";
         safeFailureReason =
-          "Invite/reset email could not be sent. Verify Supabase Auth SMTP, then retry.";
+          "Invite or reset email could not be sent. Ask an administrator to check invitation email delivery, then retry.";
         await patchMembershipInvite(membershipId, institutionId, {
           invite_status: "FAILED",
           last_invite_attempt_at: nowIso,
@@ -604,7 +604,7 @@ export async function resendVendorInvite(membershipId: string): Promise<VendorIn
     safeFailureReason =
       error instanceof AppError
         ? error.safeMessage
-        : "Invite email could not be sent. Verify Supabase Auth SMTP, then retry.";
+        : "Invite email could not be sent. Ask an administrator to check invitation email delivery, then retry.";
     await patchMembershipInvite(membershipId, institutionId, {
       invite_status: "FAILED",
       last_invite_attempt_at: nowIso,
@@ -740,7 +740,7 @@ export async function resetVendorUserAccess(membershipId: string) {
     throw new AppError(
       "INTERNAL_ERROR",
       deliveryBlocked
-        ? "Password reset email could not be delivered. Verify Supabase Auth SMTP, then retry."
+        ? "Password reset email could not be delivered. Ask an administrator to check invitation email delivery, then retry."
         : "Unable to send password reset email.",
     );
   }

@@ -97,7 +97,7 @@ export async function setAcademicYearStatusAction(formData: FormData) {
 }
 
 export async function linkProgrammeAcademicYearAction(formData: FormData) {
-  return run("Programme linked to academic year cohort.", () =>
+  return run("Programme linked to academic year batch.", () =>
     linkProgrammeToAcademicYear(formObject(formData)),
   );
 }

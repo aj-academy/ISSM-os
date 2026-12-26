@@ -144,9 +144,8 @@ export function IntegrationProviderGuide({
           ]}
         />
         <p className="m-0 mt-2 text-sm text-[var(--issm-muted)]">
-          See <code className="text-xs">docs/admissions-shiksha-lead-api.md</code>. Partner field
-          names may change until Shiksha confirms the contract. Hub Test Lead (mock) remains
-          available for offline QA.
+          Ask ISSM support for the partner setup guide. Partner field names may change until
+          Shiksha confirms the contract. A sample test lead remains available for setup checks.
         </p>
       </AdmissionsSectionCard>
     );
@@ -167,8 +166,8 @@ export function IntegrationProviderGuide({
           ]}
         />
         <p className="m-0 mt-2 text-sm text-[var(--issm-muted)]">
-          See <code className="text-xs">docs/admissions-collegedunia-lead-api.md</code> for the
-          documented endpoint, authentication header, payload and response contract.
+          Ask ISSM support for the partner setup guide covering the endpoint, authentication,
+          payload, and response.
         </p>
       </AdmissionsSectionCard>
     );

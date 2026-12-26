@@ -142,7 +142,7 @@ export function SuperAdminModuleAccessWorkspace({
             <option value="">Choose a user</option>
             {users.map((row) => (
               <option key={row.id} value={row.id}>
-                {row.full_name} — {row.email}
+                {row.full_name} · {row.email}
               </option>
             ))}
           </select>

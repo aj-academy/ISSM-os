@@ -3,6 +3,7 @@ import { requireActiveUser } from "@/server/authz/require-user";
 import { listMyFacultyInterviews } from "@/server/services/admissions/faculty-interview-portal";
 import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 import { Button } from "@/components/ui/button";
+import { ADMISSION_INTERVIEW_STATUS_LABELS } from "@/types/admissions";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +16,7 @@ export default async function FacultyInterviewsPage() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Assigned Admission Interviews</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Review your scheduled personal interviews, join meeting links, inspect authorized MET results, and submit evaluations.
+          Open a scheduled interview to join the meeting and submit your evaluation.
         </p>
       </div>
 
@@ -32,7 +33,9 @@ export default async function FacultyInterviewsPage() {
                   {item.applicationNumber} · {item.programmeName || "Programme"}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {formatDisplayDateTime(item.scheduledAt)} ({item.durationMinutes} min) · {item.status}
+                  {formatDisplayDateTime(item.scheduledAt)} ({item.durationMinutes} min) ·{" "}
+                  {ADMISSION_INTERVIEW_STATUS_LABELS[item.status as keyof typeof ADMISSION_INTERVIEW_STATUS_LABELS] ??
+                    item.status}
                 </p>
               </div>
               <div className="flex items-center gap-2">

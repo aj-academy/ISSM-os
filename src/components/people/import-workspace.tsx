@@ -290,9 +290,9 @@ export function ImportWorkspace({
       {!configured ? (
         <Card>
           <CardHeader>
-            <CardTitle>Database is not configured</CardTitle>
+            <CardTitle>This page is unavailable</CardTitle>
             <CardDescription>
-              Connect a development Supabase project before importing.
+              This page cannot be loaded right now. Try again later or contact your administrator.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -309,7 +309,7 @@ export function ImportWorkspace({
 
       <Card>
         <CardHeader>
-          <CardTitle>Bulk Import — {type === "STUDENT" ? "Students" : "Faculty"}</CardTitle>
+          <CardTitle>Bulk import: {type === "STUDENT" ? "Students" : "Faculty"}</CardTitle>
           <CardDescription>
             Upload → Validate → Preview → Confirm. CSV or XLSX, 2 MB maximum. Invalid rows are never
             imported silently.

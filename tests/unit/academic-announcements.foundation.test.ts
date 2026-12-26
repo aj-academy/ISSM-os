@@ -78,7 +78,7 @@ describe("Academic Announcements foundation", () => {
     expect(service).toContain("create_academic_announcement");
     expect(service).toContain("publish_academic_announcement");
     expect(service).toContain("ANNOUNCEMENTS_FORBIDDEN");
-    expect(ACADEMIC_ANNOUNCEMENTS_DEFERRED_MESSAGE).toMatch(/not configured/i);
+    expect(ACADEMIC_ANNOUNCEMENTS_DEFERRED_MESSAGE).toMatch(/not available yet/i);
     expect(service).not.toMatch(/mockAnnouncement|fake publish/i);
 
     const ui = read("src/components/academic-announcements/announcements-workspace.tsx");

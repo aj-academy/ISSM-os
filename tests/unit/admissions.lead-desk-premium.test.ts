@@ -81,7 +81,7 @@ describe("admissions premium Lead Desk", () => {
     expect(workspace.indexOf("LeadDeskSubnav")).toBeLessThan(
       workspace.indexOf('title="Lead Desk"'),
     );
-    expect(workspace).toContain("Back To previous page");
+    expect(workspace).toContain("Back");
     expect(workspace).toContain("text-[var(--issm-ink)]");
     expect(workspace).toContain("[&_svg]:text-[#c93656]");
     expect(workspace).toContain("[&_h1]:text-center");

@@ -1,5 +1,5 @@
 /**
- * Pure Admissions Command Center intelligence helpers.
+ * Pure Admissions Dashboard intelligence helpers.
  * No DB access — unit-tested and shared by server aggregations + UI.
  *
  * Metric kinds:

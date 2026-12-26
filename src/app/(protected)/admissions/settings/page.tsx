@@ -293,7 +293,7 @@ async function AdmissionsSettingsStream({
                 programmes={programmes}
                 offerings={filteredOfferings.map((offering) => ({
                   id: offering.id,
-                  label: `${offering.programme_code} — ${offering.programme_name}`,
+                  label: `${offering.programme_code} · ${offering.programme_name}`,
                 }))}
                 canManageLeadOps={ctx.canManageLeadOps}
               />

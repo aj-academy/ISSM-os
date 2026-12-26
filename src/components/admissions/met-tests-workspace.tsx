@@ -52,7 +52,7 @@ export function AdmissionsMetTestsWorkspace({
     <div className="space-y-4">
       <AdmissionsPageHeader
         title="MET tests"
-        description="Assessment test bank (separate from application forms). Publish a test, then use Send MET on an application. Prefer auto-scorable question types; SHORT_TEXT forces manual PENDING_REVIEW."
+        description="Publish a test, then send it from an application. Short-text answers need counsellor review."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button asChild size="sm" variant="outline">
@@ -60,7 +60,7 @@ export function AdmissionsMetTestsWorkspace({
             </Button>
             {canManage ? (
               <Button type="button" size="sm" onClick={() => setShowCreate((v) => !v)}>
-                {showCreate ? "Cancel" : "Create Test"}
+                {showCreate ? "Cancel" : "Create test"}
               </Button>
             ) : null}
           </div>
@@ -70,11 +70,11 @@ export function AdmissionsMetTestsWorkspace({
       {!MET_RUNNER_READY ? (
         <AdmissionsSectionCard
           title="Runner readiness"
-          description="MET test builder is available. Secure student runner (timer, token access, auto-submit) is not wired yet — do not fake attempts."
+          description="The MET test builder is available. Students cannot take these tests in the dedicated runner yet."
         >
           <p className="m-0 text-sm text-[var(--issm-muted)]">
-            Staff can still schedule assessments via the existing assessment attempt pipeline on an
-            application. The dedicated MET runner will attach to published tests when ready.
+            Staff can still schedule assessments from an application. The dedicated MET runner will
+            be available for published tests later.
           </p>
         </AdmissionsSectionCard>
       ) : null}

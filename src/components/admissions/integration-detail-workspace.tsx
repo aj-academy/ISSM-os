@@ -329,7 +329,7 @@ function ShikshaTestLeadForm({
           </select>
         </label>
         <label className="flex flex-col gap-1 text-xs text-[var(--issm-muted)]">
-          Mock fixture JSON
+          Sample test lead
           <textarea
             name="payloadJson"
             rows={8}
@@ -385,7 +385,7 @@ function ProgrammeMappingEditor({
         return (
           <AdmissionsSectionCard
             key={integration.id}
-            title={`Programme mapping — ${integration.display_name}`}
+            title={`Programme mapping: ${integration.display_name}`}
             description="Map vendor course / programme values to ISSM programmes."
           >
             {rows.length > 0 ? (
@@ -442,7 +442,7 @@ function ProgrammeMappingEditor({
                       </option>
                       {programmes.map((programme) => (
                         <option key={programme.id} value={programme.id}>
-                          {programme.code} — {programme.name}
+                          {programme.code} · {programme.name}
                         </option>
                       ))}
                     </select>
@@ -453,7 +453,7 @@ function ProgrammeMappingEditor({
                     <input
                       name="programmeId"
                       required
-                      placeholder="Programme UUID"
+                      placeholder="Select a programme"
                       className="h-9 rounded border border-[var(--issm-border)] px-2 text-sm text-[var(--issm-ink)]"
                     />
                   </label>
@@ -673,7 +673,7 @@ function AcknowledgementsPanel({
               <input
                 name="acknowledgementId"
                 required
-                placeholder="acknowledgement UUID"
+                placeholder="Acknowledgement reference"
                 className="h-9 rounded border border-[var(--issm-border)] px-2 text-sm text-[var(--issm-ink)]"
               />
             </label>
@@ -772,8 +772,8 @@ export function AdmissionsIntegrationDetailWorkspace({
 
   const connectionContent = !configured ? (
     <AdmissionsEmptyState
-      title="Database is not configured"
-      description="Connect Supabase before configuring this provider."
+      title="This page is unavailable"
+      description="This page cannot be loaded right now. Try again later or contact your administrator."
     />
   ) : (
     <div className="space-y-4">
@@ -820,7 +820,7 @@ export function AdmissionsIntegrationDetailWorkspace({
           </p>
           <p className="m-0 mt-2 text-sm text-[var(--issm-muted)]">
             Auth: X-ISSM-Lead-Key or Authorization Bearer (dedicated Shiksha key). Source is forced
-            to SHIKSHA. See docs/admissions-shiksha-lead-api.md.
+            to SHIKSHA. Ask ISSM support for the partner setup guide.
           </p>
         </AdmissionsSectionCard>
       ) : null}
@@ -834,7 +834,7 @@ export function AdmissionsIntegrationDetailWorkspace({
           </p>
           <p className="m-0 mt-2 text-sm text-[var(--issm-muted)]">
             Auth: X-ISSM-Lead-Key or Authorization Bearer. Source is forced to COLLEGEDUNIA.
-            See docs/admissions-collegedunia-lead-api.md.
+            Ask ISSM support for the partner setup guide.
           </p>
         </AdmissionsSectionCard>
       ) : null}
@@ -847,7 +847,7 @@ export function AdmissionsIntegrationDetailWorkspace({
         providerIntegrations.map((integration) => (
           <AdmissionsSectionCard
             key={integration.id}
-            title={`Field mapping — ${integration.display_name}`}
+            title={`Field mapping: ${integration.display_name}`}
             description="Match incoming questions to name, mobile, email, and programme."
           >
             <FieldMappingEditor
@@ -913,8 +913,7 @@ export function AdmissionsIntegrationDetailWorkspace({
             description="Confirms the API key is saved. Does not call Shiksha and does not create a partner lead."
           >
             <p className="m-0 text-sm text-[var(--issm-muted)]">
-              Partner contract remains PROPOSED. Use offline unit tests and QA synthetic posts after
-              the connection is enabled in QA only.
+              Partner contract is not confirmed yet. Keep this connection disabled until setup is approved.
             </p>
           </AdmissionsSectionCard>
           <ShikshaTestLeadForm integrations={providerIntegrations} canConfigure={canConfigure} />

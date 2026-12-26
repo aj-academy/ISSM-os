@@ -24,7 +24,7 @@ export default async function AdmissionsSharedCalendarPage() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Shared Admissions Calendar</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Unified schedule for MET assessments, personal interviews, counsellor discussions, and fee discussions with academic timetable conflict protection.
+          MET, interviews, counselling, and fee discussions.
         </p>
       </div>
       <SharedCalendarWorkspace

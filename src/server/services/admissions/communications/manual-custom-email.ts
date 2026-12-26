@@ -44,7 +44,7 @@ import { hasModuleAdminFor, isGlobalSuperAdminRole, type RoleCode } from "@/type
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -416,7 +416,7 @@ export async function queueManualCustomEmail(
     if (error.message?.includes("custom_subject") || error.code === "PGRST204") {
       throw new AppError(
         "VALIDATION_ERROR",
-        "Manual composer database columns are not applied yet. Review migration 20261111220000 before QA activation.",
+        "The email composer is not available yet. Contact your administrator.",
       );
     }
     logger.error("queueManualCustomEmail insert failed", { code: error.code });
@@ -579,7 +579,7 @@ export async function saveInstitutionEmailDraft(input: SaveEmailDraftInput) {
     if (error?.message?.includes("institution_email_drafts") || error?.code === "PGRST204") {
       throw new AppError(
         "VALIDATION_ERROR",
-        "Email draft table is not applied yet. Review migration 20261111220000 before QA activation.",
+        "Email drafts are not available yet. Contact your administrator.",
       );
     }
     logger.error("saveInstitutionEmailDraft failed", { code: error?.code ?? "NO_ROW" });

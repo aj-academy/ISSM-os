@@ -83,7 +83,7 @@ export default async function DataProtectionRetentionPage() {
     } catch (error) {
       loadError = isAppError(error)
         ? error.safeMessage
-        : "Retention governance could not be loaded. Apply the Phase 5A/5B migrations first.";
+        : "Retention could not be loaded. Try again or ask an administrator.";
     }
   }
 

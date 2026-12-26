@@ -82,7 +82,7 @@ export function SectionFacultyAllocationFields({
   if (!sectionId || !programmeId || !batchId || !semesterId) {
     return (
       <p className="text-[12px] text-[var(--issm-muted)]">
-        Save programme cohort, semester, and section details before allocating faculty.
+        Save programme batch, semester, and section details before allocating faculty.
       </p>
     );
   }
@@ -158,7 +158,7 @@ export function SectionFacultyAllocationFields({
               >
                 <div>
                   <p className="text-[12px] font-medium text-[var(--issm-ink)]">
-                    {row.code} — {row.name}
+                    {row.code} · {row.name}
                   </p>
                   <p className="text-[11px] text-[var(--issm-muted)]">
                     {row.facultyName

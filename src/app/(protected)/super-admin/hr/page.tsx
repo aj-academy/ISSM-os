@@ -13,7 +13,7 @@ export default async function GlobalSuperAdminHrPage() {
   let schemaStatus: Awaited<ReturnType<typeof listHrEmployees>>["status"] = "SCHEMA_NOT_APPLIED";
   let employees: Awaited<ReturnType<typeof listHrEmployees>>["employees"] = [];
   let schemaMessage =
-    "HR schema migration is prepared but not applied. DEMO ONLY / NOT PRODUCTION READY.";
+    "HR records are not available yet.";
   let initialAttendance: Awaited<ReturnType<typeof listHrAttendanceDashboard>> = {
     status: "SCHEMA_NOT_APPLIED",
     rows: [],
@@ -61,7 +61,7 @@ export default async function GlobalSuperAdminHrPage() {
       session={session}
       title="HR / Biometric"
       sidebarCurrent="hr"
-      description="Employee master and biometric CSV attendance import. eSSL Cloud API not connected — CSV import available."
+      description="Employee records and attendance CSV import."
     >
       <SuperAdminHrWorkspace
         schemaStatus={schemaStatus}

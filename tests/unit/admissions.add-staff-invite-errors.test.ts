@@ -45,7 +45,7 @@ describe("Add Staff invite error presentation", () => {
 
   it("uses simple staff-facing Add Staff copy without technical jargon", () => {
     const actions = read("src/server/actions/admissions.ts");
-    expect(workspace).toContain('title="Add Staff"');
+    expect(workspace).toContain('title="Add staff"');
     expect(workspace).toContain(
       "Enter the staff member's details and select their role. They will receive an email to set up their password.",
     );

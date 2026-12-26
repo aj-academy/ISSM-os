@@ -119,7 +119,7 @@ describe("Academics Production Handover — Phase 2 (Student), Phase 3 (Faculty)
   it("exposes full non-clipped Student Document status labels and hides Uploaded Files tab", () => {
     expect(ACADEMIC_COMPLIANCE_CHECKLIST_STATUS_LABELS.PENDING).toBe("Pending Review");
     expect(ACADEMIC_COMPLIANCE_CHECKLIST_STATUS_LABELS.REJECTED).toBe(
-      "Rejected – Resubmission Required",
+      "Rejected: resubmission required",
     );
     expect(ACADEMIC_COMPLIANCE_CHECKLIST_STATUS_LABELS.CORRECTION_REQUIRED).toBe(
       "Correction Required",

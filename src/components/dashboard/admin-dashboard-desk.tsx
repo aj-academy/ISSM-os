@@ -282,7 +282,7 @@ export function AdminDashboardDesk({
 
       <section className="space-y-2.5">
         <SectionHeader
-          title="Academics Command Center"
+          title="Overview"
           description="Live academic counts for the selected campus."
         />
         <AcademicsCommandKpiGrid>
@@ -308,7 +308,7 @@ export function AdminDashboardDesk({
             href="/academics/admin/students"
             icon="enrolments"
             tone="success"
-            hint="Students with academic placement"
+            hint="Students with a programme and batch"
           />
           <AcademicsCommandKpi
             label="Needs attention"
@@ -323,7 +323,7 @@ export function AdminDashboardDesk({
           <div className="pt-1" aria-live="polite">
             <AdmissionsProgressLoader
               label="Loading overview counts"
-              detail="Fetching academic KPIs…"
+              detail="Loading overview counts."
               tone="brand"
             />
           </div>

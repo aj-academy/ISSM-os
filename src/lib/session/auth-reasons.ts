@@ -14,12 +14,12 @@ export type AuthReasonCode = (typeof AUTH_REASON_CODES)[number];
 
 const MESSAGES: Record<AuthReasonCode, string> = {
   session_expired:
-    "Your session expired. Sign in again to return to your previous page. Recoverable drafts are restored after reauthorization when available.",
+    "Your session expired. Sign in again to return to your previous page. Saved drafts are restored after you sign in, when available.",
   signed_out: "You signed out successfully.",
   revoked:
     "This session is no longer valid. Sign in again. If the problem continues, contact an administrator.",
   network:
-    "We could not reach the authentication service. Check your connection and try again.",
+    "We could not reach the sign-in service. Check your connection and try again.",
   permission: "You do not have access to that page with your current account.",
 };
 

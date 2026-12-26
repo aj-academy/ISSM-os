@@ -231,8 +231,8 @@ export function AdmissionsCallsWorkspace({
   if (!configured) {
     return (
       <AdmissionsEmptyState
-        title="Database is not configured"
-        description="Connect Supabase before reviewing call activity."
+        title="This page is unavailable"
+        description="This page cannot be loaded right now. Try again later or contact your administrator."
       />
     );
   }
@@ -251,7 +251,7 @@ export function AdmissionsCallsWorkspace({
         leading={<AdmissionsBackButton fallbackHref="/admissions/dashboard" />}
         actions={
           <Button asChild size="sm">
-            <Link href="/admissions/leads">Lead Command Desk</Link>
+            <Link href="/admissions/leads">Lead Desk</Link>
           </Button>
         }
       />
@@ -545,12 +545,12 @@ export function AdmissionsCallsWorkspace({
                       page: 1,
                     })}
                   >
-                    Clear Filters
+                    Clear filters
                   </Link>
                 </Button>
               ) : (
                 <Button asChild size="sm" variant="outline">
-                  <Link href="/admissions/leads">Open Lead Command Desk</Link>
+                  <Link href="/admissions/leads">Open Lead Desk</Link>
                 </Button>
               )
             }

@@ -109,7 +109,7 @@ export function summarizePlatformAudit(input: {
         : `Changed campus status for ${target}.`;
     }
     default:
-      return `${auditActionLabel(input.action)} — ${target}.`;
+      return `${auditActionLabel(input.action)} · ${target}.`;
   }
 }
 

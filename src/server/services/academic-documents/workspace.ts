@@ -223,7 +223,7 @@ export async function loadDocumentsListPage(
     persistence: "NOT_CONFIGURED",
     items: [],
     total: 0,
-    message: "Documents is unavailable until Supabase is configured.",
+    message: "Documents cannot be shown right now. Try again later.",
   };
   let loadError: string | undefined;
 

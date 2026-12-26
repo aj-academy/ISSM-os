@@ -5,6 +5,7 @@
 
 import type { AdmissionLeadCrmEvent } from "@/server/services/admissions/crm-events";
 import { formatAdmissionDateTime } from "@/lib/admissions/display-datetime";
+import { staffDeliveryErrorText } from "@/lib/admissions/staff-delivery-error";
 import type { AdmissionLeadSourceAttributionView } from "@/lib/admissions/lead-source-catalogue";
 import {
   ADMISSION_CRM_TASK_STATUS_LABELS,
@@ -285,13 +286,13 @@ export function buildLeadActivityEntries({
         job.channel === "WHATSAPP" && (job.status === "SENT" || job.status === "DELIVERED")
           ? [
               job.status === "DELIVERED"
-                ? "Delivered — provider verified"
-                : "Sent — provider verified",
+                ? "Delivered. Confirmed by the provider"
+                : "Sent. Confirmed by the provider",
               job.custom_subject || null,
             ]
               .filter(Boolean)
               .join(" · ")
-          : job.custom_subject || job.last_error_message || undefined,
+          : job.custom_subject || staffDeliveryErrorText(job.last_error_category, job.last_error_message) || undefined,
       meta: formatAdmissionDateTime(job.delivered_at ?? job.sent_at ?? job.created_at, timeZone),
       tone:
         job.status === "FAILED"
@@ -329,5 +330,5 @@ export function formatLatestLeadActivityLabel(
   if (!entry?.time) return null;
   const when = formatAdmissionDateTime(entry.time, timeZone);
   if (!when || when === "—") return null;
-  return `Last activity: ${entry.title} — ${when}`;
+  return `Last activity: ${entry.title} · ${when}`;
 }

@@ -42,9 +42,6 @@ export default async function FacultyMenteesPage() {
       backFallbackHref={academicsPath("/academics/faculty")}
     >
       <div className="space-y-3">
-        <p className="text-sm text-[var(--issm-muted)]">
-          Students allocated to academic houses where you are the active mentor.
-        </p>
         <AcademicsDeskKpiChips
           items={[
             { key: "houses", label: "Houses", value: configured ? houseCount : null },
@@ -69,7 +66,7 @@ export default async function FacultyMenteesPage() {
             ))}
           </ul>
         ) : null}
-        {!configured ? <p className="text-muted-foreground">Database is not configured.</p> : null}
+        {!configured ? <p className="text-muted-foreground">This page cannot be loaded right now. Try again later or contact your administrator.</p> : null}
         {loadError ? <p className="text-destructive">{loadError}</p> : null}
         {configured && !loadError ? (
           <FacultyScopedStudentRosterTable

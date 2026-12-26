@@ -202,7 +202,7 @@ export function ApplicationStudentHandoverPanel({
           <ul className="space-y-1 text-sm text-red-700">
             {readiness.blockers.map((blocker) => (
               <li key={blocker.code}>
-                <span className="font-mono text-xs">{blocker.code}</span> — {blocker.message}
+                {blocker.message}
               </li>
             ))}
           </ul>

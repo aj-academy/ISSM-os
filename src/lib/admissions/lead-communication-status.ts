@@ -308,9 +308,9 @@ export function whatsAppStatusLabel(statusCode: LeadWhatsAppStatusCode | null | 
     case "WHATSAPP_SENT_MANUAL":
       return "Sent — manually confirmed";
     case "PROVIDER_DELIVERED":
-      return "Delivered — provider verified";
+      return "Delivered. Confirmed by the provider";
     case "PROVIDER_SENT":
-      return "Sent — provider verified";
+      return "Sent. Confirmed by the provider";
     case "ERROR":
       return "Logging or communication error";
     default:

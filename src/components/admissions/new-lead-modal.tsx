@@ -461,7 +461,7 @@ export function NewLeadModal({
                   <option value="">Undecided</option>
                   {programmes.map((programme) => (
                     <option key={programme.id} value={programme.id}>
-                      {programme.code} — {programme.name}
+                      {programme.code} · {programme.name}
                     </option>
                   ))}
                 </select>

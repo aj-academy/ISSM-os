@@ -10,7 +10,7 @@ export default async function GlobalSuperAdminOrganizationPage() {
   const session = await guardGlobalSuperAdminRoute();
   let initial: Awaited<ReturnType<typeof getOrganizationOverview>> = {
     purpose:
-      "Organization defines the operational structure of ISSM OS. Campuses determine where staff, students and campus-owned activity belong.",
+      "Campuses for this institution. Access is managed in Users.",
     campusVsUniversity: {
       campus: "Campus = operational/security boundary",
       awardingUniversity: "Awarding University = academic affiliation/award context",

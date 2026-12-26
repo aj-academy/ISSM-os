@@ -23,8 +23,8 @@ export default async function AdmissionsApplicationFormDetailPage({
       <>
         <ShellPageChrome pageTitle="Form" />
         <AdmissionsErrorState
-          title="Database is not configured"
-          description="Connect Supabase before editing forms."
+          title="This page is unavailable"
+          description="This page cannot be loaded right now. Try again later or contact your administrator."
         />
       </>
     );

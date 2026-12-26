@@ -18,7 +18,7 @@ import type { AdmissionOfferingAcademicMapping } from "@/types/admissions";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -144,7 +144,7 @@ export async function listBatchesForProgramme(
     .filter((row) => row.campus_id === campusId)
     .map((row) => ({
       id: row.id as string,
-      label: row.code ? `${row.code} — ${row.name}` : (row.name as string),
+      label: row.code ? `${row.code} · ${row.name}` : (row.name as string),
     }));
 }
 

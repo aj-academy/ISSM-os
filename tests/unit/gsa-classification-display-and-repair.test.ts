@@ -150,8 +150,8 @@ describe("Global Super Admin classification display & filtering contracts", () =
     expect(usersUi).toContain('aria-label="Campus"');
     expect(usersUi).toContain('<option value="ALL">All</option>');
     expect(usersUi).toContain("Both Campuses");
-    expect(usersUi).toContain("No Campus Assigned");
-    expect(usersUi).toContain("Clear Filters");
+    expect(usersUi).toContain("No campus assigned");
+    expect(usersUi).toContain("Clear filters");
     expect(usersPage).toContain("campus: first(params.campus)");
     expect(usersPage).toContain("campusFilter:");
     expect(platformAccess).toContain("const campusId: string | null = null;");

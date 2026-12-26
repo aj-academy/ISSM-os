@@ -45,7 +45,7 @@ export { ACADEMICS_STAFF_INVITE_ROLES, ACADEMICS_STAFF_INVITATION_MAIL_EVENT };
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -761,12 +761,12 @@ export async function listAcademicsTeam(): Promise<AcademicsTeamMember[]> {
     supabase.from("batches").select("id, academic_year_id, campus_id").eq("institution_id", institutionId).eq("campus_id", actorCampusId),
   ]);
   for (const row of programmes.data ?? []) {
-    options.programmes.set(row.id, `${row.code} — ${row.name}`);
+    options.programmes.set(row.id, `${row.code} · ${row.name}`);
   }
   for (const row of semesters.data ?? []) options.semesters.set(row.id, row.name);
   for (const row of sections.data ?? []) options.sections.set(row.id, row.name);
   for (const row of years.data ?? []) {
-    options.years.set(row.id, `${row.code} — ${row.name}`);
+    options.years.set(row.id, `${row.code} · ${row.name}`);
   }
   for (const row of batches.data ?? []) {
     options.batches.set(row.id, { yearId: row.academic_year_id });

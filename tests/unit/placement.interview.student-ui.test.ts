@@ -108,7 +108,7 @@ describe("placement student interview experience (Phase 8 Step 3)", () => {
     expect(workspace).toContain("INTERVIEW_CAPABLE_STAGE_TYPES");
     expect(workspace).toContain("Unable to load interview schedule");
     expect(workspace).toContain("Unable to load selection status");
-    expect(workspace).toContain("Database is not configured");
+    expect(workspace).toContain("This page is unavailable");
     expect(workspace).toContain("break-all");
     expect(workspace).toContain("w-full sm:w-auto");
     expect(workspace).toContain("min-w-0");

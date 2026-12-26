@@ -35,7 +35,7 @@ import { isGlobalSuperAdminRole, type RoleCode } from "@/types/roles";
 
 function requireConfigured() {
   if (!isPublicSupabaseConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Database is not configured.");
+    throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
   }
 }
 
@@ -124,7 +124,7 @@ export async function inviteAdmissionsStaff(input: unknown, requestedInstitution
   if (!isServiceRoleConfigured()) {
     throw new AppError(
       "INTERNAL_ERROR",
-      "Staff provisioning requires a configured development Supabase project.",
+      "Staff invitations are temporarily unavailable. Try again later or contact your administrator.",
     );
   }
 
@@ -256,7 +256,7 @@ export async function sendAdmissionsStaffPasswordReset(
   }
 
   if (!isServiceRoleConfigured()) {
-    throw new AppError("INTERNAL_ERROR", "Password reset requires a configured Supabase project.");
+    throw new AppError("INTERNAL_ERROR", "Password reset is temporarily unavailable. Please try again shortly.");
   }
 
   const service = createServiceRoleClient();
