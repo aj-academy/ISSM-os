@@ -83,6 +83,13 @@ describe("Notifications V1 API authorization & feature flag gates", () => {
   it("disables notification mutation & push subscribe endpoints when feature flags are OFF", async () => {
     process.env.ISSM_NOTIFICATIONS_ENABLED = "false";
     process.env.ISSM_WEB_PUSH_ENABLED = "false";
+    vi.resetModules();
+    vi.doMock("@/server/authz/require-user", () => ({
+      requireActiveUser: async () => {
+        const { AppError } = await import("@/lib/errors/app-error");
+        throw new AppError("UNAUTHENTICATED");
+      },
+    }));
 
     const subscribeRoute = await import("@/app/api/notifications/push/subscribe/route");
     const subRes = await subscribeRoute.POST(
@@ -99,8 +106,7 @@ describe("Notifications V1 API authorization & feature flag gates", () => {
 
     const listRoute = await import("@/app/api/notifications/route");
     const listRes = await listRoute.GET(new Request("https://issm.example/api/notifications"));
-    expect(listRes.status).toBe(200);
-    expect(await listRes.json()).toMatchObject({ enabled: false, items: [], unreadCount: 0 });
+    expect(listRes.status).toBe(401);
   });
 });
 

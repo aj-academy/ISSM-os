@@ -13,9 +13,14 @@ describe("Production performance optimization 2026-12-27", () => {
       inbox.indexOf("async function countOwnUnreadNotificationsExact"),
       inbox.indexOf("export async function countOwnUnreadNotifications"),
     );
+    expect(countFn).toContain("notifications_count_own_unread");
     expect(countFn).toContain('.is("expires_at", null)');
     expect(countFn).toContain('.gt("expires_at", input.nowIso)');
     expect(countFn).not.toContain("expires_at.is.null,expires_at.gt");
+    const unreadSql = read("supabase/migrations/20261227123000_notifications_count_own_unread_rpc.sql");
+    expect(unreadSql).toContain("security invoker");
+    expect(unreadSql).toContain("expires_at is null");
+    expect(unreadSql).toContain("from public, anon");
     const route = read("src/app/api/notifications/route.ts");
     expect(route).toContain("await requireActiveUser()");
   });
@@ -29,7 +34,10 @@ describe("Production performance optimization 2026-12-27", () => {
     expect(sql).toContain("from public, anon");
     expect(sql).toContain("grant execute on function public.command_center_list_filtered_leads");
     expect(sql).toContain("to authenticated");
+    expect(sql).toContain("p_after_created_at");
+    expect(sql).toContain("limit v_limit");
     expect(population).toContain("command_center_list_filtered_leads");
+    expect(population).toContain("p_after_created_at");
     expect(population).toContain("createAuthenticatedServerClient");
     expect(population).toContain('.range(from, to)');
     expect(population).not.toContain("createServiceRoleClient");

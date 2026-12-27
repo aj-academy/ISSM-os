@@ -6,8 +6,8 @@
 
 ## Implemented
 
-1. Notifications: unread badge counts split `expires_at IS NULL` and `expires_at > now()`. Inbox refresh still returns an accurate unread count. REAL/TEST RLS is unchanged. `/api/notifications` now requires an active session before reads.
-2. Command Center: `command_center_list_filtered_leads` returns the compact filtered lead population in one SECURITY INVOKER round-trip. Existing JS aggregation is unchanged so identical inputs keep identical metrics. OFFSET paging remains as a fallback until the RPC is applied.
+1. Notifications: unread badge counts use SECURITY INVOKER `notifications_count_own_unread`, with split `expires_at IS NULL` / `expires_at > now()` fallback. Inbox refresh still returns an accurate unread count. REAL/TEST RLS is unchanged. `/api/notifications` now requires an active session before reads.
+2. Command Center: `command_center_list_filtered_leads` returns the compact filtered lead set in 2,000-row keyset pages. Existing JS aggregation is unchanged so identical inputs keep identical metrics. OFFSET paging remains as a fallback until the RPC is applied.
 3. Follow-ups: `admissions_count_followup_work_queue_buckets` returns TODAY / OVERDUE / UPCOMING / COMPLETED in one pass. MY stays assignment-scoped. TEAM requires lead-ops manager.
 4. Academics: faculty SELECT policies keep the same predicates with InitPlan wrapping. `user_id_data_class_visible(user_id)` stays per row.
 5. Application defects: fee discussions no longer select `next_action_notes`. Blank and malformed UUIDs are rejected on desk, campus, and faculty-recipient entry points. Unauthenticated academics notification and dashboard JSON routes fail before table reads.
@@ -22,6 +22,7 @@
 | `20261227120000` | Command Center filtered lead RPC |
 | `20261227121000` | Follow-up work-queue bucket RPC |
 | `20261227122000` | Faculty SELECT InitPlan |
+| `20261227123000` | Unread notification count RPC |
 
 These files are intentionally absent from the Production allowlist until apply approval.
 

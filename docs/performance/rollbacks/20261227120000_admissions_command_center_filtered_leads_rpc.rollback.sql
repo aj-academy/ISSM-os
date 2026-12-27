@@ -3,5 +3,8 @@
 -- commit is reverted. Do not run against Production without approval.
 
 drop function if exists public.command_center_list_filtered_leads(
+  timestamptz, timestamptz, text[], text[], uuid[], uuid[], boolean, uuid[], uuid[], uuid[], boolean, integer, timestamptz, uuid
+);
+drop function if exists public.command_center_list_filtered_leads(
   timestamptz, timestamptz, text[], text[], uuid[], uuid[], boolean, uuid[], uuid[], uuid[], boolean
 );

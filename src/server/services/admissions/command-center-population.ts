@@ -260,33 +260,60 @@ function mapCommandCenterLeadRow(row: Record<string, unknown>): CommandCenterLea
   };
 }
 
+const COMMAND_CENTER_RPC_PAGE_SIZE = 2000;
+const COMMAND_CENTER_RPC_MAX_PAGES = 50;
+
 async function loadInstitutionLeadsViaRpc(
   pushdown?: LeadSqlPushdown,
 ): Promise<CommandCenterLeadRow[] | null> {
   const supabase = await createAuthenticatedServerClient();
-  const { data, error } = await supabase.rpc("command_center_list_filtered_leads", {
-    p_from: pushdown?.fromIso ?? null,
-    p_to: pushdown?.toIso ?? null,
-    p_lead_statuses: pushdown?.leadStatuses.length ? pushdown.leadStatuses : null,
-    p_sources: pushdown?.sources.length ? pushdown.sources : null,
-    p_vendor_ids: pushdown?.vendorIds.length ? pushdown.vendorIds : null,
-    p_counsellor_ids: pushdown?.counsellorIds.length ? pushdown.counsellorIds : null,
-    p_unassigned: Boolean(pushdown?.unassigned),
-    p_programme_ids: pushdown?.programmeIds.length ? pushdown.programmeIds : null,
-    p_programme_offering_ids: pushdown?.programmeOfferingIds?.length
-      ? pushdown.programmeOfferingIds
-      : null,
-    p_cycle_offering_ids: pushdown?.cycleOfferingIds ?? null,
-    p_cycle_filter_active: pushdown?.cycleOfferingIds != null,
-  });
-  if (error) {
-    if (isMissingCrmRpcError(error)) return null;
-    logger.error("Command Center filtered lead RPC failed", { code: error.code });
-    throw new AppError("INTERNAL_ERROR", "Admissions Dashboard filters could not be loaded.");
+  const rows: CommandCenterLeadRow[] = [];
+  let afterCreatedAt: string | null = null;
+  let afterId: string | null = null;
+
+  for (let page = 0; page < COMMAND_CENTER_RPC_MAX_PAGES; page += 1) {
+    const { data, error }: { data: unknown; error: { code?: string; message?: string } | null } =
+      await supabase.rpc("command_center_list_filtered_leads", {
+      p_from: pushdown?.fromIso ?? null,
+      p_to: pushdown?.toIso ?? null,
+      p_lead_statuses: pushdown?.leadStatuses.length ? pushdown.leadStatuses : null,
+      p_sources: pushdown?.sources.length ? pushdown.sources : null,
+      p_vendor_ids: pushdown?.vendorIds.length ? pushdown.vendorIds : null,
+      p_counsellor_ids: pushdown?.counsellorIds.length ? pushdown.counsellorIds : null,
+      p_unassigned: Boolean(pushdown?.unassigned),
+      p_programme_ids: pushdown?.programmeIds.length ? pushdown.programmeIds : null,
+      p_programme_offering_ids: pushdown?.programmeOfferingIds?.length
+        ? pushdown.programmeOfferingIds
+        : null,
+      p_cycle_offering_ids: pushdown?.cycleOfferingIds ?? null,
+      p_cycle_filter_active: pushdown?.cycleOfferingIds != null,
+      p_limit: COMMAND_CENTER_RPC_PAGE_SIZE,
+      p_after_created_at: afterCreatedAt,
+      p_after_id: afterId,
+      });
+    if (error) {
+      if (page === 0 && isMissingCrmRpcError(error)) return null;
+      logger.error("Command Center filtered lead RPC failed", { code: error.code });
+      throw new AppError("INTERNAL_ERROR", "Admissions Dashboard filters could not be loaded.");
+    }
+    const payload: unknown = typeof data === "string" ? JSON.parse(data) : data;
+    const batch: CommandCenterLeadRow[] = (Array.isArray(payload) ? payload : []).map((row) =>
+      mapCommandCenterLeadRow(row as Record<string, unknown>),
+    );
+    rows.push(...batch);
+    if (batch.length < COMMAND_CENTER_RPC_PAGE_SIZE) {
+      return rows;
+    }
+    const last: CommandCenterLeadRow | undefined = batch[batch.length - 1];
+    afterCreatedAt = last?.createdAt ?? null;
+    afterId = last?.id ?? null;
+    if (!afterCreatedAt || !afterId) {
+      return rows;
+    }
   }
-  const payload = typeof data === "string" ? JSON.parse(data) : data;
-  const rows = Array.isArray(payload) ? payload : [];
-  return rows.map((row) => mapCommandCenterLeadRow(row as Record<string, unknown>));
+
+  logger.error("Command Center filtered lead RPC exceeded page budget");
+  throw new AppError("INTERNAL_ERROR", "Admissions Dashboard filters could not be loaded.");
 }
 
 async function loadInstitutionLeads(

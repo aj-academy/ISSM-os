@@ -19,6 +19,7 @@ import {
 import { sanitizeNotificationText } from "@/server/services/notifications/sanitize-notification-text";
 import { enrichNewLeadNotificationBodies } from "@/server/services/notifications/enrich-new-lead-bodies";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
+import { isMissingCrmRpcError } from "@/server/services/admissions/crm-events";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient, isServiceRoleConfigured } from "@/server/db/service-role-client";
@@ -598,6 +599,23 @@ async function countOwnUnreadNotificationsExact(input: {
   fromIso?: string | null;
   toIso?: string | null;
 }): Promise<number> {
+  if (typeof input.supabase.rpc === "function") {
+    const { data, error } = await input.supabase.rpc("notifications_count_own_unread", {
+      p_from: input.fromIso ?? null,
+      p_to: input.toIso ?? null,
+      p_now: input.nowIso,
+    });
+    if (!error && data != null && Number.isFinite(Number(data))) {
+      return Number(data);
+    }
+    if (error && !isMissingCrmRpcError(error)) {
+      logger.error("Failed to count unread notifications", {
+        code: error.code ?? "UNKNOWN",
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+  }
+
   const applyWindow = <T extends { gte: (column: string, value: string) => T; lte: (column: string, value: string) => T }>(
     query: T,
   ): T => {

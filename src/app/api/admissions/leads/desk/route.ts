@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { isUuid } from "@/lib/ids/uuid";
 import { logger } from "@/lib/logger/logger";
-import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
+import { requireAdmissionsUser } from "@/server/authz/admissions";
 import { loadLeadWorkspaceDeskData } from "@/server/services/admissions/lead-workspace-desk";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ const NO_STORE_HEADERS = { "Cache-Control": "no-store, private" };
  */
 export async function GET(request: Request) {
   try {
-    const ctx = await guardAdmissionsStaffRoute();
+    const ctx = await requireAdmissionsUser();
     const url = new URL(request.url);
     const leadId = (url.searchParams.get("leadId") ?? "").trim();
     if (!leadId) {
@@ -51,7 +51,13 @@ export async function GET(request: Request) {
       logger.error("Lead Desk desk API failed");
     }
     const status =
-      safe.code === "UNAUTHENTICATED" ? 401 : safe.code === "FORBIDDEN" ? 403 : 500;
+      safe.code === "UNAUTHENTICATED"
+        ? 401
+        : safe.code === "FORBIDDEN"
+          ? 403
+          : safe.code === "VALIDATION_ERROR"
+            ? 400
+            : 500;
     return NextResponse.json(
       { ok: false as const, message: safe.message, data: null },
       { status, headers: NO_STORE_HEADERS },
