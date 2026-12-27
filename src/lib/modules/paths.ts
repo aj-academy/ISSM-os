@@ -128,7 +128,9 @@ export function safeReturnPath(value: string | null | undefined) {
     isModuleLoginPath(pathname) ||
     isVendorPublicPath(pathname) ||
     pathname === "/forgot-password" ||
-    pathname === "/reset-password"
+    pathname === "/reset-password" ||
+    pathname === "/student/login" ||
+    pathname === "/academics/student/login"
   ) {
     return "";
   }

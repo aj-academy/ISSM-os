@@ -39,15 +39,19 @@ export async function getStudentDashboard(): Promise<StudentDashboardDto> {
     throw new AppError("INTERNAL_ERROR");
   }
   if (!profile) {
-    void todaysClassesPromise.catch(() => undefined);
     void academicOpsPromise.catch(() => undefined);
+    const todaysMetric = await todaysClassesPromise.catch(() => emptyTodaysClasses());
     return {
       studentName: session.user.full_name,
       registerNumber: "",
       profileStatus: session.user.status,
       currentAcademicPlacement: null,
       previousEnrolmentCount: 0,
-      todaysClasses: emptyTodaysClasses(),
+      todaysClasses: {
+        timezoneConfigured: todaysMetric.timezoneConfigured,
+        count: todaysMetric.timezoneConfigured ? 0 : null,
+        classes: [],
+      },
       academicOps: emptyAcademicOpsSnapshot(),
     };
   }
