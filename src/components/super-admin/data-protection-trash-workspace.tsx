@@ -254,6 +254,7 @@ export function DataProtectionTrashWorkspace({
         </p>
       ) : null}
 
+      {loadError ? null : (
       <DataProtectionSummaryStrip
         ariaLabel="Trash overview"
         items={[
@@ -264,7 +265,10 @@ export function DataProtectionTrashWorkspace({
           { label: "Conflicts", value: summary.conflicts },
         ]}
       />
+      )}
 
+      {loadError ? null : (
+      <>
       <div className="flex flex-col gap-3 rounded-[12px] border border-[var(--issm-line)] bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Module coverage">
           {(["ALL", "ADMISSIONS"] as const).map((module) => {
@@ -319,7 +323,7 @@ export function DataProtectionTrashWorkspace({
         </div>
       </DataProtectionToolbar>
 
-      {initial.items.length === 0 ? (
+      {loadError ? null : initial.items.length === 0 ? (
         <DataProtectionEmptyState
           icon={
             trashTrulyEmpty ? (
@@ -433,6 +437,8 @@ export function DataProtectionTrashWorkspace({
         pending={pending}
         onPageChange={(nextPage) => updateParams({ page: String(nextPage) })}
       />
+      </>
+      )}
 
       {filtersOpen ? (
         <AcademicDialog

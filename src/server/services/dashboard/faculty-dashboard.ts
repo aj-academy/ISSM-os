@@ -101,7 +101,8 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
     try {
       campusId = await resolveActorCampusIdForSession(session);
     } catch {
-      return emptyFacultyDashboard();
+      const todaysClasses = await loadOwnFacultyTodaysClassesMetric(session.user.institution_id);
+      return { ...emptyFacultyDashboard(), todaysClasses };
     }
   }
   const supabase = await createAuthenticatedServerClient();
@@ -114,7 +115,8 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
     loadFacultyInterviews(supabase, session.user.institution_id),
   ]);
   if (!profile) {
-    return { ...emptyFacultyDashboard(), ...assigned };
+    const todaysClasses = await loadOwnFacultyTodaysClassesMetric(session.user.institution_id);
+    return { ...emptyFacultyDashboard(), ...assigned, todaysClasses };
   }
 
   let classesQuery = supabase
@@ -146,9 +148,9 @@ export async function getFacultyDashboard(): Promise<FacultyDashboardDto> {
 
   const rows = classes ?? [];
   if (rows.length === 0) {
-    void todaysClassesPromise.catch(() => undefined);
     void academicOpsPromise.catch(() => undefined);
-    return { ...emptyFacultyDashboard(), ...assigned };
+    const todaysClasses = await todaysClassesPromise.catch(() => emptyTodaysClasses());
+    return { ...emptyFacultyDashboard(), ...assigned, todaysClasses };
   }
 
   const scopeOrFilter = assignmentScopeOrFilter(rows);

@@ -317,6 +317,36 @@ async function countLeadsInRange(
 ): Promise<number | null> {
   try {
     const { supabase: authenticated } = await requireLeadReadSession(actorUserId);
+
+    // Prefer the same service-role indexed head count used by stock Lead Desk KPIs.
+    // The SECURITY DEFINER range RPC re-evaluates operational_scope_visible per row
+    // and has hit statement timeout (~8–9s) on Production dashboards.
+    if (isServiceRoleConfigured()) {
+      const access = await loadServiceLeadReadAccess(institutionId, actorUserId);
+      if (access.empty) return 0;
+      let query = access.supabase
+        .from("admission_leads")
+        .select("id", { count: "exact", head: true })
+        .eq("institution_id", institutionId)
+        .is("deleted_at", null)
+        .gte("created_at", fromIso)
+        .lte("created_at", toIso);
+      if (counsellorLeadOwnerId) {
+        query = query.eq("assigned_to_user_id", counsellorLeadOwnerId);
+      } else if (canViewUnassignedLeads === false) {
+        query = query.not("assigned_to_user_id", "is", null);
+      }
+      query = applyLeadReadAccess(query, access);
+      const { count, error } = await query;
+      if (!error) return count ?? 0;
+      logger.warn("Dashboard lead count failed", {
+        ...describePostgrestError(error, "Failed to count leads in range"),
+        fromIso,
+        toIso,
+      });
+      return null;
+    }
+
     const rpcResult = await authenticated.rpc("count_admission_leads_created_in_range", {
       p_institution_id: institutionId,
       p_from: fromIso,
@@ -338,11 +368,7 @@ async function countLeadsInRange(
       return null;
     }
 
-    const access = isServiceRoleConfigured()
-      ? await loadServiceLeadReadAccess(institutionId, actorUserId)
-      : null;
-    if (access?.empty) return 0;
-    let query = (access?.supabase ?? authenticated)
+    let query = authenticated
       .from("admission_leads")
       .select("id", { count: "exact", head: true })
       .eq("institution_id", institutionId)
@@ -354,7 +380,6 @@ async function countLeadsInRange(
     } else if (canViewUnassignedLeads === false) {
       query = query.not("assigned_to_user_id", "is", null);
     }
-    if (access) query = applyLeadReadAccess(query, access);
     const { count, error } = await query;
     if (!error) return count ?? 0;
     logger.warn("Dashboard lead count failed", {

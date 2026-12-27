@@ -94,6 +94,8 @@ const nextConfig: NextConfig = {
         permanent: false,
       },
       { source: "/faculty/:path*", destination: "/academics/faculty/:path*", permanent: false },
+      { source: "/student/login", destination: "/academics/login", permanent: false },
+      { source: "/academics/student/login", destination: "/academics/login", permanent: false },
       { source: "/student", destination: "/academics/student", permanent: false },
       { source: "/student/:path*", destination: "/academics/student/:path*", permanent: false },
     ];
