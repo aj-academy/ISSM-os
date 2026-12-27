@@ -43,6 +43,7 @@ import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { requireAdmissionsReportsViewer } from "@/server/authz/admissions";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
+import { isMissingCrmRpcError } from "@/server/services/admissions/crm-events";
 import {
   applyApplicationOwnerFilter,
   resolveApplicationListOwnerFilter,
@@ -238,10 +239,63 @@ type LeadSqlPushdown = {
   programmeOfferingIds: string[] | null;
 };
 
+function mapCommandCenterLeadRow(row: Record<string, unknown>): CommandCenterLeadRow {
+  return {
+    id: String(row.id),
+    status: String(row.status),
+    source: String(row.source ?? ""),
+    primarySourceId: (row.primary_source_id as string | null) ?? (row.primarySourceId as string | null) ?? null,
+    assignedToUserId:
+      (row.assigned_to_user_id as string | null) ?? (row.assignedToUserId as string | null) ?? null,
+    programmeId: (row.programme_id as string | null) ?? (row.programmeId as string | null) ?? null,
+    offeringId:
+      (row.admission_program_offering_id as string | null) ?? (row.offeringId as string | null) ?? null,
+    createdAt: String(row.created_at ?? row.createdAt ?? ""),
+    convertedApplicationId:
+      (row.converted_application_id as string | null) ??
+      (row.convertedApplicationId as string | null) ??
+      null,
+    nextFollowUpAt:
+      (row.next_follow_up_at as string | null) ?? (row.nextFollowUpAt as string | null) ?? null,
+  };
+}
+
+async function loadInstitutionLeadsViaRpc(
+  pushdown?: LeadSqlPushdown,
+): Promise<CommandCenterLeadRow[] | null> {
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("command_center_list_filtered_leads", {
+    p_from: pushdown?.fromIso ?? null,
+    p_to: pushdown?.toIso ?? null,
+    p_lead_statuses: pushdown?.leadStatuses.length ? pushdown.leadStatuses : null,
+    p_sources: pushdown?.sources.length ? pushdown.sources : null,
+    p_vendor_ids: pushdown?.vendorIds.length ? pushdown.vendorIds : null,
+    p_counsellor_ids: pushdown?.counsellorIds.length ? pushdown.counsellorIds : null,
+    p_unassigned: Boolean(pushdown?.unassigned),
+    p_programme_ids: pushdown?.programmeIds.length ? pushdown.programmeIds : null,
+    p_programme_offering_ids: pushdown?.programmeOfferingIds?.length
+      ? pushdown.programmeOfferingIds
+      : null,
+    p_cycle_offering_ids: pushdown?.cycleOfferingIds ?? null,
+    p_cycle_filter_active: pushdown?.cycleOfferingIds != null,
+  });
+  if (error) {
+    if (isMissingCrmRpcError(error)) return null;
+    logger.error("Command Center filtered lead RPC failed", { code: error.code });
+    throw new AppError("INTERNAL_ERROR", "Admissions Dashboard filters could not be loaded.");
+  }
+  const payload = typeof data === "string" ? JSON.parse(data) : data;
+  const rows = Array.isArray(payload) ? payload : [];
+  return rows.map((row) => mapCommandCenterLeadRow(row as Record<string, unknown>));
+}
+
 async function loadInstitutionLeads(
   institutionId: string,
   pushdown?: LeadSqlPushdown,
 ): Promise<CommandCenterLeadRow[]> {
+  const rpcRows = await loadInstitutionLeadsViaRpc(pushdown);
+  if (rpcRows) return rpcRows;
+
   const supabase = await createAuthenticatedServerClient();
   const select =
     "id, status, source, primary_source_id, assigned_to_user_id, programme_id, admission_program_offering_id, created_at, converted_application_id, next_follow_up_at";
@@ -294,18 +348,7 @@ async function loadInstitutionLeads(
           return { rows: [], error: { code: error.code, message: error.message } };
         }
         return {
-          rows: (data ?? []).map((row: Record<string, unknown>) => ({
-            id: String(row.id),
-            status: String(row.status),
-            source: String(row.source ?? ""),
-            primarySourceId: (row.primary_source_id as string | null) ?? null,
-            assignedToUserId: (row.assigned_to_user_id as string | null) ?? null,
-            programmeId: (row.programme_id as string | null) ?? null,
-            offeringId: (row.admission_program_offering_id as string | null) ?? null,
-            createdAt: String(row.created_at),
-            convertedApplicationId: (row.converted_application_id as string | null) ?? null,
-            nextFollowUpAt: (row.next_follow_up_at as string | null) ?? null,
-          })),
+          rows: (data ?? []).map((row: Record<string, unknown>) => mapCommandCenterLeadRow(row)),
         };
       },
       { pageSize: PAGE_SIZE },

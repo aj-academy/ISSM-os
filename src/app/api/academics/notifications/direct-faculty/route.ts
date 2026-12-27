@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { toSafeClientError } from "@/lib/errors/app-error";
+import { requireActiveUser } from "@/server/authz/require-user";
 import {
   listSentDirectFacultyNotifications,
   sendDirectFacultyNotification,
@@ -9,6 +10,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
+    await requireActiveUser();
     const { searchParams } = new URL(request.url);
     const rawLimit = Number(searchParams.get("limit") ?? 25);
     const history = await listSentDirectFacultyNotifications(rawLimit);
@@ -24,6 +26,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    await requireActiveUser();
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body || typeof body !== "object") {
       return NextResponse.json(

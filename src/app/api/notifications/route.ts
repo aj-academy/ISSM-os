@@ -6,6 +6,7 @@ import {
   parseNotificationSourceCode,
 } from "@/lib/notifications/notification-filters";
 import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
+import { requireActiveUser } from "@/server/authz/require-user";
 import { countOwnUnreadNotifications, listOwnNotificationsPaginated } from "@/server/services/notifications/v1-inbox";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
     );
   }
   try {
+    await requireActiveUser();
     const url = new URL(request.url);
     if (url.searchParams.get("view") === "count") {
       const counted = await countOwnUnreadNotifications();

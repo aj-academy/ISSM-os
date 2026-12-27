@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { toSafeClientError } from "@/lib/errors/app-error";
+import { isUuid } from "@/lib/ids/uuid";
 import { logger } from "@/lib/logger/logger";
 import { guardAdmissionsStaffRoute } from "@/server/authz/admissions";
 import { loadLeadWorkspaceDeskData } from "@/server/services/admissions/lead-workspace-desk";
@@ -20,6 +21,12 @@ export async function GET(request: Request) {
     if (!leadId) {
       return NextResponse.json(
         { ok: false as const, message: "leadId is required.", data: null },
+        { status: 400, headers: NO_STORE_HEADERS },
+      );
+    }
+    if (!isUuid(leadId)) {
+      return NextResponse.json(
+        { ok: false as const, message: "Select a valid lead.", data: null },
         { status: 400, headers: NO_STORE_HEADERS },
       );
     }

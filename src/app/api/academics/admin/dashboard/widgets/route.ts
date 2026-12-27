@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
-import { toSafeClientError } from "@/lib/errors/app-error";
+import { AppError, toSafeClientError } from "@/lib/errors/app-error";
+import { parseUuid } from "@/lib/ids/uuid";
 import { logger } from "@/lib/logger/logger";
+import { requireActiveUser } from "@/server/authz/require-user";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +15,15 @@ const NO_STORE = { "Cache-Control": "no-store, private" };
 export async function POST(request: Request) {
   const receivedAt = Date.now();
   try {
+    await requireActiveUser();
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    if (
+      body.expectedCampusId !== undefined &&
+      body.expectedCampusId !== null &&
+      !parseUuid(body.expectedCampusId)
+    ) {
+      throw new AppError("VALIDATION_ERROR", "Select a valid campus.");
+    }
     const debugTiming = body.debugTiming === true;
     const { getSuperAdminDashboardWidgets } = await import(
       "@/server/services/dashboard/super-admin-dashboard"

@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { parseUuid } from "@/lib/ids/uuid";
 import { logger } from "@/lib/logger/logger";
 import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-soft-desk-campus-scope";
 import { requireAcademicAdmin } from "@/server/authz/require-user";
@@ -284,9 +285,8 @@ export async function getSuperAdminDashboardOverview(
   const session = await requireAcademicAdmin();
   const authMs = Date.now() - tAuth;
   const expectedCampus =
-    typeof options?.expectedCampusId === "string" &&
-    /^[0-9a-f-]{36}$/i.test(options.expectedCampusId)
-      ? options.expectedCampusId
+    typeof options?.expectedCampusId === "string" && parseUuid(options.expectedCampusId)
+      ? parseUuid(options.expectedCampusId)
       : null;
   if (expectedCampus) {
     await assertExpectedSoftDeskCampusScope(session, expectedCampus);
@@ -594,9 +594,8 @@ export async function getSuperAdminDashboardWidgets(
   }
   const session = await requireAcademicAdmin();
   const expectedCampus =
-    typeof options?.expectedCampusId === "string" &&
-    /^[0-9a-f-]{36}$/i.test(options.expectedCampusId)
-      ? options.expectedCampusId
+    typeof options?.expectedCampusId === "string" && parseUuid(options.expectedCampusId)
+      ? parseUuid(options.expectedCampusId)
       : null;
   if (expectedCampus) {
     await assertExpectedSoftDeskCampusScope(session, expectedCampus);
