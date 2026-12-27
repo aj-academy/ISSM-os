@@ -262,11 +262,11 @@ describe("Production lead read authorization", () => {
     expect(service.from).not.toHaveBeenCalledWith("admission_leads");
   });
 
-  it("does not retry Dashboard RPC permission errors through service role", async () => {
-    vi.mocked(authenticated.rpc).mockResolvedValueOnce({
-      data: null, error: { code: "42501", message: "Forbidden" },
+  it("does not count Dashboard leads when lead-read authorization fails", async () => {
+    policy.is_admissions_leads_reader = false;
+    await expect(loadDashboardPrimaryIntelligence(dashboardInput)).resolves.toMatchObject({
+      periodActivity: { newLeads: null },
     });
-    expect((await loadDashboardPrimaryIntelligence(dashboardInput)).periodActivity.newLeads).toBeNull();
     expect(service.from).not.toHaveBeenCalledWith("admission_leads");
   });
 
@@ -301,22 +301,21 @@ describe("Production lead read authorization", () => {
   });
 
   it("uses scoped exact counts on missing Dashboard RPC and authenticated communication health", async () => {
-    vi.mocked(authenticated.rpc).mockResolvedValueOnce({
-      data: null, error: { code: "42883", message: "Function does not exist" },
-    });
     const result = await loadDashboardPrimaryIntelligence({ ...dashboardInput, includeCommunicationHealth: true });
     expect(result.periodActivity.newLeads).toBe(4);
     expect(result.communicationHealth?.emailJobsPending).toBe(1);
     expect(authenticated.from).toHaveBeenCalledWith("admission_communication_jobs");
+    expect(service.from).toHaveBeenCalledWith("admission_leads");
     expect(service.from).not.toHaveBeenCalledWith("admission_communication_jobs");
   });
 
-  it("does not launch a second lead count query on Dashboard RPC statement timeout", async () => {
-    vi.mocked(authenticated.rpc).mockResolvedValueOnce({
-      data: null, error: { code: "57014", message: "Statement timeout" },
-    });
+  it("keeps Dashboard period lead counts available without the range RPC", async () => {
     const result = await loadDashboardPrimaryIntelligence({ ...dashboardInput, includeCommunicationHealth: true });
-    expect(result.periodActivity.newLeads).toBeNull();
-    expect(service.from).not.toHaveBeenCalledWith("admission_leads");
+    expect(result.periodActivity.newLeads).toBe(4);
+    expect(service.from).toHaveBeenCalledWith("admission_leads");
+    expect(authenticated.rpc).not.toHaveBeenCalledWith(
+      "count_admission_leads_created_in_range",
+      expect.anything(),
+    );
   });
 });
