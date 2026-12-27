@@ -12,6 +12,7 @@ import {
   type SentDirectFacultyNotification,
   type SentDirectFacultyRecipientStatus,
 } from "@/lib/notifications/direct-faculty";
+import { isUuid } from "@/lib/ids/uuid";
 import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
@@ -62,9 +63,12 @@ export async function listAuthorizedDirectFacultyRecipients(
     return [];
   }
   await requireDirectFacultySender();
+  if (campusId != null && campusId !== "" && !isUuid(campusId)) {
+    throw new AppError("VALIDATION_ERROR", "Invalid campus filter.");
+  }
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase.rpc("list_authorized_direct_faculty_recipients", {
-    p_campus_id: campusId ?? null,
+    p_campus_id: campusId && isUuid(campusId) ? campusId : null,
   });
   if (error) {
     logger.warn("Direct faculty recipient directory failed", { code: error.code });

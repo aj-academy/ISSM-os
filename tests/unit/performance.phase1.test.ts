@@ -74,12 +74,14 @@ describe("Performance Phase 1 — query shape regressions", () => {
     const crm = read("src/server/services/admissions/crm-tasks.ts");
     const workQueue = read("src/server/services/admissions/work-queue.ts");
     expect(followups).toContain("countFollowupsForWorkQueue");
+    expect(followups).toContain("countFollowupWorkQueueBuckets");
+    expect(followups).toContain("admissions_count_followup_work_queue_buckets");
     expect(followups).toMatch(/count:\s*["']exact["']/);
     expect(followups).toMatch(/head:\s*true/);
     expect(crm).toContain("countCrmTasksForWorkQueue");
     expect(crm).toMatch(/count:\s*["']exact["']/);
     expect(crm).toMatch(/head:\s*true/);
-    expect(workQueue).toContain("countFollowupsForWorkQueue");
+    expect(workQueue).toContain("countFollowupWorkQueueBuckets");
     expect(workQueue).toContain("countCrmTasksForWorkQueue");
   });
 

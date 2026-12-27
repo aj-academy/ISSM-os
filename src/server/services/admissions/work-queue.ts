@@ -16,7 +16,7 @@ import {
   listCrmTasksForWorkQueue,
 } from "@/server/services/admissions/crm-tasks";
 import {
-  countFollowupsForWorkQueue,
+  countFollowupWorkQueueBuckets,
   listFollowups,
 } from "@/server/services/admissions/lead-followups";
 import {
@@ -248,22 +248,30 @@ export async function getWorkQueueCounts(
   const includeTasks = activityType === "ALL" || activityType === "TASK";
   const buckets = ["TODAY", "OVERDUE", "UPCOMING", "COMPLETED"] as const;
 
-  async function countBucket(bucket: (typeof buckets)[number]) {
-    const query = { scope, bucket, ...filters };
-    const [followupCount, taskCount] = await Promise.all([
-      includeFollowups ? countFollowupsForWorkQueue(query, leadIds) : Promise.resolve(0),
-      includeTasks ? countCrmTasksForWorkQueue(query, leadIds) : Promise.resolve(0),
-    ]);
-    return followupCount + taskCount;
+  const followupCounts = includeFollowups
+    ? await countFollowupWorkQueueBuckets(
+        {
+          scope,
+          counsellorId: filters.counsellorId,
+          programmeId: filters.programmeId,
+          date: filters.date,
+        },
+        leadIds,
+      )
+    : { TODAY: 0, OVERDUE: 0, UPCOMING: 0, COMPLETED: 0 };
+
+  async function countTaskBucket(bucket: (typeof buckets)[number]) {
+    if (!includeTasks) return 0;
+    return countCrmTasksForWorkQueue({ scope, bucket, ...filters }, leadIds);
   }
 
-  const [today, overdue, upcoming, completed] = await Promise.all(
-    buckets.map((bucket) => countBucket(bucket)),
+  const [todayTasks, overdueTasks, upcomingTasks, completedTasks] = await Promise.all(
+    buckets.map((bucket) => countTaskBucket(bucket)),
   );
   return {
-    TODAY: today,
-    OVERDUE: overdue,
-    UPCOMING: upcoming,
-    COMPLETED: completed,
+    TODAY: followupCounts.TODAY + todayTasks,
+    OVERDUE: followupCounts.OVERDUE + overdueTasks,
+    UPCOMING: followupCounts.UPCOMING + upcomingTasks,
+    COMPLETED: followupCounts.COMPLETED + completedTasks,
   };
 }

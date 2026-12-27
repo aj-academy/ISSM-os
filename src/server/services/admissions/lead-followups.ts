@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { parseUuid } from "@/lib/ids/uuid";
 import { logger } from "@/lib/logger/logger";
 import {
   admissionLeadFollowupCancelSchema,
@@ -662,7 +663,115 @@ export async function listFollowups(input: unknown, leadIds?: string[] | null) {
 const FOLLOWUP_WORK_QUEUE_COUNT_SELECT =
   "id, admission_leads!admission_lead_followups_lead_id_fkey!inner ( assigned_to_user_id, programme_id, deleted_at )";
 
+export type FollowupWorkQueueBucketCounts = {
+  TODAY: number;
+  OVERDUE: number;
+  UPCOMING: number;
+  COMPLETED: number;
+};
+
+function emptyFollowupBuckets(): FollowupWorkQueueBucketCounts {
+  return { TODAY: 0, OVERDUE: 0, UPCOMING: 0, COMPLETED: 0 };
+}
+
+function parseFollowupBucketPayload(data: unknown): FollowupWorkQueueBucketCounts | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const row = data as Record<string, unknown>;
+  const read = (key: keyof FollowupWorkQueueBucketCounts) => {
+    const value = Number(row[key] ?? 0);
+    return Number.isFinite(value) ? value : 0;
+  };
+  return {
+    TODAY: read("TODAY"),
+    OVERDUE: read("OVERDUE"),
+    UPCOMING: read("UPCOMING"),
+    COMPLETED: read("COMPLETED"),
+  };
+}
+
+export async function countFollowupWorkQueueBuckets(
+  input: {
+    scope: "MY" | "TEAM";
+    counsellorId?: string;
+    programmeId?: string;
+    date?: string;
+  },
+  leadIds?: string[] | null,
+): Promise<FollowupWorkQueueBucketCounts> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  if (input.scope === "TEAM" && !ctx.canManageLeadOps) {
+    throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
+  }
+  if (leadIds && leadIds.length === 0) return emptyFollowupBuckets();
+
+  const now = new Date();
+  const targetDay = input.date ? new Date(input.date) : now;
+  const todayStart = startOfUtcDay(targetDay).toISOString();
+  const todayEnd = endOfUtcDay(targetDay).toISOString();
+  const counsellorId = input.counsellorId ? parseUuid(input.counsellorId) : null;
+  const programmeId = input.programmeId ? parseUuid(input.programmeId) : null;
+  if (input.counsellorId && !counsellorId) {
+    throw new AppError("VALIDATION_ERROR", "Select a valid counsellor.");
+  }
+  if (input.programmeId && !programmeId) {
+    throw new AppError("VALIDATION_ERROR", "Select a valid programme.");
+  }
+  const supabase = await createAuthenticatedServerClient();
+  const { data, error } = await supabase.rpc("admissions_count_followup_work_queue_buckets", {
+    p_scope: input.scope,
+    p_counsellor_id: counsellorId,
+    p_programme_id: programmeId,
+    p_now: now.toISOString(),
+    p_today_start: todayStart,
+    p_today_end: todayEnd,
+    p_lead_ids: leadIds && leadIds.length > 0 ? [...new Set(leadIds)] : null,
+  });
+  if (!error) {
+    const payload = typeof data === "string" ? JSON.parse(data) : data;
+    const parsed = parseFollowupBucketPayload(payload);
+    if (parsed) return parsed;
+  }
+  if (error && !isMissingCrmRpcError(error)) {
+    logger.error("Admissions follow-up work-queue bucket RPC failed", { code: error.code ?? "UNKNOWN" });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const buckets = ["TODAY", "OVERDUE", "UPCOMING", "COMPLETED"] as const;
+  const counts = emptyFollowupBuckets();
+  for (const bucket of buckets) {
+    counts[bucket] = await countFollowupsForWorkQueueLegacy(
+      { ...input, bucket },
+      leadIds,
+    );
+  }
+  return counts;
+}
+
 export async function countFollowupsForWorkQueue(input: unknown, leadIds?: string[] | null): Promise<number> {
+  requireConfigured();
+  const ctx = await requireAdmissionsUser();
+  const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
+  if (query.scope === "TEAM" && !ctx.canManageLeadOps) {
+    throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
+  }
+  if (leadIds && leadIds.length === 0) return 0;
+  const buckets = await countFollowupWorkQueueBuckets(
+    {
+      scope: query.scope,
+      counsellorId: query.counsellorId,
+      programmeId: query.programmeId,
+      date: query.date,
+    },
+    leadIds,
+  );
+  return buckets[query.bucket] ?? 0;
+}
+
+async function countFollowupsForWorkQueueLegacy(
+  input: unknown,
+  leadIds?: string[] | null,
+): Promise<number> {
   requireConfigured();
   const ctx = await requireAdmissionsUser();
   const query = parseOrThrow(admissionWorkQueueQuerySchema, input);
@@ -727,17 +836,5 @@ export async function getFollowupWorkQueueCounts(scope: "MY" | "TEAM", counsello
   if (scope === "TEAM" && !ctx.canManageLeadOps) {
     throw new AppError("FORBIDDEN", "You do not have permission to view team work.");
   }
-  const base = counsellorId ? { scope, counsellorId } : { scope };
-  const [today, overdue, upcoming, completed] = await Promise.all([
-    countFollowupsForWorkQueue({ ...base, bucket: "TODAY" }),
-    countFollowupsForWorkQueue({ ...base, bucket: "OVERDUE" }),
-    countFollowupsForWorkQueue({ ...base, bucket: "UPCOMING" }),
-    countFollowupsForWorkQueue({ ...base, bucket: "COMPLETED" }),
-  ]);
-  return {
-    TODAY: today,
-    OVERDUE: overdue,
-    UPCOMING: upcoming,
-    COMPLETED: completed,
-  };
+  return countFollowupWorkQueueBuckets(counsellorId ? { scope, counsellorId } : { scope });
 }

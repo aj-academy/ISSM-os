@@ -6,6 +6,7 @@ import {
   parseNotificationSourceCode,
 } from "@/lib/notifications/notification-filters";
 import { isNotificationsEnabled } from "@/lib/notifications/v1-config";
+import { requireActiveUser } from "@/server/authz/require-user";
 import { countOwnUnreadNotifications, listOwnNotificationsPaginated } from "@/server/services/notifications/v1-inbox";
 
 export const dynamic = "force-dynamic";
@@ -13,13 +14,14 @@ export const dynamic = "force-dynamic";
 const NO_STORE_HEADERS = { "Cache-Control": "no-store" };
 
 export async function GET(request: Request) {
-  if (!isNotificationsEnabled()) {
-    return NextResponse.json(
-      { ok: true, enabled: false, items: [], unreadCount: 0, total: 0, page: 1, pageSize: 20, hasMore: false },
-      { status: 200, headers: NO_STORE_HEADERS },
-    );
-  }
   try {
+    await requireActiveUser();
+    if (!isNotificationsEnabled()) {
+      return NextResponse.json(
+        { ok: true, enabled: false, items: [], unreadCount: 0, total: 0, page: 1, pageSize: 20, hasMore: false },
+        { status: 200, headers: NO_STORE_HEADERS },
+      );
+    }
     const url = new URL(request.url);
     if (url.searchParams.get("view") === "count") {
       const counted = await countOwnUnreadNotifications();

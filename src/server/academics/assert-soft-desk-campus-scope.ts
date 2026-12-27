@@ -1,15 +1,12 @@
 import "server-only";
 
 import { AppError } from "@/lib/errors/app-error";
+import { parseUuid } from "@/lib/ids/uuid";
 import type { SessionUser } from "@/server/authz/require-user";
 import { isGlobalSuperAdminRole } from "@/types/roles";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
 export function parseExpectedCampusId(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return UUID_RE.test(trimmed) ? trimmed : null;
+  return parseUuid(value);
 }
 
 /**

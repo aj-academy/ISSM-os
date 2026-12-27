@@ -649,6 +649,22 @@ describe("Notifications V1 expired notification filtering & pagination", () => {
               );
               return q;
             },
+            gt(col: string, val: unknown) {
+              filters.push((r) => {
+                const current = (r as Record<string, unknown>)[col];
+                if (current == null) return false;
+                return Date.parse(String(current)) > Date.parse(String(val));
+              });
+              return q;
+            },
+            gte(col: string, val: unknown) {
+              filters.push((r) => String((r as Record<string, unknown>)[col] ?? "") >= String(val));
+              return q;
+            },
+            lte(col: string, val: unknown) {
+              filters.push((r) => String((r as Record<string, unknown>)[col] ?? "") <= String(val));
+              return q;
+            },
             or(expr: string) {
               if (expr.includes("expires_at.is.null")) {
                 const gtMatch = expr.match(/expires_at\.gt\.([^,]+)/);

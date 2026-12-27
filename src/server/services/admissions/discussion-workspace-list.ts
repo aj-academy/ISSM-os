@@ -19,6 +19,19 @@ export const DISCUSSION_WORKSPACE_SCAN_MAX_ROWS = 400;
 export const DISCUSSION_WORKSPACE_SEARCH_PAGE_SIZE = 1000;
 export const DISCUSSION_WORKSPACE_IN_CHUNK = 150;
 
+export const COUNSELLOR_DISCUSSION_WORKSPACE_SELECT =
+  "id, application_id, status, scheduled_at, discussed_at, next_action_notes, updated_at, created_at";
+export const FEE_DISCUSSION_WORKSPACE_SELECT =
+  "id, application_id, status, scheduled_at, discussed_at, updated_at, created_at";
+
+export function discussionWorkspaceDiscussionSelect(
+  table: "admission_counsellor_discussions" | "admission_fee_discussions",
+): string {
+  return table === "admission_fee_discussions"
+    ? FEE_DISCUSSION_WORKSPACE_SELECT
+    : COUNSELLOR_DISCUSSION_WORKSPACE_SELECT;
+}
+
 /** Lightweight application row for journey scan (no applicant/programme hydrate). */
 export const DISCUSSION_WORKSPACE_STUB_SELECT = `
   id, application_number, status, awarding_university_id, admission_program_offering_id,
@@ -567,9 +580,7 @@ export async function scanDiscussionWorkspaceQueue<TQueueStatus extends string, 
       }),
       input.supabase
         .from(input.discussionTable)
-        .select(
-          "id, application_id, status, scheduled_at, discussed_at, next_action_notes, updated_at, created_at",
-        )
+        .select(discussionWorkspaceDiscussionSelect(input.discussionTable))
         .eq("institution_id", input.institutionId)
         .in("application_id", applicationIds),
       input.supabase
@@ -589,8 +600,8 @@ export async function scanDiscussionWorkspaceQueue<TQueueStatus extends string, 
     }
 
     const discussionByApp = new Map<string, Record<string, unknown>>();
-    for (const row of discussionsResult.data ?? []) {
-      discussionByApp.set(String(row.application_id), row as Record<string, unknown>);
+    for (const row of (discussionsResult.data ?? []) as unknown as Array<Record<string, unknown>>) {
+      discussionByApp.set(String(row.application_id), row);
     }
 
     const counsellorByApp = new Map<string, { id: string | null; name: string | null }>();
@@ -698,9 +709,7 @@ export async function scanDiscussionWorkspaceQueue<TQueueStatus extends string, 
     pageIds.length > 0
       ? input.supabase
           .from(input.discussionTable)
-          .select(
-            "id, application_id, status, scheduled_at, discussed_at, next_action_notes, updated_at, created_at",
-          )
+          .select(discussionWorkspaceDiscussionSelect(input.discussionTable))
           .eq("institution_id", input.institutionId)
           .in("application_id", pageIds)
       : Promise.resolve({ data: [], error: null }),
@@ -715,8 +724,8 @@ export async function scanDiscussionWorkspaceQueue<TQueueStatus extends string, 
   }
 
   const discussionByAppPage = new Map<string, Record<string, unknown>>();
-  for (const row of discussionsResult.data ?? []) {
-    discussionByAppPage.set(String(row.application_id), row as Record<string, unknown>);
+  for (const row of (discussionsResult.data ?? []) as unknown as Array<Record<string, unknown>>) {
+    discussionByAppPage.set(String(row.application_id), row);
   }
 
   const rows: TItem[] = [];
@@ -801,8 +810,8 @@ export async function scanDiscussionWorkspaceCounts<TQueueStatus extends string>
     }
 
     const discussionByApp = new Map<string, Record<string, unknown>>();
-    for (const row of discussionsResult.data ?? []) {
-      discussionByApp.set(String(row.application_id), row as Record<string, unknown>);
+    for (const row of (discussionsResult.data ?? []) as unknown as Array<Record<string, unknown>>) {
+      discussionByApp.set(String(row.application_id), row);
     }
 
     const counsellorByApp = new Map<string, { id: string | null; name: string | null }>();

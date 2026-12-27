@@ -19,6 +19,7 @@ import {
 import { sanitizeNotificationText } from "@/server/services/notifications/sanitize-notification-text";
 import { enrichNewLeadNotificationBodies } from "@/server/services/notifications/enrich-new-lead-bodies";
 import { requireAdmissionsUser } from "@/server/authz/admissions";
+import { isMissingCrmRpcError } from "@/server/services/admissions/crm-events";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient, isServiceRoleConfigured } from "@/server/db/service-role-client";
@@ -529,21 +530,21 @@ export async function listOwnNotificationsPaginated(options: {
   if (dateRange.fromIso) listQuery = listQuery.gte("created_at", dateRange.fromIso);
   if (dateRange.toIso) listQuery = listQuery.lte("created_at", dateRange.toIso);
 
-  let unreadQuery = supabase
-    .from("notifications")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", userId)
-    .eq("institution_id", institutionId)
-    .or(notExpiredFilter)
-    .is("read_at", null);
-  if (dateRange.fromIso) unreadQuery = unreadQuery.gte("created_at", dateRange.fromIso);
-  if (dateRange.toIso) unreadQuery = unreadQuery.lte("created_at", dateRange.toIso);
+  const [listRes, unreadCount] = await Promise.all([
+    listQuery,
+    countOwnUnreadNotificationsExact({
+      supabase,
+      userId,
+      institutionId,
+      nowIso,
+      fromIso: dateRange.fromIso,
+      toIso: dateRange.toIso,
+    }),
+  ]);
 
-  const [listRes, unreadRes] = await Promise.all([listQuery, unreadQuery]);
-
-  if (listRes.error || unreadRes.error) {
+  if (listRes.error) {
     logger.error("Failed to list own notifications", {
-      code: listRes.error?.code ?? unreadRes.error?.code ?? "UNKNOWN",
+      code: listRes.error?.code ?? "UNKNOWN",
     });
     throw new AppError("INTERNAL_ERROR");
   }
@@ -575,12 +576,82 @@ export async function listOwnNotificationsPaginated(options: {
   return {
     enabled: true,
     items,
-    unreadCount: unreadRes.count ?? 0,
+    unreadCount,
     total,
     page,
     pageSize,
     hasMore,
   };
+}
+
+type UnreadCountClient = Awaited<ReturnType<typeof createAuthenticatedServerClient>>;
+
+/**
+ * Exact unread badge count with expiration split into two index-friendly
+ * predicates. Avoids `expires_at IS NULL OR expires_at > now()`, which forced
+ * Production onto the weaker unread index.
+ */
+async function countOwnUnreadNotificationsExact(input: {
+  supabase: UnreadCountClient;
+  userId: string;
+  institutionId: string;
+  nowIso: string;
+  fromIso?: string | null;
+  toIso?: string | null;
+}): Promise<number> {
+  if (typeof input.supabase.rpc === "function") {
+    const { data, error } = await input.supabase.rpc("notifications_count_own_unread", {
+      p_from: input.fromIso ?? null,
+      p_to: input.toIso ?? null,
+      p_now: input.nowIso,
+    });
+    if (!error && data != null && Number.isFinite(Number(data))) {
+      return Number(data);
+    }
+    if (error && !isMissingCrmRpcError(error)) {
+      logger.error("Failed to count unread notifications", {
+        code: error.code ?? "UNKNOWN",
+      });
+      throw new AppError("INTERNAL_ERROR");
+    }
+  }
+
+  const applyWindow = <T extends { gte: (column: string, value: string) => T; lte: (column: string, value: string) => T }>(
+    query: T,
+  ): T => {
+    let next = query;
+    if (input.fromIso) next = next.gte("created_at", input.fromIso);
+    if (input.toIso) next = next.lte("created_at", input.toIso);
+    return next;
+  };
+
+  const neverExpires = applyWindow(
+    input.supabase
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", input.userId)
+      .eq("institution_id", input.institutionId)
+      .is("read_at", null)
+      .is("expires_at", null),
+  );
+  const stillValid = applyWindow(
+    input.supabase
+      .from("notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", input.userId)
+      .eq("institution_id", input.institutionId)
+      .is("read_at", null)
+      .gt("expires_at", input.nowIso),
+  );
+
+  const [openEnded, expiring] = await Promise.all([neverExpires, stillValid]);
+  if (openEnded.error || expiring.error) {
+    logger.error("Failed to count unread notifications", {
+      code: openEnded.error?.code ?? expiring.error?.code ?? "UNKNOWN",
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+  return (openEnded.count ?? 0) + (expiring.count ?? 0);
 }
 
 /** Badge-only count. Does not load notification rows or run a second list count. */
@@ -603,20 +674,13 @@ export async function countOwnUnreadNotifications(): Promise<{
   ) {
     return { enabled: false, unreadCount: 0 };
   }
-  const nowIso = new Date().toISOString();
-  const notExpiredFilter = `expires_at.is.null,expires_at.gt.${nowIso}`;
-  const { count, error } = await supabase
-    .from("notifications")
-    .select("id", { count: "exact", head: true })
-    .eq("user_id", session.user.id)
-    .eq("institution_id", session.user.institution_id)
-    .or(notExpiredFilter)
-    .is("read_at", null);
-  if (error) {
-    logger.error("Failed to count unread notifications", { code: error.code ?? "UNKNOWN" });
-    throw new AppError("INTERNAL_ERROR");
-  }
-  return { enabled: true, unreadCount: count ?? 0 };
+  const unreadCount = await countOwnUnreadNotificationsExact({
+    supabase,
+    userId: session.user.id,
+    institutionId: session.user.institution_id,
+    nowIso: new Date().toISOString(),
+  });
+  return { enabled: true, unreadCount };
 }
 
 export async function markOwnNotificationReadV1(id: string): Promise<boolean> {

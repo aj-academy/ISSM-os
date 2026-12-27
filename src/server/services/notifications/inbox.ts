@@ -2,6 +2,7 @@ import "server-only";
 
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { isUuid } from "@/lib/ids/uuid";
 import { requireActiveUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import type { NotificationImportance, NotificationItem } from "@/types/notifications";
@@ -62,6 +63,9 @@ export async function listOwnNotifications(): Promise<NotificationItem[]> {
 }
 
 export async function markOwnNotificationRead(id: string) {
+  if (!isUuid(id)) {
+    throw new AppError("VALIDATION_ERROR", "Invalid notification identifier.");
+  }
   const session = await requireActiveUser();
   const supabase = await createAuthenticatedServerClient();
   const { data, error } = await supabase
