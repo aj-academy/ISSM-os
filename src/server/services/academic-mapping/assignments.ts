@@ -396,6 +396,7 @@ export async function createFacultyAssignment(input: unknown, requestedInstituti
       .single());
   }
   if (error) {
+    throwIfDataClassBlocked(error);
     if (error.code === "23505") {
       throw new AppError("CONFLICT", "This exact active faculty assignment already exists.");
     }
@@ -513,6 +514,7 @@ export async function endFacultyAssignment(input: unknown) {
     .select("*")
     .single();
   if (error) {
+    throwIfDataClassBlocked(error);
     if (error.code === "23514") {
       throw new AppError("VALIDATION_ERROR", "The end date cannot be before the assignment start date.");
     }
@@ -550,6 +552,14 @@ async function assertAssignmentCampusOwnership(
   }
   if (!sectionRow || sectionRow.campus_id !== actorCampusId) {
     throw new AppError("FORBIDDEN", "That assignment belongs to another campus.");
+  }
+}
+
+/** faculty_assignments_data_class_guard (20261228120000) rejects cross TEST/REAL writes. */
+function throwIfDataClassBlocked(error: { message?: string | null }) {
+  const message = error.message ?? "";
+  if (message.includes("DATA_CLASS_FORBIDDEN") || message.includes("DATA_CLASS_MISMATCH")) {
+    throw new AppError("FORBIDDEN", "This change was blocked by TEST/REAL data isolation.");
   }
 }
 
@@ -635,6 +645,7 @@ export async function updateFacultyAssignment(input: unknown) {
     .select("*")
     .single();
   if (error) {
+    throwIfDataClassBlocked(error);
     if (error.code === "23514") {
       throw new AppError("VALIDATION_ERROR", "The end date cannot be before the start date.");
     }
@@ -711,6 +722,7 @@ export async function reactivateFacultyAssignment(input: unknown) {
     .select("*")
     .single();
   if (error) {
+    throwIfDataClassBlocked(error);
     if (error.code === "23505") {
       throw new AppError(
         "CONFLICT",

@@ -229,6 +229,12 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
       "This change was blocked by TEST/REAL data isolation.",
     );
   }
+  if (message.includes("DATA_CLASS_MISMATCH")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "TEST and REAL faculty cannot replace each other's assignments.",
+    );
+  }
   if (message.includes("FACULTY_NOT_ACADEMICS")) {
     throw new AppError("VALIDATION_ERROR", "Choose an Academics faculty member on this campus.");
   }
