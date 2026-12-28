@@ -477,8 +477,16 @@ export async function endFacultyAssignment(input: unknown) {
   }
   const actorCampusId = await resolveActorCampusIdForSession(session);
   await assertAssignmentCampusOwnership(supabase, before.section_id, session.roles, actorCampusId);
+  await assertAssignmentFacultyVisible(supabase, before.faculty_profile_id);
   if (before.status === "ENDED") {
     return before as FacultyAssignment;
+  }
+  if (parsed.data.effectiveTo < String(before.effective_from)) {
+    throw new AppError(
+      "VALIDATION_ERROR",
+      "The end date cannot be before the assignment start date.",
+      { fieldErrors: { effectiveTo: "The end date cannot be before the assignment start date." } },
+    );
   }
 
   const { countFuturePublishedForAssignment } = await import(
@@ -505,6 +513,10 @@ export async function endFacultyAssignment(input: unknown) {
     .select("*")
     .single();
   if (error) {
+    if (error.code === "23514") {
+      throw new AppError("VALIDATION_ERROR", "The end date cannot be before the assignment start date.");
+    }
+    logger.error("Assignment end failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
   await writeAuditLog({
@@ -541,6 +553,27 @@ async function assertAssignmentCampusOwnership(
   }
 }
 
+/**
+ * faculty_assignments RLS checks campus but not TEST/REAL data class. The faculty_profiles
+ * restrictive select policy does, so a hidden profile means the assignment is out of scope.
+ */
+async function assertAssignmentFacultyVisible(
+  supabase: Awaited<ReturnType<typeof createAuthenticatedServerClient>>,
+  facultyProfileId: string,
+) {
+  const { data, error } = await supabase
+    .from("faculty_profiles")
+    .select("id")
+    .eq("id", facultyProfileId)
+    .maybeSingle();
+  if (error) {
+    throw new AppError("INTERNAL_ERROR");
+  }
+  if (!data) {
+    throw new AppError("FORBIDDEN", "That assignment belongs to a faculty member outside your data scope.");
+  }
+}
+
 export async function updateFacultyAssignment(input: unknown) {
   requireConfigured();
   const session = await requireMappingManager();
@@ -562,6 +595,7 @@ export async function updateFacultyAssignment(input: unknown) {
     throw new AppError("NOT_FOUND", "Faculty assignment was not found.");
   }
   await assertAssignmentCampusOwnership(supabase, before.section_id, session.roles, actorCampusId);
+  await assertAssignmentFacultyVisible(supabase, before.faculty_profile_id);
   if (!hasAnyRole(session.roles, ["SUPER_ADMIN"])) {
     await assertCoordinatorAcademicScope({
       programmeId: before.programme_id,
@@ -601,6 +635,9 @@ export async function updateFacultyAssignment(input: unknown) {
     .select("*")
     .single();
   if (error) {
+    if (error.code === "23514") {
+      throw new AppError("VALIDATION_ERROR", "The end date cannot be before the start date.");
+    }
     logger.error("Assignment update failed", { code: error.code });
     throw new AppError("INTERNAL_ERROR");
   }
@@ -690,8 +727,12 @@ export async function reactivateFacultyAssignment(input: unknown) {
     action: "FACULTY_ASSIGNMENT_REACTIVATED",
     entityType: "FACULTY_ASSIGNMENT",
     entityId: parsed.data.id,
-    before: { status: before.status, effective_to: before.effective_to },
-    after: { status: "ACTIVE", effective_to: null },
+    before: {
+      status: before.status,
+      effective_from: before.effective_from,
+      effective_to: before.effective_to,
+    },
+    after: { status: "ACTIVE", effective_from: data.effective_from, effective_to: null },
     reason: parsed.data.changeReason,
   });
   return data as FacultyAssignment;

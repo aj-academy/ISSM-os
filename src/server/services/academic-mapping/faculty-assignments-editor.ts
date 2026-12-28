@@ -81,11 +81,28 @@ export type FacultyAssignmentsEditorContext = {
     academicYears: Array<{ id: string; label: string }>;
     batches: Array<{ id: string; label: string; programmeId: string; academicYearId: string | null }>;
     semesters: Array<{ id: string; label: string; programmeId: string }>;
-    sections: Array<{ id: string; label: string; batchId: string; semesterId: string }>;
+    sections: Array<{
+      id: string;
+      label: string;
+      batchId: string;
+      semesterId: string;
+      currentClassTeacher: FacultyEditorCurrentHolder | null;
+    }>;
     subjects: Array<{ id: string; label: string; programmeId: string; semesterId: string | null }>;
     specializations: Array<{ id: string; label: string; programmeId: string }>;
-    houses: Array<{ id: string; label: string; code: string }>;
+    houses: Array<{
+      id: string;
+      label: string;
+      code: string;
+      currentMentor: FacultyEditorCurrentHolder | null;
+    }>;
   };
+};
+
+/** Active holder of a section class-teacher or house-mentor slot; assigning someone else replaces them. */
+export type FacultyEditorCurrentHolder = {
+  userId: string;
+  name: string;
 };
 
 export async function loadFacultyAssignmentsEditorContext(
@@ -164,6 +181,8 @@ export async function loadFacultyAssignmentsEditorContext(
     housesRes,
     ctRes,
     mentorRes,
+    activeCtRes,
+    activeMentorRes,
   ] = await Promise.all([
     loadCampusHiddenAcademicSetupIds(campusId),
     supabase
@@ -250,6 +269,20 @@ export async function loadFacultyAssignmentsEditorContext(
       .eq("academic_houses.campus_id", campusId)
       .order("effective_from", { ascending: false })
       .limit(200),
+    supabase
+      .from("section_class_teacher_assignments")
+      .select("section_id, faculty_user_id, sections!inner(campus_id)")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .eq("sections.campus_id", campusId)
+      .limit(2000),
+    supabase
+      .from("academic_house_mentor_assignments")
+      .select("house_id, faculty_user_id, academic_houses!inner(campus_id)")
+      .eq("institution_id", institutionId)
+      .eq("status", "ACTIVE")
+      .eq("academic_houses.campus_id", campusId)
+      .limit(500),
   ]);
 
   // Subject assignments query tolerates pre-migration schema without specialization_id.
@@ -278,14 +311,52 @@ export async function loadFacultyAssignmentsEditorContext(
       .limit(500)) as unknown as typeof subjectAssignRes;
   }
 
-  if (subjectAssignRes.error || ctRes.error || mentorRes.error) {
+  if (
+    subjectAssignRes.error ||
+    ctRes.error ||
+    mentorRes.error ||
+    activeCtRes.error ||
+    activeMentorRes.error
+  ) {
     logger.error("Faculty editor assignment list failed", {
       subjectCode: subjectAssignRes.error?.code,
       ctCode: ctRes.error?.code,
       mentorCode: mentorRes.error?.code,
+      activeCtCode: activeCtRes.error?.code,
+      activeMentorCode: activeMentorRes.error?.code,
     });
     throw new AppError("INTERNAL_ERROR", "Faculty assignments could not be loaded.");
   }
+
+  const activeCtBySection = new Map(
+    (activeCtRes.data ?? []).map((row) => [String(row.section_id), String(row.faculty_user_id)]),
+  );
+  const activeMentorByHouse = new Map(
+    (activeMentorRes.data ?? []).map((row) => [String(row.house_id), String(row.faculty_user_id)]),
+  );
+  const holderUserIds = [
+    ...new Set([...activeCtBySection.values(), ...activeMentorByHouse.values()]),
+  ];
+  const holderNameByUserId = new Map<string, string>();
+  if (holderUserIds.length > 0) {
+    // Profiles outside the actor's TEST/REAL data class stay hidden by RLS and render as unnamed.
+    const { data: holderRows, error: holderError } = await supabase
+      .from("faculty_profiles")
+      .select("user_id, full_name")
+      .eq("institution_id", institutionId)
+      .in("user_id", holderUserIds);
+    if (holderError) {
+      logger.error("Faculty editor current holder lookup failed", { code: holderError.code });
+      throw new AppError("INTERNAL_ERROR", "Faculty assignments could not be loaded.");
+    }
+    for (const row of holderRows ?? []) {
+      holderNameByUserId.set(String(row.user_id), String(row.full_name ?? "Faculty"));
+    }
+  }
+  const toHolder = (userId: string | undefined): FacultyEditorCurrentHolder | null =>
+    userId
+      ? { userId, name: holderNameByUserId.get(userId) ?? "another faculty member" }
+      : null;
 
   // Build lookup maps including archived rows referenced by historical assignments.
   const progRows = programmesRes.data ?? [];
@@ -462,6 +533,7 @@ export async function loadFacultyAssignmentsEditorContext(
         label: String(r.name),
         batchId: String(r.batch_id),
         semesterId: String(r.semester_id),
+        currentClassTeacher: toHolder(activeCtBySection.get(String(r.id))),
       })),
       subjects: visibleSubs.map((r) => ({
         id: String(r.id),
@@ -478,6 +550,7 @@ export async function loadFacultyAssignmentsEditorContext(
         id: String(r.id),
         label: String(r.name),
         code: String(r.code ?? ""),
+        currentMentor: toHolder(activeMentorByHouse.get(String(r.id))),
       })),
     },
   };

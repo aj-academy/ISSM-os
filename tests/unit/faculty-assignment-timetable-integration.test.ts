@@ -270,6 +270,7 @@ describe("Faculty Assignment & Timetable Integration", () => {
     mockState.countFuturePublished.mockResolvedValueOnce(2);
     mockState.fromImpl.mockImplementation((table: string) => {
       if (table === "sections") return makeChain({ data: { campus_id: IDS.campusAlu }, error: null });
+      if (table === "faculty_profiles") return makeChain({ data: { id: IDS.faculty }, error: null });
       if (table === "faculty_assignments") return makeChain({ data: activeRow, error: null });
       return makeChain({ data: null, error: null });
     });
@@ -286,6 +287,7 @@ describe("Faculty Assignment & Timetable Integration", () => {
     const updatedRow = { ...activeRow, effective_to: "2027-03-31", change_reason: "Semester end" };
     mockState.fromImpl.mockImplementation((table: string) => {
       if (table === "sections") return makeChain({ data: { campus_id: IDS.campusAlu }, error: null });
+      if (table === "faculty_profiles") return makeChain({ data: { id: IDS.faculty }, error: null });
       if (table === "faculty_assignments") {
         return {
           select: vi.fn(() => makeChain({ data: activeRow, error: null })),
@@ -328,6 +330,81 @@ describe("Faculty Assignment & Timetable Integration", () => {
     expect(mockState.writeAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({ action: "FACULTY_ASSIGNMENT_REACTIVATED" }),
     );
+  });
+
+  it("ends only the assignment row, rejects end dates before the start, preserves start date on reactivate, and blocks out-of-scope (TEST/REAL) faculty", async () => {
+    const { endFacultyAssignment, reactivateFacultyAssignment } = await import(
+      "@/server/services/academic-mapping/assignments"
+    );
+    const activeRow = {
+      id: IDS.assignAlu,
+      institution_id: IDS.inst,
+      faculty_profile_id: IDS.faculty,
+      subject_id: IDS.subAlu,
+      programme_id: IDS.progAlu,
+      batch_id: IDS.batchAlu,
+      semester_id: IDS.semAlu,
+      section_id: IDS.secAlu,
+      status: "ACTIVE",
+      effective_from: "2026-12-01",
+      effective_to: null as string | null,
+      change_reason: null,
+    };
+    const touchedTables: string[] = [];
+    const assignmentUpdates: unknown[] = [];
+    const wire = (profileVisible: boolean, row = activeRow) =>
+      mockState.fromImpl.mockImplementation((table: string) => {
+        touchedTables.push(table);
+        if (table === "sections") return makeChain({ data: { campus_id: IDS.campusAlu }, error: null });
+        if (table === "faculty_profiles") {
+          return makeChain({ data: profileVisible ? { id: IDS.faculty } : null, error: null });
+        }
+        if (table === "faculty_assignments") {
+          return {
+            select: vi.fn(() => makeChain({ data: row, error: null })),
+            update: vi.fn((patch: Record<string, unknown>) => {
+              assignmentUpdates.push(patch);
+              return makeChain({ data: { ...row, ...patch }, error: null });
+            }),
+          };
+        }
+        return makeChain({ data: null, error: null });
+      });
+
+    wire(false);
+    await expect(
+      endFacultyAssignment({ id: IDS.assignAlu, effectiveTo: "2026-12-20" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(assignmentUpdates).toHaveLength(0);
+
+    wire(true);
+    await expect(
+      endFacultyAssignment({ id: IDS.assignAlu, effectiveTo: "2026-11-30" }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+    expect(assignmentUpdates).toHaveLength(0);
+
+    touchedTables.length = 0;
+    const ended = await endFacultyAssignment({
+      id: IDS.assignAlu,
+      effectiveTo: "2026-12-20",
+      changeReason: "Reassigned",
+    });
+    expect(ended.status).toBe("ENDED");
+    expect(assignmentUpdates.at(-1)).toMatchObject({ status: "ENDED", effective_to: "2026-12-20" });
+    expect(touchedTables.filter((t) => t !== "sections" && t !== "faculty_profiles")).toEqual([
+      "faculty_assignments",
+      "faculty_assignments",
+    ]);
+    expect(touchedTables).not.toContain("users");
+
+    const endedRow = { ...activeRow, status: "ENDED", effective_to: "2026-12-20" };
+    wire(true, endedRow);
+    await reactivateFacultyAssignment({ id: IDS.assignAlu });
+    expect(assignmentUpdates.at(-1)).toMatchObject({
+      status: "ACTIVE",
+      effective_from: "2026-12-01",
+      effective_to: null,
+    });
   });
 
   it("enforces expectedCampusId rejection on listTeachingAssignments and campus-scopes operational programmes", async () => {

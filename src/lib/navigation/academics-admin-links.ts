@@ -1,14 +1,16 @@
 import { academicsPath } from "@/lib/modules/paths";
 import type { NavLink } from "@/lib/navigation/types";
 
+/** Sidebar groups render in first-appearance order, so keep each group's links contiguous. */
+export const ACADEMICS_ADMIN_NAV_GROUP_ORDER = [
+  "Academic Setup",
+  "Academics",
+  "Access",
+  "Placement",
+  "System",
+] as const;
+
 export const academicsAdminNavLinks: NavLink[] = [
-  {
-    href: academicsPath("/academics/admin"),
-    label: "Dashboard",
-    key: "dashboard",
-    icon: "LayoutDashboard",
-    group: "Academics",
-  },
   {
     href: academicsPath("/academics/admin/academic"),
     label: "Setup",
@@ -36,6 +38,13 @@ export const academicsAdminNavLinks: NavLink[] = [
     key: "timetable",
     icon: "CalendarDays",
     group: "Academic Setup",
+  },
+  {
+    href: academicsPath("/academics/admin"),
+    label: "Dashboard",
+    key: "dashboard",
+    icon: "LayoutDashboard",
+    group: "Academics",
   },
   {
     href: academicsPath("/academics/admin/attendance"),
