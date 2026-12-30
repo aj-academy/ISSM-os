@@ -5,13 +5,13 @@ import { isServiceRoleConfigured } from "@/lib/env/server";
 import { AppError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { listOffset, type ListQuery } from "@/lib/pagination";
-import { sanitizeSearchTerm } from "@/lib/search";
+import { escapeLikePattern, sanitizeSearchTerm } from "@/lib/search";
 import { validateProfilePhoneInput } from "@/lib/academic/profile-phone";
 import { studentInputSchema, studentStatusSchema, zodFieldErrors } from "@/lib/validation/people";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import { assertCanManagePeople, assertOwnsStudent } from "@/server/authz/people";
 import { assertExpectedSoftDeskCampusScope } from "@/server/academics/assert-soft-desk-campus-scope";
-import { requireActiveUser, requireAcademicAdmin } from "@/server/authz/require-user";
+import { requireActiveUser, requireAcademicAdmin, type SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { createServiceRoleClient } from "@/server/db/service-role-client";
 import {
@@ -22,6 +22,7 @@ import {
 import {
   loadSuperAdminCampusView,
   resolveActorCampusId,
+  resolveActorCampusIdForSession,
 } from "@/server/services/campuses/access";
 import { isGlobalSuperAdminRole, type RoleCode } from "@/types/roles";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
@@ -31,7 +32,10 @@ import {
   syncAppUserStatus,
   userStatusForStudent,
 } from "@/server/services/user-provisioning/provision";
-import { createUninvitedStudentAuthUser } from "@/server/services/imports/uninvited-student-auth";
+import {
+  createUninvitedStudentAuthUser,
+  isUnfinishedStudentImportIdentity,
+} from "@/server/services/imports/uninvited-student-auth";
 import { loadStudentPlacementsActivationSet } from "@/server/services/student-management/placements-access";
 import type { StudentProfile } from "@/types/people";
 
@@ -431,6 +435,24 @@ export async function listStudents(query: ListQuery, options: ListStudentsOption
         });
     timings.countMs = Date.now() - countStarted;
     timings.countSource = counted.source;
+    if (counted.source === "cache" && counted.total < from + items.length) {
+      // Another server instance added students (for example a bulk import). The rows are newer.
+      const { countCampusStudentsDetailed, invalidateCampusStudentCountCache } = await import(
+        "@/server/services/people/campus-scoped-counts"
+      );
+      const countInput = {
+        actorUserId: session.user.id,
+        institutionId: session.user.institution_id,
+        campusId,
+        status: query.status,
+        searchEq,
+      };
+      invalidateCampusStudentCountCache(countInput);
+      const fresh = await countCampusStudentsDetailed(supabase, countInput);
+      if (fresh.complete) {
+        return finish({ items, total: fresh.total, countIncomplete: false as const });
+      }
+    }
     if (!counted.complete) {
       return finish({
         items,
@@ -567,12 +589,14 @@ async function resolveExistingEmailIdentityForStudent(
     actorUserId: string;
     scopeCtx: ActorScopeContext;
     officialEmail: string;
+    /** Auth user created moments ago by this same call. It has no STUDENT role yet by design. */
+    justCreatedUserId?: string | null;
   },
 ): Promise<{ recoverableUserId: string | null }> {
   const { data: userRows, error: userError } = await service
     .from("users")
     .select("id, email, institution_id, status")
-    .ilike("email", input.officialEmail);
+    .ilike("email", escapeLikePattern(input.officialEmail));
   if (userError) {
     logger.error("Existing user lookup during student create failed", { code: userError.code });
     throw new AppError("INTERNAL_ERROR");
@@ -601,7 +625,10 @@ async function resolveExistingEmailIdentityForStudent(
     throw new AppError("FORBIDDEN", "A suspended account cannot be recovered through student creation.");
   }
 
+  // An account created moments ago by this call is not classified yet; createStudent verifies
+  // its data scope right after provisioning, before any profile is written.
   if (
+    input.justCreatedUserId !== existingUserId &&
     !(await isUserDataClassVisibleToActor(
       input.scopeCtx,
       existingUserId,
@@ -714,14 +741,28 @@ async function resolveExistingEmailIdentityForStudent(
     );
   }
 
-  // Only recover an identity that already entered student provisioning (has a STUDENT role
-  // row); never auto-attach STUDENT to an unrelated existing account.
+  // Only recover an identity that already entered student provisioning; never auto-attach
+  // STUDENT to an unrelated existing account. Provisioning is proven by a STUDENT role row,
+  // by this call having just created the account, or by an unused Student Import account
+  // that was left behind before its role was assigned.
   if (!roleCodes.includes("STUDENT")) {
-    throw new AppError(
-      "CONFLICT",
-      "An existing account already uses this email and cannot be converted to a student automatically.",
-      { fieldErrors: { officialEmail: "An account already exists for this email." } },
-    );
+    const ownedByThisWorkflow =
+      input.justCreatedUserId === existingUserId ||
+      (roleCodes.length === 0 &&
+        modules.length === 0 &&
+        campusRows.length === 0 &&
+        (await isUnfinishedStudentImportIdentity(service, {
+          userId: existingUserId,
+          email: input.officialEmail,
+          institutionId: input.institutionId,
+        })));
+    if (!ownedByThisWorkflow) {
+      throw new AppError(
+        "CONFLICT",
+        "An existing account already uses this email and was not created by a student import. An administrator must confirm who owns the account, or use a different email.",
+        { fieldErrors: { officialEmail: "An account already exists for this email." } },
+      );
+    }
   }
 
   return { recoverableUserId: existingUserId };
@@ -779,10 +820,39 @@ async function compensateFailedStudentProvisioning(
   }
 }
 
+export type StudentCreationContext = {
+  session: SessionUser;
+  institutionId: string;
+  actorCampusId: string;
+  scopeCtx: ActorScopeContext;
+};
+
+/**
+ * Authorizes the actor and resolves campus and data scope once.
+ * Bulk import reuses the result for one short batch instead of repeating these
+ * queries for every row. Never keep it beyond the current request.
+ */
+export async function loadStudentCreationContext(
+  requestedInstitutionId?: string,
+  /** Academics Admin session already authorized in this request. */
+  authorizedSession?: SessionUser,
+): Promise<StudentCreationContext> {
+  const session = authorizedSession ?? (await requireAcademicAdmin());
+  assertCanManagePeople(session.roles);
+  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
+  const actorCampusId = authorizedSession
+    ? await resolveActorCampusIdForSession(authorizedSession)
+    : await resolveActorCampusId();
+  const service = createServiceRoleClient({ requestTimeoutMs: 10_000 });
+  await assertActiveCampusInInstitution(service, institutionId, actorCampusId);
+  const scopeCtx = await loadActorScopeContext(session.user.id, service);
+  return { session, institutionId, actorCampusId, scopeCtx };
+}
+
 export async function createStudent(
   input: unknown,
   requestedInstitutionId?: string,
-  options?: { skipInviteEmail?: boolean },
+  options?: { skipInviteEmail?: boolean; context?: StudentCreationContext },
 ) {
   requireConfigured();
   if (!isServiceRoleConfigured()) {
@@ -791,10 +861,8 @@ export async function createStudent(
       "Student provisioning requires a configured Supabase service role.",
     );
   }
-  const session = await requireAcademicAdmin();
-  assertCanManagePeople(session.roles);
-  const institutionId = resolveInstitutionId(session.user.institution_id, requestedInstitutionId);
-  const actorCampusId = await resolveActorCampusId();
+  const { session, institutionId, actorCampusId, scopeCtx } =
+    options?.context ?? (await loadStudentCreationContext(requestedInstitutionId));
   rejectForeignClientCampus(actorCampusId, input);
 
   const parsed = studentInputSchema.safeParse(input);
@@ -805,8 +873,6 @@ export async function createStudent(
   }
 
   const service = createServiceRoleClient({ requestTimeoutMs: 10_000 });
-  await assertActiveCampusInInstitution(service, institutionId, actorCampusId);
-  const scopeCtx = await loadActorScopeContext(session.user.id, service);
 
   // Separate namespace from actual invitation emails: serialize the entire create/recover
   // workflow, including compensation, across server instances. No new table privileges.
@@ -820,7 +886,9 @@ export async function createStudent(
   if (claimError) throw new AppError("INTERNAL_ERROR", "Student creation is temporarily unavailable. No invitation was sent.");
   const claim = Array.isArray(claimData) ? claimData[0] : claimData;
   if (claim?.outcome !== "CLAIMED" || !claim.lease_token) {
-    throw new AppError("CONFLICT", "Student creation is already in progress for this email. Wait before retrying.");
+    throw new AppError("CONFLICT", "Student creation is already in progress for this email. Wait before retrying.", {
+      fieldErrors: { failureCode: "CREATION_IN_PROGRESS" },
+    });
   }
   const assertCreationLeaseFresh = () => {
     // Stop well before expiry; reserve a minute for bounded profile/compensation writes.
@@ -840,6 +908,7 @@ export async function createStudent(
 
     assertCreationLeaseFresh();
     let precreatedUserId = recoverableUserId;
+    let justCreatedUserId: string | null = null;
     if (options?.skipInviteEmail && !precreatedUserId) {
       const created = await createUninvitedStudentAuthUser({
         email: parsed.data.officialEmail,
@@ -847,6 +916,7 @@ export async function createStudent(
         institutionId,
       });
       precreatedUserId = created.id;
+      justCreatedUserId = created.created ? created.id : null;
     }
 
     const authUser = await provisionAuthUser({
@@ -866,6 +936,7 @@ export async function createStudent(
           actorUserId: session.user.id,
           scopeCtx,
           officialEmail: parsed.data.officialEmail,
+          justCreatedUserId,
         });
         if (checked.recoverableUserId !== userId) {
           throw new AppError("CONFLICT", "This existing identity requires administrator review before student creation.");
@@ -973,29 +1044,31 @@ export async function createStudent(
       fullName: parsed.data.fullName,
       phone: parsed.data.mobile,
     });
-    await writeAuditLog({
-      institutionId,
-      actorUserId: session.user.id,
-      actorRole,
-      action: "STUDENT_CREATED",
-      entityType: "STUDENT_PROFILE",
-      entityId: data.id,
-      after: {
-        register_number: data.register_number,
-        status: data.status,
-        current_campus_id: actorCampusId,
-        recovered_partial_identity: Boolean(recoverableUserId),
-      },
-    });
-    await writeAuditLog({
-      institutionId,
-      actorUserId: session.user.id,
-      actorRole,
-      action: "USER_ROLE_ASSIGNED",
-      entityType: "USER",
-      entityId: authUser.id,
-      after: { role: "STUDENT" },
-    });
+    await Promise.all([
+      writeAuditLog({
+        institutionId,
+        actorUserId: session.user.id,
+        actorRole,
+        action: "STUDENT_CREATED",
+        entityType: "STUDENT_PROFILE",
+        entityId: data.id,
+        after: {
+          register_number: data.register_number,
+          status: data.status,
+          current_campus_id: actorCampusId,
+          recovered_partial_identity: Boolean(recoverableUserId),
+        },
+      }),
+      writeAuditLog({
+        institutionId,
+        actorUserId: session.user.id,
+        actorRole,
+        action: "USER_ROLE_ASSIGNED",
+        entityType: "USER",
+        entityId: authUser.id,
+        after: { role: "STUDENT" },
+      }),
+    ]);
     return data as StudentProfile & { current_campus_id: string };
   } finally {
     try {
@@ -1259,13 +1332,13 @@ async function assertUniqueStudent(
       .from("student_profiles")
       .select("id")
       .eq("institution_id", institutionId)
-      .ilike("register_number", registerNumber)
+      .ilike("register_number", escapeLikePattern(registerNumber))
       .maybeSingle(),
     supabase
       .from("student_profiles")
       .select("id")
       .eq("institution_id", institutionId)
-      .ilike("official_email", email)
+      .ilike("official_email", escapeLikePattern(email))
       .maybeSingle(),
   ]);
   if (registerRes.error || emailRes.error) {

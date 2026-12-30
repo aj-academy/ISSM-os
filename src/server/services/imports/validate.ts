@@ -162,6 +162,11 @@ function extractAcademicFields(row: Record<string, string>) {
   };
 }
 
+/** True when the row asks for a class placement, so Academic Setup must be available. */
+export function rowHasAcademicFields(row: Record<string, string>) {
+  return hasAnyAcademicField(extractAcademicFields(row));
+}
+
 function hasAnyAcademicField(value: Record<string, string>) {
   return Object.values(value).some((item) => item.length > 0);
 }

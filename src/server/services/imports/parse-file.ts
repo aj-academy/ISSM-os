@@ -17,8 +17,17 @@ const MAX_BYTES = IMPORT_FILE_MAX_BYTES;
 const MAX_ROWS = IMPORT_FILE_MAX_ROWS;
 const ALLOWED_EXT = IMPORT_FILE_ALLOWED_EXT;
 
-function splitCsvMatrix(text: string): string[][] {
+/** Blank lines are dropped, but still counted, so each row keeps its spreadsheet row number. */
+function splitCsvMatrix(text: string): { matrix: string[][]; rowNumbers: number[] } {
   const rows: string[][] = [];
+  const rowNumbers: number[] = [];
+  let sheetRow = 0;
+  const keepRow = (cells: string[]) => {
+    sheetRow += 1;
+    if (!cells.some((cell) => cell.trim().length > 0)) return;
+    rows.push(cells);
+    rowNumbers.push(sheetRow);
+  };
   let current = "";
   let row: string[] = [];
   let inQuotes = false;
@@ -42,7 +51,7 @@ function splitCsvMatrix(text: string): string[][] {
     if ((char === "\n" || char === "\r") && !inQuotes) {
       if (char === "\r" && next === "\n") i += 1;
       row.push(current);
-      if (row.some((cell) => cell.trim().length > 0)) rows.push(row);
+      keepRow(row);
       row = [];
       current = "";
       continue;
@@ -51,9 +60,9 @@ function splitCsvMatrix(text: string): string[][] {
   }
   if (current.length > 0 || row.length > 0) {
     row.push(current);
-    if (row.some((cell) => cell.trim().length > 0)) rows.push(row);
+    keepRow(row);
   }
-  return rows;
+  return { matrix: rows, rowNumbers };
 }
 
 /**
@@ -63,15 +72,18 @@ function splitCsvMatrix(text: string): string[][] {
 function matrixToRows(
   matrix: Array<Array<string | number | null | undefined>>,
   maxRows: number = MAX_ROWS,
+  sheetRowNumber: (matrixIndex: number) => number = (matrixIndex) => matrixIndex + 1,
 ) {
   const headerRow = (matrix[0] ?? []).map((cell) => String(cell ?? "").trim());
   const columns = headerRow
     .map((header, index) => ({ header, index }))
     .filter((column) => column.header.length > 0);
   const dataRows = matrix
+    .map((cells, index) => ({ cells, rowNumber: sheetRowNumber(index) }))
     .slice(1)
-    .filter((cells) => cells.some((cell) => String(cell ?? "").trim().length > 0));
-  const rows = dataRows.slice(0, maxRows).map((cells) => {
+    .filter(({ cells }) => cells.some((cell) => String(cell ?? "").trim().length > 0));
+  const keptRows = dataRows.slice(0, maxRows);
+  const rows = keptRows.map(({ cells }) => {
     const next: Record<string, string> = {};
     for (const { header, index } of columns) {
       next[header] = String(cells[index] ?? "").trim();
@@ -81,6 +93,7 @@ function matrixToRows(
   return {
     headers: columns.map((column) => column.header),
     rows,
+    rowNumbers: keptRows.map((row) => row.rowNumber),
     totalRows: dataRows.length,
     truncated: dataRows.length > maxRows,
   };
@@ -92,6 +105,8 @@ async function readWorkbookRows(
 ): Promise<{
   headers: string[];
   rows: Record<string, string>[];
+  /** Row number of each entry of `rows` in the source sheet. */
+  rowNumbers: number[];
   totalRows: number;
   truncated: boolean;
 }> {
@@ -122,20 +137,24 @@ async function readWorkbookRows(
 
   if (name.endsWith(".csv")) {
     const text = await file.text();
-    return matrixToRows(splitCsvMatrix(text.replace(/^\uFEFF/, "")), maxRows);
+    const { matrix, rowNumbers } = splitCsvMatrix(text.replace(/^\uFEFF/, ""));
+    return matrixToRows(matrix, maxRows, (index) => rowNumbers[index] ?? index + 1);
   }
 
   const XLSX = await import("xlsx");
   const buffer = new Uint8Array(await file.arrayBuffer());
   const workbook = XLSX.read(buffer, { type: "array", cellFormula: false, cellHTML: false });
   const sheet = workbook.Sheets[workbook.SheetNames[0]];
-  if (!sheet) return { headers: [], rows: [], totalRows: 0, truncated: false };
+  if (!sheet) return { headers: [], rows: [], rowNumbers: [], totalRows: 0, truncated: false };
   const matrix = XLSX.utils.sheet_to_json<(string | number | null)[]>(sheet, {
     header: 1,
     defval: "",
     raw: false,
+    blankrows: true,
   }) as unknown as Array<Array<string | number | null>>;
-  return matrixToRows(matrix, maxRows);
+  // The used range may start below row 1.
+  const firstSheetRow = sheet["!ref"] ? XLSX.utils.decode_range(sheet["!ref"]).s.r : 0;
+  return matrixToRows(matrix, maxRows, (index) => firstSheetRow + index + 1);
 }
 
 function assertWithinRowLimit(
@@ -190,13 +209,25 @@ export async function parseImportFile(
     return rows.map((row) => applyImportColumnMapping(row, options.columnMapping!));
   }
   // Legacy path: normalize keys + aliases.
-  return rows.map((row) => {
-    const normalized: Record<string, string> = {};
-    for (const [key, value] of Object.entries(row)) {
-      normalized[normalizeKey(key)] = value;
-    }
-    return applyHeaderAliases(normalized);
-  });
+  return rows.map(toCanonicalRow);
+}
+
+/** Same rows as `parseImportFile`, each with its source sheet row number. Never truncates. */
+export async function parseImportFileWithRowNumbers(file: File) {
+  const { rows, rowNumbers, totalRows, truncated } = await readWorkbookRows(file);
+  assertWithinRowLimit(totalRows, truncated, true);
+  return rows.map((row, index) => ({
+    rowNumber: rowNumbers[index]!,
+    values: toCanonicalRow(row),
+  }));
+}
+
+function toCanonicalRow(row: Record<string, string>): Record<string, string> {
+  const normalized: Record<string, string> = {};
+  for (const [key, value] of Object.entries(row)) {
+    normalized[normalizeKey(key)] = value;
+  }
+  return applyHeaderAliases(normalized);
 }
 
 export function listImportFileHeaders(file: File) {

@@ -13,10 +13,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  confirmImportAction,
-  type ImportActionResult,
-} from "@/server/actions/imports";
+import { ImportJobPanel } from "@/components/people/import-job-panel";
 import { IssmDataTable } from "@/components/datatable/issm-data-table";
 import type { IssmDataTableColumn } from "@/lib/datatable/initialize-datatable";
 import {
@@ -25,10 +22,16 @@ import {
   clearAllSoftDeskCaches,
   softReplaceUrl,
 } from "@/lib/academics/soft-desk-page-cache";
-import type { ImportJob, ImportJobRow, ImportJobType } from "@/types/people";
+import { IMPORT_OUTCOME_LABELS, deriveImportOutcome } from "@/lib/imports/job-outcome";
+import type { FlaggedImportEmail, ImportRowsPage } from "@/lib/imports/import-rows";
+import type { ImportJob, ImportJobType } from "@/types/people";
 import { Upload } from "lucide-react";
 import { useActionState, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+
+type ImportActionResult =
+  | { ok: true; message: string; jobId?: string }
+  | { ok: false; message: string };
 
 export function ImportWorkspace({
   type,
@@ -39,7 +42,8 @@ export function ImportWorkspace({
   jobsPage = 1,
   jobsPageSize = 20,
   currentJob,
-  rows,
+  firstPage = null,
+  flaggedEmails = [],
   deskAuthKey = "session",
 }: {
   type: ImportJobType;
@@ -50,7 +54,8 @@ export function ImportWorkspace({
   jobsPage?: number;
   jobsPageSize?: number;
   currentJob?: ImportJob | null;
-  rows: ImportJobRow[];
+  firstPage?: ImportRowsPage | null;
+  flaggedEmails?: FlaggedImportEmail[];
   deskAuthKey?: string;
 }) {
   const router = useRouter();
@@ -61,8 +66,6 @@ export function ImportWorkspace({
   const [liveJobsPage, setLiveJobsPage] = useState(jobsPage);
   const [liveJobsPageSize, setLiveJobsPageSize] = useState(jobsPageSize);
   const [historyPending, setHistoryPending] = useState(false);
-  const [autoContinuing, setAutoContinuing] = useState(false);
-  const confirmInFlightRef = useRef(false);
   const historyPageCacheRef = useRef(
     new SoftDeskPageCache<ImportJob>({ ttlMs: 120_000, maxEntries: 32 }),
   );
@@ -140,56 +143,7 @@ export function ImportWorkspace({
     },
     null,
   );
-  const [confirmResult, confirmAction, confirmPending] = useActionState(
-    async (_prev: ImportActionResult | null, formData: FormData) => {
-      confirmInFlightRef.current = true;
-      try {
-        const result = await confirmImportAction(formData);
-        if (result.ok) {
-          clearAllSoftDeskCaches();
-          if (typeof result.remaining === "number" && result.remaining > 0) {
-            toast.success(result.message || `Imported a batch. ${result.remaining} rows remaining.`);
-          } else {
-            toast.success(
-              type === "STUDENT" ? "Student import completed." : "Faculty import completed.",
-            );
-          }
-        } else {
-          toast.error(academicFeedbackMessage(result.message, "Import could not be completed."));
-        }
-        return result;
-      } finally {
-        confirmInFlightRef.current = false;
-        setAutoContinuing(false);
-      }
-    },
-    null,
-  );
   const [, startContinue] = useTransition();
-  const autoContinueRef = useRef(false);
-
-  // Continue draining remaining VALID rows without leaving the import workspace.
-  useEffect(() => {
-    if (!confirmResult?.ok || !confirmResult.jobId) {
-      autoContinueRef.current = false;
-      return;
-    }
-    if (!(typeof confirmResult.remaining === "number" && confirmResult.remaining > 0)) {
-      autoContinueRef.current = false;
-      return;
-    }
-    if (confirmPending || confirmInFlightRef.current || autoContinueRef.current) return;
-    autoContinueRef.current = true;
-    confirmInFlightRef.current = true;
-    setAutoContinuing(true);
-    const fd = new FormData();
-    fd.set("jobId", confirmResult.jobId);
-    fd.set("type", type);
-    startContinue(() => {
-      autoContinueRef.current = false;
-      void confirmAction(fd);
-    });
-  }, [confirmResult, confirmPending, confirmAction, type, startContinue]);
 
   async function loadHistoryPage(nextPage: number, nextPageSize: number) {
     const params = new URLSearchParams();
@@ -266,15 +220,13 @@ export function ImportWorkspace({
     }
   }
 
-  const invalidRows = rows.filter((row) => row.status === "INVALID");
-  const validRows = rows.filter((row) => row.status === "VALID");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
 
   const historyColumns = useMemo<IssmDataTableColumn<ImportJob>[]>(
     () => [
       { key: "file", label: "File", getValue: (job) => job.source_filename },
-      { key: "status", label: "Status", getValue: (job) => job.status },
+      { key: "status", label: "Status", getValue: (job) => IMPORT_OUTCOME_LABELS[deriveImportOutcome(job)] },
       {
         key: "rows",
         label: "Rows",
@@ -406,68 +358,12 @@ export function ImportWorkspace({
       </Card>
 
       {currentJob ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Preview: {currentJob.source_filename}</CardTitle>
-            <CardDescription>
-              {currentJob.valid_rows} valid · {currentJob.invalid_rows} invalid ·{" "}
-              {currentJob.imported_rows} imported · {currentJob.skipped_rows} skipped ·{" "}
-              {currentJob.failed_rows} failed · status {currentJob.status}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {invalidRows.length > 0 ? (
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Invalid rows (shown before confirm)</p>
-                <RowTable rows={invalidRows} tableId="import-preview-invalid-rows" />
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">No invalid rows in this preview.</p>
-            )}
-            {validRows.length > 0 ? (
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Valid rows ready to import</p>
-                <RowTable rows={validRows.slice(0, 20)} tableId="import-preview-valid-rows" />
-              </div>
-            ) : null}
-
-            <div className="flex flex-wrap gap-2">
-              {currentJob.status !== "COMPLETED" ? (
-                <form data-issm-confirm="save" action={confirmAction}>
-                  <input type="hidden" name="jobId" value={currentJob.id} />
-                  <input type="hidden" name="type" value={type} />
-                  <Button
-                    type="submit"
-                    size="compact"
-                    disabled={
-                      confirmPending ||
-                      autoContinuing ||
-                      (currentJob.valid_rows === 0 && currentJob.status === "PREVIEWED")
-                    }
-                  >
-                    {confirmPending || autoContinuing
-                      ? "Importing..."
-                      : currentJob.status === "IMPORTING"
-                        ? "Continue import"
-                        : "Confirm import"}
-                  </Button>
-                </form>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  This job is complete. Confirming again will not create duplicates.
-                </p>
-              )}
-              <Button asChild size="compact" variant="outline">
-                <a href={`/api/imports/${currentJob.id}/errors`}>Download error report</a>
-              </Button>
-            </div>
-            {confirmResult ? (
-              <p className={`text-sm ${confirmResult.ok ? "text-foreground" : "text-destructive"}`}>
-                {confirmResult.message}
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
+        <ImportJobPanel
+          key={currentJob.id}
+          job={currentJob}
+          firstPage={firstPage}
+          flaggedEmails={flaggedEmails}
+        />
       ) : null}
 
       <Card>
@@ -498,7 +394,7 @@ export function ImportWorkspace({
             renderRow={(job) => (
               <>
                 <td className="px-3 py-2">{job.source_filename}</td>
-                <td className="px-3 py-2">{job.status}</td>
+                <td className="px-3 py-2">{IMPORT_OUTCOME_LABELS[deriveImportOutcome(job)]}</td>
                 <td className="px-3 py-2">
                   {job.imported_rows}/{job.total_rows}
                 </td>
@@ -515,59 +411,5 @@ export function ImportWorkspace({
         </CardContent>
       </Card>
     </div>
-  );
-}
-
-function RowTable({ rows, tableId }: { rows: ImportJobRow[]; tableId: string }) {
-  const columns = useMemo<IssmDataTableColumn<ImportJobRow>[]>(
-    () => [
-      { key: "row", label: "Row", getValue: (row) => String(row.row_number) },
-      {
-        key: "identity",
-        label: "Identity",
-        getValue: (row) => {
-          const id =
-            row.normalized_payload.identity?.registerNumber ??
-            row.normalized_payload.identity?.employeeId ??
-            "";
-          const name = row.normalized_payload.identity?.fullName ?? "";
-          return `${id} ${name}`.trim();
-        },
-      },
-      { key: "status", label: "Status", getValue: (row) => row.status },
-      {
-        key: "errors",
-        label: "Errors",
-        getValue: (row) => (row.errors ?? []).join("; "),
-      },
-    ],
-    [],
-  );
-
-  return (
-    <IssmDataTable
-      tableId={tableId}
-      className="lead-desk-datatable"
-      mode="client"
-      columnSort={false}
-      rows={rows}
-      columns={columns}
-      getRowKey={(row) => row.id}
-      emptyMessage="No rows to show."
-      tableClassName="min-w-[640px]"
-      renderRow={(row) => (
-        <>
-          <td className="px-3 py-2">{row.row_number}</td>
-          <td className="px-3 py-2">
-            {row.normalized_payload.identity?.registerNumber ??
-              row.normalized_payload.identity?.employeeId ??
-              "—"}{" "}
-            · {row.normalized_payload.identity?.fullName ?? "—"}
-          </td>
-          <td className="px-3 py-2">{row.status}</td>
-          <td className="px-3 py-2 text-destructive">{(row.errors ?? []).join("; ") || "—"}</td>
-        </>
-      )}
-    />
   );
 }
