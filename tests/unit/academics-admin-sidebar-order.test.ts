@@ -1,30 +1,38 @@
-import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/academics/admin",
+  useRouter: () => ({ prefetch: () => {} }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+import { IssmSidebarNav } from "@/components/layout/issm-sidebar-nav";
 import {
   ACADEMICS_ADMIN_NAV_GROUP_ORDER,
   academicsAdminNavLinks,
 } from "@/lib/navigation/academics-admin-links";
 import { resolveSidebarLinks } from "@/lib/navigation/resolve-sidebar-links";
 
-function renderedGroupOrder(links: { group?: string }[]) {
-  const order: string[] = [];
-  for (const link of links) {
-    const label = link.group ?? "Menu";
-    if (!order.includes(label)) order.push(label);
-  }
-  return order;
-}
-
-describe("Academics Admin sidebar group order", () => {
-  it("renders Academic Setup, Academics, Access, Placement, System in that order", () => {
-    expect(renderedGroupOrder(academicsAdminNavLinks)).toEqual([
-      "Academic Setup",
-      "Academics",
-      "Access",
-      "Placement",
-      "System",
+describe("Academics Admin sidebar order", () => {
+  it("renders Dashboard first, then each group in order, and marks Dashboard active", () => {
+    const html = renderToStaticMarkup(
+      createElement(IssmSidebarNav, {
+        links: academicsAdminNavLinks,
+        current: "dashboard",
+        accordionGroups: true,
+        exclusiveGroups: true,
+      }),
+    );
+    const headings = [...html.matchAll(/<button[^>]*><span>([^<]+)<\/span>/g)].map((match) => match[1]);
+    expect(headings).toEqual(["Academic Setup", "Academics", "Access", "Placement", "System"]);
+    expect(headings).toEqual([...ACADEMICS_ADMIN_NAV_GROUP_ORDER]);
+    expect(html.indexOf("Dashboard")).toBeGreaterThan(-1);
+    expect(html.indexOf("Dashboard")).toBeLessThan(html.indexOf("Academic Setup"));
+    expect(html.match(/<a[^>]*aria-current="page"[^>]*>/g)).toEqual([
+      expect.stringContaining('href="/academics/admin"'),
     ]);
-    expect(renderedGroupOrder(academicsAdminNavLinks)).toEqual([...ACADEMICS_ADMIN_NAV_GROUP_ORDER]);
   });
 
   it("keeps each group's links contiguous so no group is split", () => {
@@ -40,11 +48,11 @@ describe("Academics Admin sidebar group order", () => {
     expect(
       academicsAdminNavLinks.map((link) => [link.group, link.key, link.href, link.icon]),
     ).toEqual([
+      [undefined, "dashboard", "/academics/admin", "LayoutDashboard"],
       ["Academic Setup", "academic", "/academics/admin/academic", "School"],
       ["Academic Setup", "students", "/academics/admin/students", "GraduationCap"],
       ["Academic Setup", "faculty", "/academics/admin/faculty", "UsersRound"],
       ["Academic Setup", "timetable", "/academics/admin/timetable", "CalendarDays"],
-      ["Academics", "dashboard", "/academics/admin", "LayoutDashboard"],
       ["Academics", "attendance", "/academics/admin/attendance", "ClipboardCheck"],
       ["Academics", "assessments", "/academics/admin/assessments", "FileCheck2"],
       ["Academics", "marks", "/academics/admin/marks", "ChartNoAxesColumnIncreasing"],

@@ -76,6 +76,7 @@ export async function POST(request: Request) {
       countErrorMessage:
         "countErrorMessage" in list ? list.countErrorMessage ?? null : null,
       pageBoundaryId: "pageBoundaryId" in list ? list.pageBoundaryId ?? null : null,
+      summary: "summary" in list ? list.summary ?? null : null,
       page: query.page,
       pageSize: query.pageSize,
       search: query.search,

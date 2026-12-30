@@ -12,6 +12,13 @@ export const ACADEMICS_ADMIN_NAV_GROUP_ORDER = [
 
 export const academicsAdminNavLinks: NavLink[] = [
   {
+    href: academicsPath("/academics/admin"),
+    label: "Dashboard",
+    key: "dashboard",
+    icon: "LayoutDashboard",
+    pinned: true,
+  },
+  {
     href: academicsPath("/academics/admin/academic"),
     label: "Setup",
     key: "academic",
@@ -38,13 +45,6 @@ export const academicsAdminNavLinks: NavLink[] = [
     key: "timetable",
     icon: "CalendarDays",
     group: "Academic Setup",
-  },
-  {
-    href: academicsPath("/academics/admin"),
-    label: "Dashboard",
-    key: "dashboard",
-    icon: "LayoutDashboard",
-    group: "Academics",
   },
   {
     href: academicsPath("/academics/admin/attendance"),

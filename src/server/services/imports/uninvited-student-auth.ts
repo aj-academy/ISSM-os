@@ -112,8 +112,9 @@ export async function createUninvitedStudentAuthUser(input: {
  *  1. Nobody has ever used or been offered the account: never confirmed, signed in,
  *     invited, or sent a confirmation or recovery email.
  *  2. A Student Import created it: either the service-role-only metadata stamp, or
- *     (for accounts created before that stamp existed) an import row for the same
- *     email in this institution whose job predates the account.
+ *     (for accounts created before that stamp existed) an import row with the same
+ *     email and name, in a job that was running at the moment the account was created.
+ *     An email match alone, or a file that was only previewed, is never enough.
  * Any lookup failure returns false, so the account stays blocked.
  */
 export async function isUnfinishedStudentImportIdentity(
@@ -146,20 +147,57 @@ export async function isUnfinishedStudentImportIdentity(
     );
   }
 
+  const fullName = String((user.user_metadata as Record<string, unknown> | null)?.full_name ?? "");
+  if (!fullName) return false;
+
   // Read under the administrator's own RLS: import rows outside their scope are not evidence.
   const authenticated = await createAuthenticatedServerClient();
   const { data: rows, error: rowsError } = await authenticated
     .from("import_job_rows")
-    .select("id, import_jobs!inner(institution_id, type, created_at)")
+    .select("job_id, import_jobs!inner(institution_id, type, created_at)")
     .eq("import_jobs.institution_id", input.institutionId)
     .eq("import_jobs.type", "STUDENT")
     .lte("import_jobs.created_at", user.created_at)
     .eq("normalized_payload->identity->>officialEmail", input.email)
-    .in("status", ["VALID", "SKIPPED_DUPLICATE", "FAILED"])
-    .limit(1);
+    .eq("normalized_payload->identity->>fullName", fullName)
+    .in("status", ["VALID", "SKIPPED_DUPLICATE", "FAILED"]);
   if (rowsError) {
     logger.error("Import provenance lookup failed", { code: rowsError.code });
     return false;
   }
-  return (rows ?? []).length > 0;
+  const jobIds = [...new Set((rows ?? []).map((row) => String(row.job_id)))];
+  if (jobIds.length === 0) return false;
+  return wasImportRunningAt(service, input.institutionId, jobIds, Date.parse(user.created_at));
+}
+
+/**
+ * True when one of these jobs had been confirmed, and had not yet finished, at that moment.
+ * Uses the audit trail because a job's own `updated_at` moves on every retry.
+ */
+async function wasImportRunningAt(
+  service: ServiceClient,
+  institutionId: string,
+  jobIds: string[],
+  at: number,
+): Promise<boolean> {
+  const { data, error } = await service
+    .from("audit_logs")
+    .select("entity_id, action, created_at")
+    .eq("institution_id", institutionId)
+    .eq("entity_type", "IMPORT_JOB")
+    .in("entity_id", jobIds)
+    .order("created_at", { ascending: true });
+  if (error) {
+    logger.error("Import run history lookup failed", { code: error.code });
+    return false;
+  }
+  return jobIds.some((jobId) => {
+    const events = (data ?? []).filter((event) => event.entity_id === jobId);
+    const previous = events.filter((event) => Date.parse(event.created_at) <= at).at(-1);
+    const next = events.find((event) => Date.parse(event.created_at) > at);
+    return (
+      previous?.action === "IMPORT_CONFIRMED" &&
+      /^IMPORT_(COMPLETED|FAILED)/.test(String(next?.action ?? ""))
+    );
+  });
 }

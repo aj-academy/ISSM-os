@@ -375,9 +375,12 @@ export async function listStudents(query: ListQuery, options: ListStudentsOption
     from + items.length + (items.length >= query.pageSize ? query.pageSize : 0);
   timings.transformMs = Date.now() - transformStarted;
 
+  /** Campus totals for the directory chips; they do not depend on the status filter or search. */
+  let summary: { total: number | null; active: number | null } | null = null;
+
   const finish = <T extends Record<string, unknown>>(result: T) => {
     timings.totalMs = Date.now() - wall0;
-    const withBoundary = { ...result, pageBoundaryId };
+    const withBoundary = { ...result, pageBoundaryId, summary };
     return debugTiming ? { ...withBoundary, timings } : withBoundary;
   };
 
@@ -398,6 +401,31 @@ export async function listStudents(query: ListQuery, options: ListStudentsOption
 
   try {
     const countStarted = Date.now();
+    const countAll = () =>
+      Promise.all(
+        ["ALL", "ACTIVE"].map((status) =>
+          countCampusStudentsDetailedCached(supabase, {
+            actorUserId: session.user.id,
+            institutionId: session.user.institution_id,
+            campusId,
+            status,
+          }),
+        ),
+      );
+    let [all, active] = await countAll();
+    const loaded = from + items.length;
+    if (all!.total < loaded || (query.status === "ACTIVE" && active!.total < loaded)) {
+      // Another server instance added students after these totals were cached.
+      const { invalidateCampusStudentCountCache } = await import(
+        "@/server/services/people/campus-scoped-counts"
+      );
+      invalidateCampusStudentCountCache({ actorUserId: session.user.id, campusId });
+      [all, active] = await countAll();
+    }
+    summary = {
+      total: all!.complete ? all!.total : null,
+      active: active!.complete ? active!.total : null,
+    };
     // Name contains: single head count under RLS (post-InitPlan). Avoid multi-page keyset walks.
     const counted = searchNameContains
       ? await (async () => {

@@ -69,6 +69,18 @@ import {
 
 type Kind = "students" | "faculty";
 type Row = Record<string, unknown>;
+type StudentSummary = { total: number | null; active: number | null };
+type PageJson = {
+  ok: boolean;
+  message?: string;
+  rows?: Row[];
+  total?: number;
+  countIncomplete?: boolean;
+  countErrorMessage?: string | null;
+  totalExact?: boolean;
+  pageBoundaryId?: string | null;
+  summary?: StudentSummary | null;
+};
 
 export function PeopleWorkspace({
   kind,
@@ -108,6 +120,8 @@ export function PeopleWorkspace({
   const [loadError, setLoadError] = useState(initialLoadError);
   const [listWarning, setListWarning] = useState(initialListWarning);
   const [totalExact, setTotalExact] = useState(!initialListWarning);
+  /** Campus-wide student totals, independent of the status filter and search. */
+  const [summary, setSummary] = useState<StudentSummary | null>(null);
   const [jsonPending, setJsonPending] = useState(false);
   const fetchGenRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -389,6 +403,48 @@ export function PeopleWorkspace({
       window.clearTimeout(timer);
     };
   }, [configured, deskAuthKey, kind, serverSnap]);
+  // The first page arrives without totals so it renders quickly; fetch the exact ones here.
+  useEffect(() => {
+    if (kind !== "students" || !configured || serverSnap.loadError) return;
+    if (activeAuthRef.current !== deskAuthKey) return;
+    const abort = new AbortController();
+    countAbortRef.current = abort;
+    const gen = fetchGenRef.current;
+    void (async () => {
+      try {
+        const res = await fetch("/api/academics/admin/students/page", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            page: serverSnap.page,
+            pageSize: serverSnap.pageSize,
+            search: serverSnap.search.trim(),
+            status: serverSnap.status,
+            includeCount: true,
+            expectedCampusId: parseCampusIdFromSoftDeskAuthKey(deskAuthKey),
+          }),
+          signal: abort.signal,
+          cache: "no-store",
+        });
+        const json = (await res.json()) as PageJson;
+        if (abort.signal.aborted || gen !== fetchGenRef.current) return;
+        if (res.status === 401 || res.status === 403) {
+          unauthorizedHandlerRef.current(
+            json.message || "Your campus access has changed. Refreshing workspace.",
+          );
+          return;
+        }
+        if (!res.ok || !json.ok) return;
+        setSummary(json.summary ?? null);
+        setTotal(Number(json.total ?? 0));
+        setTotalExact(json.totalExact === true);
+        setListWarning(json.totalExact ? undefined : json.countErrorMessage || undefined);
+      } catch {
+        // The rows are already shown; the provisional total and its notice stay in place.
+      }
+    })();
+    return () => abort.abort();
+  }, [configured, deskAuthKey, kind, serverSnap]);
   const selectionScope = `${kind}|${page}|${search}|${status}`;
   const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({
     scope: selectionScope,
@@ -450,28 +506,28 @@ export function PeopleWorkspace({
         {
           key: "TOTAL",
           label: "Total Students",
-          value: total,
-          hint: countsUnavailable ? "Provisional until exact count succeeds" : "Current filter total",
+          value: summary?.total ?? null,
+          hint: "All students in this campus",
           active: status === "ALL",
         },
         {
           key: "ACTIVE",
           label: "Active",
-          value: status === "ACTIVE" ? total : status === "ALL" || status === "INACTIVE" ? null : total,
-          hint: status === "ACTIVE" ? "Active students in view" : "Select Active status to count",
+          value: summary?.active ?? null,
+          hint: "Active students in this campus",
           active: status === "ACTIVE",
         },
         {
           key: "INACTIVE",
           label: "Inactive",
-          value: status === "INACTIVE" ? total : null,
+          value: status === "INACTIVE" && !countsUnavailable ? total : null,
           hint: status === "INACTIVE" ? "Inactive students in view" : "Select Inactive status to count",
           active: status === "INACTIVE",
         },
       ];
     }
     return [];
-  }, [kind, total, status, countsUnavailable]);
+  }, [kind, total, status, countsUnavailable, summary]);
 
   function openCreate() {
     setEditing(null);
@@ -551,17 +607,6 @@ export function PeopleWorkspace({
     }
     return `${base}?${params.toString()}`;
   }
-
-  type PageJson = {
-    ok: boolean;
-    message?: string;
-    rows?: Row[];
-    total?: number;
-    countIncomplete?: boolean;
-    countErrorMessage?: string | null;
-    totalExact?: boolean;
-    pageBoundaryId?: string | null;
-  };
 
   function studentsCacheAuth(authOverride?: string) {
     return { authKey: authOverride ?? effectiveAuthKey, resource: "academics-students" };
@@ -845,8 +890,8 @@ export function PeopleWorkspace({
       if (gen === fetchGenRef.current) setJsonPending(false);
     }
 
-    // Recount only when filters/search change — not on ordinary Next/Previous.
-    if (!filtersChanged || gen !== fetchGenRef.current) return;
+    // Recount only while the exact total is unknown — not on ordinary Next/Previous.
+    if (reuseExactTotal || gen !== fetchGenRef.current) return;
     const countAbort = new AbortController();
     countAbortRef.current = countAbort;
     try {
@@ -876,6 +921,7 @@ export function PeopleWorkspace({
       if (!countRes.ok || !countJson.ok) return;
       setRows(countJson.rows ?? []);
       setTotal(Number(countJson.total ?? 0));
+      setSummary(countJson.summary ?? null);
       const exact = countJson.totalExact === true || countJson.countIncomplete === false;
       setTotalExact(exact);
       setListWarning(
@@ -1117,6 +1163,7 @@ export function PeopleWorkspace({
       pageCacheRef.current.bindAuthKey(nextAuthKey);
       activeAuthRef.current = nextAuthKey;
       setEffectiveAuthKey(nextAuthKey);
+      setSummary(null);
       if (kind === "students") {
         void loadStudentsJson({ page: 1, authOverride: nextAuthKey, campusSwitch: true });
       } else {
@@ -1327,7 +1374,6 @@ export function PeopleWorkspace({
           {kind === "students" ? (
             <AcademicsDeskKpiChips
               items={kpiItems}
-              unavailable={countsUnavailable}
               ariaLabel={`${kind} summary counts`}
             />
           ) : null}
