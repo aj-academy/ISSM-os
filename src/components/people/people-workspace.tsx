@@ -33,11 +33,6 @@ import { AdmissionsSectionCard } from "@/components/admissions/ui";
 import { ConfirmSubmitButton } from "@/components/feedback/confirm-submit-button";
 import { useGuardedMutation } from "@/components/feedback/use-guarded-mutation";
 import { FacultyForm, StudentForm } from "@/components/people/people-forms";
-import {
-  parseAcademicStaffView,
-  type AcademicStaffDirectoryCounts,
-  type AcademicStaffView,
-} from "@/lib/academics/academic-staff-directory";
 import { Button } from "@/components/ui/button";
 import {
   SoftDeskPageCache,
@@ -83,8 +78,6 @@ export function PeopleWorkspace({
   pageSize: initialPageSize,
   search: initialSearch,
   status: initialStatus,
-  staffView: initialStaffView = "all",
-  staffCounts: initialStaffCounts,
   configured,
   loadError: initialLoadError,
   listWarning: initialListWarning,
@@ -97,8 +90,6 @@ export function PeopleWorkspace({
   pageSize: number;
   search: string;
   status: string;
-  staffView?: AcademicStaffView;
-  staffCounts?: AcademicStaffDirectoryCounts;
   configured: boolean;
   loadError?: string;
   listWarning?: string;
@@ -114,14 +105,6 @@ export function PeopleWorkspace({
   const [pageSize, setPageSize] = useState(initialPageSize);
   const [search, setSearch] = useState(initialSearch);
   const [status, setStatus] = useState(initialStatus);
-  const [staffView, setStaffView] = useState<AcademicStaffView>(parseAcademicStaffView(initialStaffView));
-  const [staffCounts, setStaffCounts] = useState<AcademicStaffDirectoryCounts>(
-    initialStaffCounts ?? {
-      allStaff: initialTotal,
-      teachingFaculty: initialTotal,
-      leadershipAndCoordinators: 0,
-    },
-  );
   const [loadError, setLoadError] = useState(initialLoadError);
   const [listWarning, setListWarning] = useState(initialListWarning);
   const [totalExact, setTotalExact] = useState(!initialListWarning);
@@ -215,8 +198,6 @@ export function PeopleWorkspace({
     pageSize: initialPageSize,
     search: initialSearch,
     status: initialStatus,
-    staffView: initialStaffView,
-    staffCounts: initialStaffCounts,
     loadError: initialLoadError,
     listWarning: initialListWarning,
   });
@@ -228,8 +209,6 @@ export function PeopleWorkspace({
     initialPageSize !== serverSnap.pageSize ||
     initialSearch !== serverSnap.search ||
     initialStatus !== serverSnap.status ||
-    initialStaffView !== serverSnap.staffView ||
-    initialStaffCounts !== serverSnap.staffCounts ||
     initialLoadError !== serverSnap.loadError ||
     initialListWarning !== serverSnap.listWarning
   ) {
@@ -240,8 +219,6 @@ export function PeopleWorkspace({
       pageSize: initialPageSize,
       search: initialSearch,
       status: initialStatus,
-      staffView: initialStaffView,
-      staffCounts: initialStaffCounts,
       loadError: initialLoadError,
       listWarning: initialListWarning,
     });
@@ -251,10 +228,6 @@ export function PeopleWorkspace({
     setPageSize(initialPageSize);
     setSearch(initialSearch);
     setStatus(initialStatus);
-    setStaffView(parseAcademicStaffView(initialStaffView));
-    if (initialStaffCounts) {
-      setStaffCounts(initialStaffCounts);
-    }
     setLoadError(initialLoadError);
     setListWarning(initialListWarning);
     setTotalExact(!initialListWarning);
@@ -275,7 +248,6 @@ export function PeopleWorkspace({
     if (!configured || serverSnap.loadError || activeAuthRef.current !== deskAuthKey) return;
     markSoftDeskAuthVerified(deskAuthKey);
 
-    const activeView = parseAcademicStaffView(serverSnap.staffView);
     const resource = kind === "students" ? "academics-students" : "academics-faculty";
     const normSearch = serverSnap.search.trim();
     const initialKey = buildSoftDeskPageKey(
@@ -292,7 +264,6 @@ export function PeopleWorkspace({
             pageSize: serverSnap.pageSize,
             search: normSearch,
             status: serverSnap.status,
-            view: activeView,
           },
     );
     const lastId =
@@ -325,7 +296,6 @@ export function PeopleWorkspace({
             pageSize: serverSnap.pageSize,
             search: normSearch,
             status: serverSnap.status,
-            view: activeView,
           },
     );
     if (cache.get(nextKey) || cache.isInflight(nextKey)) return;
@@ -394,7 +364,6 @@ export function PeopleWorkspace({
               pageSize: serverSnap.pageSize,
               search: normSearch,
               status: serverSnap.status,
-              view: activeView,
               expectedCampusId,
             }),
             signal: abort.signal,
@@ -420,7 +389,7 @@ export function PeopleWorkspace({
       window.clearTimeout(timer);
     };
   }, [configured, deskAuthKey, kind, serverSnap]);
-  const selectionScope = `${kind}|${staffView}|${page}|${search}|${status}`;
+  const selectionScope = `${kind}|${page}|${search}|${status}`;
   const [selection, setSelection] = useState<{ scope: string; ids: string[] }>({
     scope: selectionScope,
     ids: [],
@@ -501,30 +470,8 @@ export function PeopleWorkspace({
         },
       ];
     }
-    return [
-      {
-        key: "ALL_STAFF",
-        label: "All Academic Staff",
-        value: staffCounts.allStaff,
-        hint: "Deduplicated staff on selected campus",
-        active: staffView === "all",
-      },
-      {
-        key: "TEACHING_FACULTY",
-        label: "Teaching Faculty",
-        value: staffCounts.teachingFaculty,
-        hint: "Eligible for subject & timetable allocation",
-        active: staffView === "teaching",
-      },
-      {
-        key: "LEADERSHIP_COORDINATORS",
-        label: "Leadership & Coordinators",
-        value: staffCounts.leadershipAndCoordinators,
-        hint: "Academic Heads & Academic Coordinators",
-        active: staffView === "leadership",
-      },
-    ];
-  }, [kind, total, status, countsUnavailable, staffCounts, staffView]);
+    return [];
+  }, [kind, total, status, countsUnavailable]);
 
   function openCreate() {
     setEditing(null);
@@ -591,7 +538,6 @@ export function PeopleWorkspace({
     pageSize?: number;
     search?: string;
     status?: string;
-    view?: AcademicStaffView;
   }) {
     const params = new URLSearchParams();
     params.set("page", String(next.page ?? page));
@@ -602,12 +548,6 @@ export function PeopleWorkspace({
     const nextStatus = next.status ?? status;
     if (nextStatus !== "ACTIVE") {
       params.set("status", nextStatus);
-    }
-    if (kind === "faculty") {
-      const nextView = next.view ?? staffView;
-      if (nextView !== "all") {
-        params.set("view", nextView);
-      }
     }
     return `${base}?${params.toString()}`;
   }
@@ -955,35 +895,29 @@ export function PeopleWorkspace({
     }
   }
 
-  const staffCountsByCacheKeyRef = useRef<Map<string, AcademicStaffDirectoryCounts>>(new Map());
-
   async function loadFacultyJson(next: {
     page?: number;
     pageSize?: number;
     search?: string;
     status?: string;
-    view?: AcademicStaffView;
     authOverride?: string;
     campusSwitch?: boolean;
     forceRefresh?: boolean;
   }) {
     if (next.forceRefresh) {
       pageCacheRef.current.clear();
-      staffCountsByCacheKeyRef.current.clear();
     }
     const useAuthKey = next.authOverride ?? effectiveAuthKey;
     const nextPage = next.page ?? page;
     const nextSize = next.pageSize ?? pageSize;
     const nextSearch = (next.search ?? search).trim();
     const nextStatus = next.status ?? status;
-    const nextView = parseAcademicStaffView(next.view ?? staffView);
     softReplaceUrl(
       hrefFor({
         page: nextPage,
         pageSize: nextSize,
         search: nextSearch,
         status: nextStatus,
-        view: nextView,
       }),
     );
 
@@ -993,33 +927,28 @@ export function PeopleWorkspace({
       pageSize: nextSize,
       search: nextSearch,
       status: nextStatus,
-      view: nextView,
     });
     const cached =
       next.campusSwitch || isSoftDeskCacheWithinAuthContract(useAuthKey)
         ? pageCacheRef.current.get(cacheKey)
         : null;
     const expectedCampusId = parseCampusIdFromSoftDeskAuthKey(useAuthKey);
-    if (cached && (!next.campusSwitch || staffCountsByCacheKeyRef.current.has(cacheKey))) {
-      const cachedCounts = staffCountsByCacheKeyRef.current.get(cacheKey);
+    if (cached) {
       setJsonPending(false);
       setLoadError(undefined);
       setRows(cached.rows);
       setTotal(cached.total);
-      if (cachedCounts) setStaffCounts(cachedCounts);
       setTotalExact(true);
       setListWarning(undefined);
       setPage(nextPage);
       setPageSize(nextSize);
       setSearch(nextSearch);
       setStatus(nextStatus);
-      setStaffView(nextView);
       const nextKey = buildSoftDeskPageKey(auth, {
         page: nextPage + 1,
         pageSize: nextSize,
         search: nextSearch,
         status: nextStatus,
-        view: nextView,
       });
       if (
         nextPage * nextSize < cached.total &&
@@ -1035,7 +964,6 @@ export function PeopleWorkspace({
               pageSize: nextSize,
               search: nextSearch,
               status: nextStatus,
-              view: nextView,
               expectedCampusId,
             }),
             cache: "no-store",
@@ -1045,7 +973,6 @@ export function PeopleWorkspace({
             message?: string;
             rows?: Row[];
             total?: number;
-            counts?: AcademicStaffDirectoryCounts;
           };
           if (res.status === 401 || res.status === 403) {
             if (activeAuthRef.current === useAuthKey) {
@@ -1057,7 +984,6 @@ export function PeopleWorkspace({
           }
           if (!res.ok || json.ok === false) return null;
           markSoftDeskAuthVerified(useAuthKey);
-          if (json.counts) staffCountsByCacheKeyRef.current.set(nextKey, json.counts);
           return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
         });
       }
@@ -1079,7 +1005,6 @@ export function PeopleWorkspace({
     setJsonPending(true);
 
     try {
-      let latestCounts: AcademicStaffDirectoryCounts | undefined;
       const entry = await pageCacheRef.current.load(cacheKey, async () => {
         const res = await fetch("/api/academics/admin/faculty/page", {
           method: "POST",
@@ -1089,7 +1014,6 @@ export function PeopleWorkspace({
             pageSize: nextSize,
             search: nextSearch,
             status: nextStatus,
-            view: nextView,
             expectedCampusId,
           }),
           signal: abort.signal,
@@ -1100,7 +1024,6 @@ export function PeopleWorkspace({
           message?: string;
           rows?: Row[];
           total?: number;
-          counts?: AcademicStaffDirectoryCounts;
         };
         if (res.status === 401 || res.status === 403) {
           if (activeAuthRef.current === useAuthKey) {
@@ -1114,10 +1037,6 @@ export function PeopleWorkspace({
           throw new Error(json.message || "Faculty could not be loaded.");
         }
         markSoftDeskAuthVerified(useAuthKey);
-        if (json.counts) {
-          latestCounts = json.counts;
-          staffCountsByCacheKeyRef.current.set(cacheKey, json.counts);
-        }
         return {
           rows: json.rows ?? [],
           total: Number(json.total ?? 0),
@@ -1128,21 +1047,17 @@ export function PeopleWorkspace({
       setLoadError(undefined);
       setRows(entry.rows);
       setTotal(entry.total);
-      const resolvedCounts = latestCounts ?? staffCountsByCacheKeyRef.current.get(cacheKey);
-      if (resolvedCounts) setStaffCounts(resolvedCounts);
       setTotalExact(true);
       setListWarning(undefined);
       setPage(nextPage);
       setPageSize(nextSize);
       setSearch(nextSearch);
       setStatus(nextStatus);
-      setStaffView(nextView);
       const nextKey = buildSoftDeskPageKey(auth, {
         page: nextPage + 1,
         pageSize: nextSize,
         search: nextSearch,
         status: nextStatus,
-        view: nextView,
       });
       if (
         nextPage * nextSize < entry.total &&
@@ -1158,7 +1073,6 @@ export function PeopleWorkspace({
               pageSize: nextSize,
               search: nextSearch,
               status: nextStatus,
-              view: nextView,
               expectedCampusId,
             }),
             cache: "no-store",
@@ -1168,7 +1082,6 @@ export function PeopleWorkspace({
             message?: string;
             rows?: Row[];
             total?: number;
-            counts?: AcademicStaffDirectoryCounts;
           };
           if (res.status === 401 || res.status === 403) {
             if (activeAuthRef.current === useAuthKey) {
@@ -1180,7 +1093,6 @@ export function PeopleWorkspace({
           }
           if (!res.ok || json.ok === false) return null;
           markSoftDeskAuthVerified(useAuthKey);
-          if (json.counts) staffCountsByCacheKeyRef.current.set(nextKey, json.counts);
           return { rows: json.rows ?? [], total: Number(json.total ?? 0), totalExact: true };
         });
       }
@@ -1218,7 +1130,6 @@ export function PeopleWorkspace({
     pageSize?: number;
     search?: string;
     status?: string;
-    view?: AcademicStaffView;
   }) {
     if (kind === "students") {
       void loadStudentsJson(next);
@@ -1282,7 +1193,7 @@ export function PeopleWorkspace({
     if (kind === "students") {
       void loadStudentsJson({ page, pageSize, search, status, forceRefresh: true });
     } else {
-      void loadFacultyJson({ page, pageSize, search, status, view: staffView, forceRefresh: true });
+      void loadFacultyJson({ page, pageSize, search, status, forceRefresh: true });
     }
   }
 
@@ -1411,66 +1322,10 @@ export function PeopleWorkspace({
       ) : null}
 
       <AdmissionsSectionCard
-        title={
-          kind === "students"
-            ? "Students"
-            : staffView === "teaching"
-              ? "Teaching Faculty"
-              : staffView === "leadership"
-                ? "Academic Leadership & Coordinators"
-                : "All Academic Staff"
-        }
+        title={kind === "students" ? "Students" : "All Academic Staff"}
         className={jsonPending ? "opacity-60" : undefined}
       >
         <div className="space-y-3">
-          {kind === "faculty" ? (
-            <div
-              role="tablist"
-              aria-label="Academic staff directory views"
-              className="flex flex-wrap items-center gap-2 border-b border-[var(--issm-line)] pb-2.5"
-            >
-              {(
-                [
-                  { id: "all", label: "All Academic Staff", count: staffCounts.allStaff },
-                  { id: "teaching", label: "Teaching Faculty", count: staffCounts.teachingFaculty },
-                  {
-                    id: "leadership",
-                    label: "Academic Leadership & Coordinators",
-                    count: staffCounts.leadershipAndCoordinators,
-                  },
-                ] as const
-              ).map((tab) => {
-                const selectedTab = staffView === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={selectedTab}
-                    disabled={jsonPending}
-                    onClick={() => navigateList({ page: 1, view: tab.id })}
-                    className={
-                      selectedTab
-                        ? "inline-flex items-center gap-2 rounded-[2px] border border-[var(--issm-brand)] bg-[var(--issm-brand)] px-3 py-1.5 text-xs font-semibold text-white"
-                        : "inline-flex items-center gap-2 rounded-[2px] border border-[var(--issm-line)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--issm-ink)] hover:bg-[var(--issm-surface)]"
-                    }
-                  >
-                    <span>{tab.label}</span>
-                    <span
-                      className={
-                        selectedTab
-                          ? "rounded-[2px] bg-white/20 px-1.5 py-0.5 text-[11px] font-semibold text-white"
-                          : "rounded-[2px] bg-[var(--issm-surface)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--issm-muted)]"
-                      }
-                    >
-                      {tab.count}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-
           {kind === "students" ? (
             <AcademicsDeskKpiChips
               items={kpiItems}
