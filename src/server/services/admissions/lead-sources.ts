@@ -307,7 +307,38 @@ export async function recordLeadSourceAttribution(input: {
     throw new AppError("INTERNAL_ERROR");
   }
 
-  const isPrimary = !primaryExisting;
+  // A legacy lead can already have its original source in admission_leads.source
+  // without an attribution row. A later duplicate integration must NOT become
+  // primary merely because the attribution history was not backfilled.
+  const { data: lead, error: leadLookupError } = await supabase
+    .from("admission_leads")
+    .select("source, primary_source_id")
+    .eq("id", input.leadId)
+    .eq("institution_id", input.institutionId)
+    .single();
+  if (leadLookupError || !lead) {
+    logger.error("recordLeadSourceAttribution lead lookup failed", {
+      code: leadLookupError?.code,
+    });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const storedSource = typeof lead.source === "string" ? lead.source.trim() : "";
+  const storedPrimarySourceId =
+    typeof lead.primary_source_id === "string" ? lead.primary_source_id : null;
+  const incomingSource = await resolveSourceByCodeOrId({
+    institutionId: input.institutionId,
+    sourceId: input.sourceId,
+  });
+  const incomingMatchesOriginal = Boolean(
+    incomingSource &&
+      (storedPrimarySourceId === incomingSource.id ||
+        (!storedPrimarySourceId &&
+          storedSource.toUpperCase() === incomingSource.code.toUpperCase())),
+  );
+  const hasOriginalSource = Boolean(storedPrimarySourceId || storedSource);
+  const isPrimary = !primaryExisting && (!hasOriginalSource || incomingMatchesOriginal);
+
   const { data: inserted, error: insertError } = await supabase
     .from("admission_lead_source_attributions")
     .insert({
