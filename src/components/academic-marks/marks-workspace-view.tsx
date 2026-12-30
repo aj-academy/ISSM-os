@@ -3,7 +3,6 @@ import { formatDisplayDateTime } from "@/lib/datetime/display-format";
 
 import { useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { MarksFileImportPanel } from "@/components/academic-marks/marks-file-import-panel";
 import {
   academicFeedbackMessage,
@@ -32,7 +31,6 @@ import {
   canSaveMarksDraft,
   canSubmitMarks,
   markEntryStatusLabel,
-  marksBasePathForRole,
   marksFieldEnabled,
   marksListDisplayLabel,
   marksListDisplayStatus,
@@ -66,20 +64,18 @@ export function MarksWorkspaceView({
   roster,
   materialized,
   corrections,
-  embedded = false,
 }: {
   role: MarksWorkspaceRole;
   assessment: MarksWorkspaceAssessment;
   roster: MarksRosterEditRow[];
   materialized: boolean;
   corrections: MarksCorrectionSummary[];
-  /** Hide back link when rendered inside an Actions modal. */
+  /** Accepted for callers that render this view inside an Actions modal. */
   embedded?: boolean;
 }) {
   const router = useRouter();
   const toast = useAcademicToast();
   const { confirm } = useIssmConfirm();
-  const basePath = marksBasePathForRole(role);
   const [rows, setRows] = useState(() => toDraftRows(roster));
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -251,8 +247,6 @@ export function MarksWorkspaceView({
 
   return (
     <div className="space-y-4">
-      {embedded ? null : <AcademicBackLink href={basePath} label="Back to Marks" />}
-
       {role === "FACULTY" && editable ? (
         <MarksFileImportPanel
           assessmentId={assessment.id}

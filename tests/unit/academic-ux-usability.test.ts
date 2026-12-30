@@ -34,20 +34,25 @@ describe("Academics final usability standardization (ACADEMIC-UX)", () => {
 
   it("ACADEMIC-UX-01 Back button appears only on nested/detail pages", () => {
     expect(studentDetail).toContain("AcademicsDeskPageChrome");
-    expect(studentDetail).toContain("backFallbackHref");
+    expect(studentDetail).toContain("AcademicBackLink");
+    expect(studentDetail).toContain("Back to Students");
     expect(facultyDetail).toContain("AcademicsDeskPageChrome");
-    expect(facultyDetail).toContain("backFallbackHref");
+    expect(facultyDetail).toContain("AcademicBackLink");
+    expect(facultyDetail).toContain("Back to Faculty");
     expect(studentAcademic).toContain("AcademicsDeskPageChrome");
-    expect(studentAcademic).toContain("backFallbackHref");
+    expect(studentAcademic).toContain("AcademicBackLink");
+    expect(studentAcademic).toContain("Back to Student");
     expect(facultyClassStudents).toContain("AcademicsDeskPageChrome");
     expect(coordStudent).toContain("AcademicsDeskPageChrome");
-    expect(coordStudent).toContain("backFallbackHref");
+    expect(coordStudent).toContain("AcademicBackLink");
+    expect(coordStudent).toContain("Back to Students");
     expect(importPage).toContain("AcademicsDeskPageChrome");
-    expect(importPage).toContain("backFallbackHref");
+    expect(importPage).not.toContain("AcademicBackLink");
     expect(adminDash).toContain("showBack={false}");
     expect(adminDash).not.toContain("AcademicBackLink");
     expect(studentsPage).not.toContain("AcademicBackLink");
     expect(facultyPage).not.toContain("AcademicBackLink");
+    expect(people).not.toMatch(/<AcademicsDeskPageChrome[\s\S]*showBack/);
   });
 
   it("ACADEMIC-UX-02 Back button goes to correct Academic parent", () => {

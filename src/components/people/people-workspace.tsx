@@ -1206,8 +1206,6 @@ export function PeopleWorkspace({
   return (
     <AcademicsDeskPageChrome
       title={title}
-      showBack
-      backFallbackHref="/academics/admin"
       subnavItems={deskSubnavItems}
       subnavAriaLabel={kind === "students" ? "Students" : "Faculty"}
     >

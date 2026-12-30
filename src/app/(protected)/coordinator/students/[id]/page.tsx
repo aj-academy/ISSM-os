@@ -1,4 +1,5 @@
 import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { EnrolmentForm } from "@/components/academic-mapping/placement-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { academicsPath } from "@/lib/modules/paths";
@@ -40,6 +41,11 @@ export default async function CoordinatorStudentAcademicPage({
       title={student?.full_name ?? "Student enrolment"}
       backFallbackHref={academicsPath("/academics/coordinator/enrolments")}
     >
+      {/* Nested enrolment: no students subnav on this route, so keep a parent return. */}
+      <AcademicBackLink
+        href={academicsPath("/academics/coordinator/enrolments")}
+        label="Back to Students"
+      />
       {loadError ? (
         <Card>
           <CardHeader>

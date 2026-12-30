@@ -24,7 +24,8 @@ export default async function CoordinatorDocumentsPage({
   const session = await guardRoleRoute(["FACULTY_COORDINATOR"]);
   const params = await searchParams;
   const allowedTabs = ACADEMIC_COMPLIANCE_HUB_TABS.filter((tab) => tab !== "requirements");
-  const tab = parseComplianceHubTab(params, allowedTabs, "repository");
+  // Documents home is the request tracker, matching Academic Admin. The file library is nested.
+  const tab = parseComplianceHubTab(params, allowedTabs, "tracker");
   const data = await loadComplianceHubPage({
     session,
     role: "FACULTY_COORDINATOR",

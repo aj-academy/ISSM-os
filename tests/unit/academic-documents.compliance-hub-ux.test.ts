@@ -13,6 +13,7 @@ describe("Academic Documents hub UX", () => {
     const hub = read("src/components/academic-document-compliance/compliance-hub.tsx");
     const page = read("src/app/(protected)/academics/admin/documents/page.tsx");
     expect(page).toContain('"tracker"');
+    expect(read("src/app/(protected)/coordinator/documents/page.tsx")).toContain('"tracker"');
     expect(hub).toContain("Request Document");
     expect(hub).toContain("Pending Review");
     expect(hub).toContain("Verified");
