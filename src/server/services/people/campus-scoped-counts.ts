@@ -22,6 +22,8 @@ const studentCountInflight = new Map<string, Promise<CampusStudentCountResult>>(
 let countRpcUnavailableUntil = 0;
 /** Short backoff after miss/timeout; cleared on success. Do not use multi-minute blocks after SQL apply. */
 const RPC_MISS_BACKOFF_MS = 15_000;
+/** Same backoff for the exact head count used when the RPC is not installed. */
+let headCountUnavailableUntil = 0;
 
 export type CountCacheStats = {
   hits: number;
@@ -46,6 +48,7 @@ export function resetCampusStudentCountRuntimeState() {
   studentCountCache.clear();
   studentCountInflight.clear();
   countRpcUnavailableUntil = 0;
+  headCountUnavailableUntil = 0;
 }
 
 function cacheKey(parts: string[]) {
@@ -78,7 +81,7 @@ export type CampusStudentCountResult = {
   total: number;
   /** False when exact total is unavailable (do not treat total as final). */
   complete: boolean;
-  source: "rpc" | "eq_head" | "keyset" | "cache" | "unavailable";
+  source: "rpc" | "eq_head" | "head" | "keyset" | "cache" | "unavailable";
 };
 
 export function invalidateCampusStudentCountCache(input?: {
@@ -196,6 +199,26 @@ async function countCampusStudentsDetailedUncached(
     } else if (error) {
       logger.error("Campus student count RPC failed", { code: error.code });
     }
+  }
+
+  // Without the RPC, one exact head count under RLS keeps directory totals correct.
+  // A statement timeout backs off and reports the total as unavailable, never as zero.
+  if (!input.allowSlowKeysetWalk && Date.now() >= headCountUnavailableUntil) {
+    let request = supabase
+      .from("student_profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("institution_id", input.institutionId)
+      .eq("current_campus_id", input.campusId);
+    if (input.status !== "ALL") {
+      request = request.eq("status", input.status);
+    }
+    const { count, error } = await request;
+    if (!error && typeof count === "number") {
+      studentCountCache.set(key, { total: count, at: Date.now(), complete: true });
+      return { total: count, complete: true, source: "head" };
+    }
+    headCountUnavailableUntil = Date.now() + RPC_MISS_BACKOFF_MS;
+    logger.error("Campus student head count failed", { code: error?.code ?? "NO_COUNT" });
   }
 
   if (!input.allowSlowKeysetWalk) {

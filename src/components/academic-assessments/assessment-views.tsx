@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { AcademicAssessmentCenterWorkspace } from "@/components/academic-assessments/academic-assessment-center-workspace";
 import { AcademicAssessmentForm } from "@/components/academic-assessments/academic-assessment-form";
 import { AcademicQuestionBuilder } from "@/components/academic-assessments/academic-question-builder";
@@ -153,7 +152,6 @@ export function AssessmentCreateView({
 }) {
   return (
     <div className="space-y-3" data-assessment-center-create="true">
-      <AcademicBackLink href={basePath} label="Back to Assessments" />
       <p className="text-[13px] text-[var(--issm-muted)]">
         New assessments start as drafts. Saving a draft opens the question builder. Save &amp;
         Schedule makes the assessment visible to students in the selected section.
@@ -226,7 +224,6 @@ export function AssessmentDetailView({
     facultyAssignments && assessment ? findFacultyAssignmentForScope(facultyAssignments, assessment) : null;
   return (
     <div className="space-y-3" data-assessment-detail="true">
-      <AcademicBackLink href={basePath} label="Back to Assessments" />
       {!configured ? <NotConfigured /> : null}
       {loadError ? (
         <AssessmentErrorState

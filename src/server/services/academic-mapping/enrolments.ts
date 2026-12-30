@@ -5,14 +5,17 @@ import { assertEnrolmentHierarchy } from "@/lib/academic/hierarchy";
 import { specializationAppliesForSemesterSequence } from "@/lib/academic/specialization-policy";
 import { isPublicSupabaseConfigured } from "@/lib/env/public";
 import { AppError } from "@/lib/errors/app-error";
+import { runBoundedPool } from "@/lib/imports/bounded-pool";
 import { logger } from "@/lib/logger/logger";
 import { enrolmentInputSchema, progressInputSchema, zodFieldErrors } from "@/lib/validation/academic-mapping";
 import { writeAuditLog } from "@/server/audit/write-audit";
 import {
   assertCoordinatorAcademicScope,
   getActiveStudentEnrolment,
+  isAcademicAdminSession,
   requireMappingManager,
 } from "@/server/authz/academic-access";
+import type { SessionUser } from "@/server/authz/require-user";
 import { createAuthenticatedServerClient } from "@/server/db/authenticated-client";
 import { ensureVerifiedTestScopeMemberships } from "@/server/identity/ensure-test-scope-membership";
 import { resolveInstitutionId } from "@/server/services/academic-masters/hierarchy";
@@ -215,6 +218,148 @@ export async function createInitialEnrolment(input: unknown, requestedInstitutio
   });
 
   return data as StudentAcademicEnrolment;
+}
+
+const ENROLMENT_SIDE_EFFECT_CONCURRENCY = 5;
+
+/**
+ * Bulk import: places several new students with one authorized insert.
+ *
+ * Applies the same rules as `createInitialEnrolment` to every student and is all or
+ * nothing, so a caller that needs to know which student is at fault falls back to
+ * `createInitialEnrolment` one by one. RLS still authorizes each inserted row.
+ */
+export async function createInitialEnrolmentsBatch(
+  /** Academics Admin session already authorized in this request. */
+  session: SessionUser,
+  inputs: unknown[],
+): Promise<void> {
+  requireConfigured();
+  if (!isAcademicAdminSession(session)) throw new AppError("FORBIDDEN");
+  if (inputs.length === 0) return;
+  const parsed = inputs.map((input) => {
+    const result = enrolmentInputSchema.safeParse(input);
+    if (!result.success) {
+      throw new AppError("VALIDATION_ERROR", "Please check the submitted information.", {
+        fieldErrors: zodFieldErrors(result.error),
+      });
+    }
+    return result.data;
+  });
+  const institutionId = resolveInstitutionId(session.user.institution_id);
+  const studentIds = [...new Set(parsed.map((row) => row.studentProfileId))];
+  if (studentIds.length !== parsed.length) {
+    throw new AppError("CONFLICT", "A student can have only one active academic enrolment.");
+  }
+
+  const supabase = await createAuthenticatedServerClient();
+  const [students, active] = await Promise.all([
+    supabase
+      .from("student_profiles")
+      .select("id, status")
+      .eq("institution_id", institutionId)
+      .in("id", studentIds),
+    supabase
+      .from("student_academic_enrolments")
+      .select("student_profile_id")
+      .eq("status", "ACTIVE")
+      .in("student_profile_id", studentIds),
+  ]);
+  if (students.error || active.error) throw new AppError("INTERNAL_ERROR");
+  if ((students.data ?? []).length !== studentIds.length) {
+    throw new AppError("NOT_FOUND", "Student profile was not found.");
+  }
+  if ((students.data ?? []).some((student) => student.status !== "ACTIVE")) {
+    throw new AppError("CONFLICT", "An inactive student cannot receive a new active enrolment.");
+  }
+  if ((active.data ?? []).length > 0) {
+    throw new AppError("CONFLICT", "This student already has an active academic enrolment.");
+  }
+
+  // Most rows of a file share a class, so each distinct placement is checked once.
+  const specializationIds = new Map<string, string | null>();
+  const placementKey = (row: (typeof parsed)[number]) =>
+    [row.programmeId, row.batchId, row.semesterId, row.sectionId, row.specializationId ?? ""].join("|");
+  for (const row of parsed) {
+    const key = placementKey(row);
+    if (specializationIds.has(key)) continue;
+    const refs = await loadPlacementRefs(row);
+    assertEnrolmentHierarchy(institutionId, refs);
+    const required = specializationAppliesForSemesterSequence(refs.semester?.sequence_no);
+    if (required && !row.specializationId) {
+      throw new AppError("VALIDATION_ERROR", "Specialization is required from Semester 3 onward.");
+    }
+    specializationIds.set(key, required ? row.specializationId : null);
+  }
+
+  const { data, error } = await supabase
+    .from("student_academic_enrolments")
+    .insert(
+      parsed.map((row) => ({
+        institution_id: institutionId,
+        student_profile_id: row.studentProfileId,
+        programme_id: row.programmeId,
+        batch_id: row.batchId,
+        semester_id: row.semesterId,
+        section_id: row.sectionId,
+        specialization_id: specializationIds.get(placementKey(row)) ?? null,
+        status: "ACTIVE",
+        effective_from: row.effectiveFrom,
+        change_reason: row.changeReason,
+        created_by: session.user.id,
+      })),
+    )
+    .select("*");
+  if (error) {
+    if (error.code === "23505") {
+      throw new AppError("CONFLICT", "This student already has an active academic enrolment.");
+    }
+    logger.error("Bulk enrolment create failed", { code: error.code, rows: parsed.length });
+    throw new AppError("INTERNAL_ERROR");
+  }
+
+  const created = (data ?? []) as StudentAcademicEnrolment[];
+  const { maybeNotifyAcademicUsers } = await import(
+    "@/server/services/notifications/academics-notify"
+  );
+  await runBoundedPool(created, ENROLMENT_SIDE_EFFECT_CONCURRENCY, async (row) => {
+    await writeAuditLog({
+      institutionId,
+      actorUserId: session.user.id,
+      actorRole: session.roles.includes("SUPER_ADMIN")
+        ? "SUPER_ADMIN"
+        : (session.roles[0] ?? "MODULE_ADMIN"),
+      action: "ENROLMENT_CREATED",
+      entityType: "STUDENT_ACADEMIC_ENROLMENT",
+      entityId: row.id,
+      after: {
+        student_profile_id: row.student_profile_id,
+        programme_id: row.programme_id,
+        batch_id: row.batch_id,
+        semester_id: row.semester_id,
+        section_id: row.section_id,
+      },
+      reason: row.change_reason ?? undefined,
+    });
+    try {
+      await maybeNotifyAcademicUsers({ eventKey: "STUDENT_ENROLLED", sourceEntityId: String(row.id) });
+    } catch {
+      // Notification failures must not roll back enrolment creation.
+    }
+  });
+
+  const { data: classTeachers } = await supabase
+    .from("section_class_teacher_assignments")
+    .select("faculty_user_id")
+    .in("section_id", [...new Set(created.map((row) => row.section_id))])
+    .eq("status", "ACTIVE");
+  const scopeIds = created.map((row) => (row as { scope_id?: string | null }).scope_id ?? null);
+  for (const teacher of classTeachers ?? []) {
+    await ensureVerifiedTestScopeMemberships({
+      scopeIds: [...new Set(scopeIds)],
+      userIds: [teacher.faculty_user_id ?? null],
+    });
+  }
 }
 
 export async function progressStudentEnrolment(input: unknown) {

@@ -68,11 +68,11 @@ export type AcademicStaffRoleUserInput = {
   status: string;
 };
 
-export function parseAcademicStaffView(value: unknown): AcademicStaffView {
-  const normalized = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if ((ACADEMIC_STAFF_VIEWS as readonly string[]).includes(normalized)) {
-    return normalized as AcademicStaffView;
-  }
+/**
+ * Faculty directory listing is unified as All Academic Staff.
+ * Legacy `teaching` and `leadership` query values resolve to `all`.
+ */
+export function parseAcademicStaffView(_value: unknown): AcademicStaffView {
   return "all";
 }
 

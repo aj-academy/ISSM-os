@@ -1,4 +1,5 @@
 import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { StudentAcademicRecordView } from "@/components/academic/student-academic-record-view";
 import { EnrolmentForm } from "@/components/academic-mapping/placement-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -42,6 +43,11 @@ export default async function StudentAcademicPage({
       backFallbackHref={academicsPath(`/academics/admin/students/${id}`)}
     >
       <div className="space-y-6">
+        {/* Nested academic record: return to the student profile, which is not in the sidebar. */}
+        <AcademicBackLink
+          href={academicsPath(`/academics/admin/students/${id}`)}
+          label="Back to Student"
+        />
         {!configured ? (
           <Card>
             <CardHeader>

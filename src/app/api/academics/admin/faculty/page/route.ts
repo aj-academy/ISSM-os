@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { parseAcademicStaffView } from "@/lib/academics/academic-staff-directory";
 import { toSafeClientError } from "@/lib/errors/app-error";
 import { logger } from "@/lib/logger/logger";
 import { parseListQuery } from "@/lib/pagination";
@@ -9,8 +8,8 @@ export const dynamic = "force-dynamic";
 const NO_STORE = { "Cache-Control": "no-store, private" };
 
 /**
- * Academics admin staff & faculty directory page (JSON) — soft pagination/search/view
- * without full RSC remount.
+ * Academics admin staff & faculty directory page (JSON) — soft pagination/search
+ * without full RSC remount. Legacy category views resolve to All Academic Staff.
  */
 export async function POST(request: Request) {
   try {
@@ -21,12 +20,11 @@ export async function POST(request: Request) {
       search: body.search,
       status: body.status,
     });
-    const view = parseAcademicStaffView(body.view);
     const { listAcademicStaffDirectory } = await import(
       "@/server/services/faculty-management/faculty"
     );
     const list = await listAcademicStaffDirectory(
-      { ...query, view },
+      { ...query, view: "all" },
       { expectedCampusId: body.expectedCampusId },
     );
     return NextResponse.json(

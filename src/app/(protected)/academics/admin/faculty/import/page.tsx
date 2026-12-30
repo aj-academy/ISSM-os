@@ -6,7 +6,8 @@ import { isAppError } from "@/lib/errors/app-error";
 import { guardRoleRoute } from "@/server/authz/guard-route";
 import { resolveSoftDeskAuthStamp } from "@/server/academics/soft-desk-auth-stamp";
 import { getImportJob, listImportJobs } from "@/server/services/imports/jobs";
-import type { ImportJob, ImportJobRow } from "@/types/people";
+import type { FlaggedImportEmail, ImportRowsPage } from "@/lib/imports/import-rows";
+import type { ImportJob } from "@/types/people";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,8 @@ export default async function FacultyImportPage({
   let jobs: ImportJob[] = [];
   let jobsTotal = 0;
   let currentJob: ImportJob | null = null;
-  let rows: ImportJobRow[] = [];
+  let firstPage: ImportRowsPage | null = null;
+  let flaggedEmails: FlaggedImportEmail[] = [];
   let loadError: string | undefined;
 
   if (configured) {
@@ -39,8 +41,9 @@ export default async function FacultyImportPage({
       jobsTotal = history.total;
       if (jobId) {
         const detail = await getImportJob(jobId);
-        currentJob = detail.job as ImportJob;
-        rows = detail.rows as ImportJobRow[];
+        currentJob = detail.job;
+        firstPage = detail.firstPage;
+        flaggedEmails = detail.flaggedEmails;
       }
     } catch (error) {
       loadError = isAppError(error) ? error.safeMessage : "Import jobs could not be loaded.";
@@ -65,7 +68,8 @@ export default async function FacultyImportPage({
         jobsPage={historyPage}
         jobsPageSize={20}
         currentJob={currentJob}
-        rows={rows}
+        firstPage={firstPage}
+        flaggedEmails={flaggedEmails}
         deskAuthKey={deskAuth.authKey}
       />
     </AcademicsDeskPageChrome>

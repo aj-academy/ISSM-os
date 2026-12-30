@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { AssessmentFilters } from "@/components/academic-assessments/assessment-filters";
 import {
   AssessmentAccessNotice,
@@ -116,7 +115,6 @@ export function AssessmentReportsWorkspace({
   filterError?: string | null;
   deskAuthKey?: string;
 }) {
-  const backHref = assessmentReportsPath(role).replace(/\/reports$/, "");
   const [liveReport, setLiveReport] = useState(report);
   const [liveFilterError, setLiveFilterError] = useState(filterError);
   const [liveLoadError, setLiveLoadError] = useState(loadError);
@@ -328,9 +326,8 @@ export function AssessmentReportsWorkspace({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <AcademicBackLink href={backHref} label="Back to Assessments" />
-        {liveReport.canExport ? (
+      {liveReport.canExport ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Button asChild size="compact" variant="outline" disabled={livePersistence !== "READY" || allRows.length === 0}>
             <span
               data-export="csv"
@@ -346,8 +343,8 @@ export function AssessmentReportsWorkspace({
               Export CSV
             </span>
           </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       <p className="text-[13px] text-[var(--issm-muted)]">
         Operational Assessment reports for your academic scope. Marks and results are not included.
       </p>

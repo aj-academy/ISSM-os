@@ -18,6 +18,7 @@ export default async function FacultyInterviewDetailPage({
     <div className="space-y-6 p-4 md:p-6">
       <div className="flex items-center justify-between gap-2">
         <div>
+          {/* Nested interview evaluation: Assigned Interviews is not a Faculty sidebar item. */}
           <Link href="/faculty/interviews" className="text-xs text-muted-foreground hover:underline">
             ← Back to Assigned Interviews
           </Link>

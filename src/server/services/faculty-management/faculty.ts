@@ -241,7 +241,7 @@ export async function listAcademicStaffDirectory(
   if (options?.expectedCampusId !== undefined && options?.expectedCampusId !== null) {
     await assertExpectedSoftDeskCampusScope(session, options.expectedCampusId);
   }
-  const view = parseAcademicStaffView(query.view);
+  const view = parseAcademicStaffView(query.view ?? "all");
   const emptyCounts: AcademicStaffDirectoryCounts = {
     allStaff: 0,
     teachingFaculty: 0,

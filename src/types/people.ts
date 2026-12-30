@@ -81,14 +81,3 @@ export type ImportJob = {
   skipped_rows: number;
   created_at: string;
 };
-
-export type ImportJobRow = {
-  id: string;
-  row_number: number;
-  status: string;
-  errors: string[];
-  normalized_payload: {
-    identity?: Record<string, string | null>;
-    pendingAcademicMapping?: PendingAcademicMapping | null;
-  };
-};

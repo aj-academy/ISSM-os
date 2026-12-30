@@ -615,4 +615,66 @@ describe("Faculty assignment independence & Delete Impact Preview details (PGlit
     expect(previewDetails).toContain("preserved");
     expect(previewDetails).toContain("never reactivated automatically");
   });
+
+  it("Edit Assignments buttons call the matching server actions with the 20261223120000 RPC contract", () => {
+    const editorModal = readSource("src/components/academic/faculty-assignments-editor-modal.tsx");
+    const campusSetup = readSource("src/server/services/academic-mapping/campus-setup.ts");
+    const actions = readSource("src/server/actions/academic-mapping.ts");
+    const trigger = readSource("src/components/academic/faculty-assignments-editor-trigger.tsx");
+
+    // Subject Teaching: add / edit / end / reactivate
+    expect(editorModal).toMatch(/createAssignmentAction\(fd\)/);
+    expect(editorModal).toMatch(/updateAssignmentAction\(fd\)/);
+    expect(editorModal).toMatch(/endAssignmentAction\(fd\)/);
+    expect(editorModal).toMatch(/reactivateAssignmentAction\(fd\)/);
+    // Class Teacher + Mentorship: assign / close
+    expect(editorModal).toMatch(/assignSectionClassTeacherAction\(fd\)/);
+    expect(editorModal).toMatch(/closeSectionClassTeacherAction\(fd\)/);
+    expect(editorModal).toMatch(/assignAcademicHouseMentorAction\(fd\)/);
+    expect(editorModal).toMatch(/closeAcademicHouseMentorAction\(fd\)/);
+
+    // Reactivate is confirmed and keeps the original start date (history preserved)
+    expect(editorModal).toContain("Reactivate teaching assignment?");
+    const reactivateFn = editorModal.slice(
+      editorModal.indexOf("function submitReactivateSubject"),
+      editorModal.indexOf("function requestAssignClassTeacher"),
+    );
+    expect(reactivateFn).not.toContain('fd.set("effectiveFrom"');
+
+    // Replacing another faculty member's class teacher / mentor slot needs confirmation
+    expect(editorModal).toContain("Replace current class teacher?");
+    expect(editorModal).toContain("Replace current house mentor?");
+    expect(editorModal).toContain("onClick={requestAssignClassTeacher}");
+    expect(editorModal).toContain("onClick={requestAssignMentor}");
+
+    // Default dates are the IST civil day, and end dates cannot precede the start date
+    expect(editorModal).toContain("todayCivilDate()");
+    expect(editorModal).not.toContain("new Date().toISOString().slice(0, 10)");
+    expect(editorModal).toContain("min={confirmClose.minDate || undefined}");
+
+    // Close RPCs match close_*(uuid, uuid, timestamptz, text) from 20261223120000
+    for (const fn of ["close_section_class_teacher", "close_academic_house_mentor"]) {
+      expect(NEW_MIGRATION_SQL).toContain(
+        `grant execute on function public.${fn}(uuid, uuid, timestamptz, text) to authenticated;`,
+      );
+      const call = campusSetup.slice(campusSetup.indexOf(`rpc("${fn}"`));
+      expect(call).toMatch(
+        /p_assignment_id: input\.assignmentId\.trim\(\),\s*p_campus_id: campus\.id,\s*p_effective_to: effectiveToIso,\s*p_reason:/,
+      );
+      const body = NEW_MIGRATION_SQL.slice(
+        NEW_MIGRATION_SQL.indexOf(`create or replace function public.${fn}(`),
+        NEW_MIGRATION_SQL.indexOf(`grant execute on function public.${fn}(`),
+      );
+      expect(body).not.toMatch(/update\s+public\.(faculty_profiles|users)\b/i);
+      expect(body).toContain("user_id_data_class_visible");
+      expect(body).toContain("CAMPUS_MISMATCH");
+    }
+    expect(campusSetup).toContain("T23:59:59.000+05:30");
+    expect(campusSetup).not.toContain("T23:59:59.000Z");
+
+    // UI refresh after changes
+    expect(actions).toMatch(/ASSIGNMENT_REVALIDATE_PATHS = \[[^\]]*"\/academics\/admin\/faculty"/);
+    expect(editorModal.match(/await loadContext\(\);/g)?.length ?? 0).toBeGreaterThanOrEqual(6);
+    expect(trigger).toContain("router.refresh()");
+  });
 });

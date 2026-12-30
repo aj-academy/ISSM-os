@@ -23,9 +23,12 @@ export function ComplianceHub(
     if (data.tab === "repository") {
       return (
         <div className="space-y-4">
-          <Button asChild size="compact" variant="outline">
-            <Link href={complianceHubHref(data.listBasePath, "tracker")}>Back to document requests</Link>
-          </Button>
+          {/* Nested personal-file library: Documents landing is the request tracker. */}
+          {data.canViewTracker ? (
+            <Button asChild size="compact" variant="outline">
+              <Link href={complianceHubHref(data.listBasePath, "tracker")}>Back to document requests</Link>
+            </Button>
+          ) : null}
           <DocumentsWorkspace {...data.repository} deskAuthKey={deskAuthKey} />
         </div>
       );
@@ -90,6 +93,7 @@ export function ComplianceHub(
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Nested requirements / review queue: not the Documents landing view. */}
         <Button asChild size="compact" variant="outline">
           <Link href={complianceHubHref(data.listBasePath, "tracker")}>Back to Documents</Link>
         </Button>

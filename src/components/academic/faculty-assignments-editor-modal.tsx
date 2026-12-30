@@ -10,7 +10,8 @@ import {
 import { Field } from "@/components/academic/fields";
 import { AdmissionsStatusBadge } from "@/components/admissions/ui";
 import { Button } from "@/components/ui/button";
-import { formatDisplayDate } from "@/lib/datetime/display-format";
+import { formatDisplayDate, toDateInputValue } from "@/lib/datetime/display-format";
+import { todayCivilDate } from "@/lib/timetable/day-of-week";
 import { cn } from "@/lib/utils";
 import {
   assignAcademicHouseMentorAction,
@@ -30,11 +31,40 @@ import type {
 
 type TabKey = "subject" | "class-teacher" | "mentorship";
 
-type ConfirmClose =
-  | { kind: "subject"; id: string; label: string }
-  | { kind: "class-teacher"; id: string; label: string }
-  | { kind: "mentorship"; id: string; label: string }
-  | null;
+type ConfirmClose = {
+  kind: "subject" | "class-teacher" | "mentorship";
+  id: string;
+  label: string;
+  /** Earliest allowed end date (YYYY-MM-DD); assignments cannot end before they start. */
+  minDate: string;
+} | null;
+
+type ConfirmReactivate = { id: string; label: string; effectiveFrom: string } | null;
+
+type ConfirmReplace = {
+  kind: "class-teacher" | "mentorship";
+  slotLabel: string;
+  currentName: string;
+} | null;
+
+function sectionOptionLabel(context: FacultyAssignmentsEditorContext, sectionId: string): string {
+  const section = context.options.sections.find((s) => s.id === sectionId);
+  if (!section) return "this section";
+  const batch = context.options.batches.find((b) => b.id === section.batchId);
+  const prog = batch
+    ? context.options.programmes.find((p) => p.id === batch.programmeId)
+    : undefined;
+  const sem = context.options.semesters.find((sm) => sm.id === section.semesterId);
+  return [prog?.label, batch?.label, sem?.label, section.label].filter(Boolean).join(" · ");
+}
+
+function holderSuffix(
+  holder: { userId: string; name: string } | null,
+  facultyUserId: string,
+): string {
+  if (!holder) return "";
+  return holder.userId === facultyUserId ? " (already assigned)" : ` (current: ${holder.name})`;
+}
 
 export function FacultyAssignmentsEditorModal({
   facultyId,
@@ -52,7 +82,7 @@ export function FacultyAssignmentsEditorModal({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = todayCivilDate();
 
   // Add Subject Teaching Assignment form state
   const [addingSubject, setAddingSubject] = useState(false);
@@ -85,6 +115,8 @@ export function FacultyAssignmentsEditorModal({
   const [confirmClose, setConfirmClose] = useState<ConfirmClose>(null);
   const [closeDate, setCloseDate] = useState(todayIso);
   const [closeReason, setCloseReason] = useState("");
+  const [confirmReactivate, setConfirmReactivate] = useState<ConfirmReactivate>(null);
+  const [confirmReplace, setConfirmReplace] = useState<ConfirmReplace>(null);
 
   const loadContext = useCallback(async () => {
     setLoading(true);
@@ -219,19 +251,52 @@ export function FacultyAssignmentsEditorModal({
     });
   }
 
-  function submitReactivateSubject(id: string) {
+  function submitReactivateSubject() {
+    if (!confirmReactivate) return;
+    const target = confirmReactivate;
     startTransition(async () => {
       const fd = new FormData();
-      fd.set("id", id);
-      fd.set("effectiveFrom", todayIso);
+      fd.set("id", target.id);
+      // Omitting effectiveFrom keeps the original start date on the server.
       const res = await reactivateAssignmentAction(fd);
       if (res.ok) {
         toast.success("Teaching assignment reactivated.");
+        setConfirmReactivate(null);
         await loadContext();
       } else {
         toast.error(academicFeedbackMessage(res.message, "Unable to reactivate assignment."));
       }
     });
+  }
+
+  function requestAssignClassTeacher() {
+    if (!context || !ctSectionId) return;
+    const section = context.options.sections.find((s) => s.id === ctSectionId);
+    const holder = section?.currentClassTeacher;
+    if (holder && holder.userId !== context.faculty.userId) {
+      setConfirmReplace({
+        kind: "class-teacher",
+        slotLabel: sectionOptionLabel(context, ctSectionId),
+        currentName: holder.name,
+      });
+      return;
+    }
+    submitAssignClassTeacher();
+  }
+
+  function requestAssignMentor() {
+    if (!context || !mentorHouseId) return;
+    const house = context.options.houses.find((h) => h.id === mentorHouseId);
+    const holder = house?.currentMentor;
+    if (holder && holder.userId !== context.faculty.userId) {
+      setConfirmReplace({
+        kind: "mentorship",
+        slotLabel: house?.label ?? "this house",
+        currentName: holder.name,
+      });
+      return;
+    }
+    submitAssignMentor();
   }
 
   function submitAssignClassTeacher() {
@@ -245,6 +310,7 @@ export function FacultyAssignmentsEditorModal({
       const res = await assignSectionClassTeacherAction(fd);
       if (res.ok) {
         toast.success("Class teacher assignment saved.");
+        setConfirmReplace(null);
         setCtSectionId("");
         setCtReason("");
         await loadContext();
@@ -267,6 +333,7 @@ export function FacultyAssignmentsEditorModal({
       const res = await assignAcademicHouseMentorAction(fd);
       if (res.ok) {
         toast.success("Mentorship assignment saved.");
+        setConfirmReplace(null);
         setMentorHouseId("");
         setMentorReason("");
         await loadContext();
@@ -281,6 +348,12 @@ export function FacultyAssignmentsEditorModal({
   function executeConfirmClose() {
     if (!confirmClose || !context) return;
     const target = confirmClose;
+    if (closeDate && closeDate < target.minDate) {
+      toast.error(
+        `The end date cannot be before the assignment start date (${formatDisplayDate(target.minDate)}).`,
+      );
+      return;
+    }
     startTransition(async () => {
       const fd = new FormData();
       if (target.kind === "subject") {
@@ -702,6 +775,7 @@ export function FacultyAssignmentsEditorModal({
                                           kind: "subject",
                                           id: row.id,
                                           label: `${row.subjectName} (${row.sectionName})`,
+                                          minDate: toDateInputValue(row.effectiveFrom),
                                         });
                                       }}
                                     >
@@ -714,7 +788,13 @@ export function FacultyAssignmentsEditorModal({
                                     size="row"
                                     variant="outline"
                                     disabled={pending}
-                                    onClick={() => submitReactivateSubject(row.id)}
+                                    onClick={() =>
+                                      setConfirmReactivate({
+                                        id: row.id,
+                                        label: `${row.subjectName} (${row.sectionName})`,
+                                        effectiveFrom: row.effectiveFrom,
+                                      })
+                                    }
                                   >
                                     Reactivate
                                   </Button>
@@ -744,20 +824,16 @@ export function FacultyAssignmentsEditorModal({
                       className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-[13px]"
                     >
                       <option value="">Select section…</option>
-                      {context.options.sections.map((s) => {
-                        const batch = context.options.batches.find((b) => b.id === s.batchId);
-                        const prog = batch
-                          ? context.options.programmes.find((p) => p.id === batch.programmeId)
-                          : undefined;
-                        const sem = context.options.semesters.find((sm) => sm.id === s.semesterId);
-                        return (
-                          <option key={s.id} value={s.id}>
-                            {[prog?.label, batch?.label, sem?.label, s.label]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </option>
-                        );
-                      })}
+                      {context.options.sections.map((s) => (
+                        <option
+                          key={s.id}
+                          value={s.id}
+                          disabled={s.currentClassTeacher?.userId === context.faculty.userId}
+                        >
+                          {sectionOptionLabel(context, s.id)}
+                          {holderSuffix(s.currentClassTeacher, context.faculty.userId)}
+                        </option>
+                      ))}
                     </select>
                   </div>
                   <div className="min-w-[200px] flex-1">
@@ -776,7 +852,7 @@ export function FacultyAssignmentsEditorModal({
                     type="button"
                     size="compact"
                     disabled={pending || !ctSectionId || context.faculty.status !== "ACTIVE"}
-                    onClick={submitAssignClassTeacher}
+                    onClick={requestAssignClassTeacher}
                   >
                     Assign Class Teacher
                   </Button>
@@ -836,6 +912,7 @@ export function FacultyAssignmentsEditorModal({
                                       kind: "class-teacher",
                                       id: row.id,
                                       label: `${row.programmeName} · ${row.semesterName} · ${row.sectionName}`,
+                                      minDate: toDateInputValue(row.effectiveFrom),
                                     });
                                   }}
                                 >
@@ -869,8 +946,13 @@ export function FacultyAssignmentsEditorModal({
                     >
                       <option value="">Select house…</option>
                       {context.options.houses.map((h) => (
-                        <option key={h.id} value={h.id}>
+                        <option
+                          key={h.id}
+                          value={h.id}
+                          disabled={h.currentMentor?.userId === context.faculty.userId}
+                        >
                           {h.code ? `${h.code} · ${h.label}` : h.label}
+                          {holderSuffix(h.currentMentor, context.faculty.userId)}
                         </option>
                       ))}
                     </select>
@@ -891,7 +973,7 @@ export function FacultyAssignmentsEditorModal({
                     type="button"
                     size="compact"
                     disabled={pending || !mentorHouseId || context.faculty.status !== "ACTIVE"}
-                    onClick={submitAssignMentor}
+                    onClick={requestAssignMentor}
                   >
                     Assign Mentor
                   </Button>
@@ -946,6 +1028,7 @@ export function FacultyAssignmentsEditorModal({
                                       kind: "mentorship",
                                       id: row.id,
                                       label: row.houseName,
+                                      minDate: toDateInputValue(row.effectiveFrom),
                                     });
                                   }}
                                 >
@@ -996,6 +1079,7 @@ export function FacultyAssignmentsEditorModal({
                 id="closeDate"
                 type="date"
                 value={closeDate}
+                min={confirmClose.minDate || undefined}
                 onChange={(e) => setCloseDate(e.target.value)}
                 className="flex h-9 w-full rounded-md border border-input bg-background px-2.5 text-[13px]"
               />
@@ -1011,6 +1095,42 @@ export function FacultyAssignmentsEditorModal({
             </Field>
           </div>
         </AcademicConfirmDialog>
+      ) : null}
+
+      {confirmReactivate ? (
+        <AcademicConfirmDialog
+          title="Reactivate teaching assignment?"
+          message={`This reactivates "${confirmReactivate.label}" from its original start date (${formatDisplayDate(confirmReactivate.effectiveFrom)}) and clears its end date. Historical attendance, assessment, and marks records are unchanged.`}
+          confirmLabel="Reactivate"
+          pending={pending}
+          onClose={() => {
+            if (!pending) setConfirmReactivate(null);
+          }}
+          onConfirm={submitReactivateSubject}
+        />
+      ) : null}
+
+      {confirmReplace ? (
+        <AcademicConfirmDialog
+          title={
+            confirmReplace.kind === "class-teacher"
+              ? "Replace current class teacher?"
+              : "Replace current house mentor?"
+          }
+          message={`${confirmReplace.currentName} is currently the ${
+            confirmReplace.kind === "class-teacher" ? "class teacher" : "mentor"
+          } for "${confirmReplace.slotLabel}". Continuing closes that assignment and assigns ${
+            context?.faculty.fullName ?? "this faculty member"
+          } instead. ${confirmReplace.currentName}'s profile, login account, and other assignments stay active.`}
+          confirmLabel={confirmReplace.kind === "class-teacher" ? "Replace Class Teacher" : "Replace Mentor"}
+          pending={pending}
+          onClose={() => {
+            if (!pending) setConfirmReplace(null);
+          }}
+          onConfirm={
+            confirmReplace.kind === "class-teacher" ? submitAssignClassTeacher : submitAssignMentor
+          }
+        />
       ) : null}
     </>
   );

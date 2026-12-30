@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAppError, toSafeClientError } from "@/lib/errors/app-error";
-import { exportImportErrorsCsv } from "@/server/services/imports/export-errors";
+import { exportImportErrors } from "@/server/services/imports/export-errors";
 
 export const dynamic = "force-dynamic";
 
@@ -10,11 +10,12 @@ export async function GET(
 ) {
   try {
     const { jobId } = await context.params;
-    const result = await exportImportErrorsCsv(jobId);
-    return new NextResponse(result.csv, {
+    const format = new URL(_request.url).searchParams.get("format") === "xlsx" ? "xlsx" : "csv";
+    const result = await exportImportErrors(jobId, format);
+    return new NextResponse(result.body, {
       status: 200,
       headers: {
-        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Type": result.contentType,
         "Content-Disposition": `attachment; filename="${result.filename}"`,
         "Cache-Control": "no-store",
       },

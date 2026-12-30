@@ -1,8 +1,14 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   buildAcademicStaffDirectory,
   parseAcademicStaffView,
 } from "@/lib/academics/academic-staff-directory";
+
+function read(file: string) {
+  return readFileSync(path.resolve(process.cwd(), file), "utf8");
+}
 
 const ALU_CAMPUS_ID = "11111111-1111-4111-8111-111111111111";
 const MUST_CAMPUS_ID = "22222222-2222-4222-8222-222222222222";
@@ -275,10 +281,55 @@ describe("Academic Staff Directory (Option A) reconciliation and isolation", () 
     expect(mustAll.items.some((row) => row.user_id === TRANSITION_FAC_ID)).toBe(false);
   });
 
+  it("keeps teaching faculty, academic heads, and coordinators accessible in All Academic Staff", () => {
+    const allView = buildAcademicStaffDirectory({
+      facultyProfiles: aluFacultyProfiles,
+      leadershipUsers,
+      coordinatorUsers,
+      effectiveCampusByUser: effectiveAlu,
+      statusFilter: "ACTIVE",
+      view: "all",
+      search: "",
+      page: 1,
+      pageSize: 25,
+    });
+    const teachingView = buildAcademicStaffDirectory({
+      facultyProfiles: aluFacultyProfiles,
+      leadershipUsers,
+      coordinatorUsers,
+      effectiveCampusByUser: effectiveAlu,
+      statusFilter: "ACTIVE",
+      view: "teaching",
+      search: "",
+      page: 1,
+      pageSize: 25,
+    });
+    const leadershipView = buildAcademicStaffDirectory({
+      facultyProfiles: aluFacultyProfiles,
+      leadershipUsers,
+      coordinatorUsers,
+      effectiveCampusByUser: effectiveAlu,
+      statusFilter: "ACTIVE",
+      view: "leadership",
+      search: "",
+      page: 1,
+      pageSize: 25,
+    });
+
+    const allUserIds = new Set(allView.items.map((row) => row.user_id));
+    for (const row of [...teachingView.items, ...leadershipView.items]) {
+      expect(allUserIds.has(row.user_id)).toBe(true);
+    }
+    expect(allView.items.some((row) => row.user_id === TRANSITION_FAC_ID)).toBe(true);
+    expect(allView.items.some((row) => row.user_id === HEAD_ID)).toBe(true);
+    expect(allView.items.some((row) => row.user_id === COORD_ALU_ID)).toBe(true);
+  });
+
   it("supports search, pagination, and view normalization", () => {
-    expect(parseAcademicStaffView("teaching")).toBe("teaching");
-    expect(parseAcademicStaffView("LEADERSHIP")).toBe("leadership");
+    expect(parseAcademicStaffView("teaching")).toBe("all");
+    expect(parseAcademicStaffView("LEADERSHIP")).toBe("all");
     expect(parseAcademicStaffView("invalid")).toBe("all");
+    expect(parseAcademicStaffView("all")).toBe("all");
 
     const searched = buildAcademicStaffDirectory({
       facultyProfiles: aluFacultyProfiles,
@@ -308,5 +359,26 @@ describe("Academic Staff Directory (Option A) reconciliation and isolation", () 
     });
     expect(paged.items).toHaveLength(4);
     expect(paged.total).toBe(10);
+  });
+
+  it("renders a single All Academic Staff directory without category tabs", () => {
+    const people = read("src/components/people/people-workspace.tsx");
+    const peopleTable = read("src/components/academics/desk/people-desk-data-table.tsx");
+    const facultyPage = read("src/app/(protected)/academics/admin/faculty/page.tsx");
+    const facultyApi = read("src/app/api/academics/admin/faculty/page/route.ts");
+
+    expect(people).toContain('kind === "students" ? "Students" : "All Academic Staff"');
+    expect(people).not.toContain("Teaching Faculty");
+    expect(people).not.toContain("Academic Leadership & Coordinators");
+    expect(people).not.toContain('aria-label="Academic staff directory views"');
+    expect(people).toContain("PeopleDeskDataTable");
+    expect(people).toContain("onEditAssignments");
+    expect(peopleTable).toContain("EDIT_ASSIGNMENTS");
+    expect(peopleTable).toContain('data-action="VIEW"');
+    expect(peopleTable).toContain('data-action="EDIT"');
+    expect(facultyPage).toContain('requestedView === "teaching" || requestedView === "leadership"');
+    expect(facultyPage).toContain('view: "all"');
+    expect(facultyApi).toContain('view: "all"');
+    expect(facultyApi).not.toContain("parseAcademicStaffView");
   });
 });

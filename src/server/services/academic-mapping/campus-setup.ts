@@ -33,6 +33,18 @@ import {
 
 type DbError = { code?: string; message?: string };
 
+/**
+ * A date-only close date means the end of that civil day in the institution zone
+ * (Asia/Kolkata, fixed +05:30), not UTC; UTC end-of-day displays as the next IST day.
+ */
+function closeEffectiveToIso(value: string | null | undefined): string {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed) return new Date().toISOString();
+  return new Date(
+    /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed}T23:59:59.000+05:30` : trimmed,
+  ).toISOString();
+}
+
 function configuredOrThrow() {
   if (!isPublicSupabaseConfigured()) {
     throw new AppError("INTERNAL_ERROR", "This page cannot be loaded right now. Try again later or contact your administrator.");
@@ -215,6 +227,12 @@ export function mapCampusSetupError(error: DbError | null | undefined): boolean 
     throw new AppError(
       "FORBIDDEN",
       "This change was blocked by TEST/REAL data isolation.",
+    );
+  }
+  if (message.includes("DATA_CLASS_MISMATCH")) {
+    throw new AppError(
+      "FORBIDDEN",
+      "TEST and REAL faculty cannot replace each other's assignments.",
     );
   }
   if (message.includes("FACULTY_NOT_ACADEMICS")) {
@@ -681,13 +699,7 @@ export async function closeAcademicHouseMentor(input: {
   }
   const { campus } = await requireManager(input.clientCampusId);
   const supabase = await createAuthenticatedServerClient();
-  const effectiveToIso = input.effectiveTo?.trim()
-    ? new Date(
-        /^\d{4}-\d{2}-\d{2}$/.test(input.effectiveTo.trim())
-          ? `${input.effectiveTo.trim()}T23:59:59.000Z`
-          : input.effectiveTo.trim(),
-      ).toISOString()
-    : new Date().toISOString();
+  const effectiveToIso = closeEffectiveToIso(input.effectiveTo);
   const { data, error } = await supabase.rpc("close_academic_house_mentor", {
     p_assignment_id: input.assignmentId.trim(),
     p_campus_id: campus.id,
@@ -867,13 +879,7 @@ export async function closeSectionClassTeacher(input: {
   }
   const { campus } = await requireManager(input.clientCampusId);
   const supabase = await createAuthenticatedServerClient();
-  const effectiveToIso = input.effectiveTo?.trim()
-    ? new Date(
-        /^\d{4}-\d{2}-\d{2}$/.test(input.effectiveTo.trim())
-          ? `${input.effectiveTo.trim()}T23:59:59.000Z`
-          : input.effectiveTo.trim(),
-      ).toISOString()
-    : new Date().toISOString();
+  const effectiveToIso = closeEffectiveToIso(input.effectiveTo);
   const { data, error } = await supabase.rpc("close_section_class_teacher", {
     p_assignment_id: input.assignmentId.trim(),
     p_campus_id: campus.id,

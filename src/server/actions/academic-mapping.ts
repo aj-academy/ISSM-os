@@ -109,6 +109,7 @@ export async function progressEnrolmentAction(formData: FormData) {
 
 const ASSIGNMENT_REVALIDATE_PATHS = [
   "/academics/admin/academic",
+  "/academics/admin/faculty",
   "/academics/admin/timetable",
   "/academics/admin/mappings",
   "/academics/coordinator/mappings",

@@ -1,3 +1,4 @@
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { AcademicStudentEmailButton } from "@/components/academic/academic-student-email-button";
 import { StudentProfileDetailView } from "@/components/academic/student-profile-detail-view";
 import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
@@ -60,6 +61,11 @@ export default async function StudentProfilePage({
       backFallbackHref={academicsPath("/academics/admin/students")}
     >
       <div className="space-y-4">
+        {/* Nested profile: no students subnav on this route, so keep a parent return. */}
+        <AcademicBackLink
+          href={academicsPath("/academics/admin/students")}
+          label="Back to Students"
+        />
         {record ? (
           <p className="m-0 text-[12px] text-[var(--issm-muted)]">
             Current campus:{" "}

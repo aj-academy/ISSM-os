@@ -1,4 +1,5 @@
 import { AcademicsDeskPageChrome } from "@/components/academics/desk/academics-desk-page-chrome";
+import { AcademicBackLink } from "@/components/academic/academic-back-link";
 import { FacultyAssignmentsEditorTrigger } from "@/components/academic/faculty-assignments-editor-trigger";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { academicsPath } from "@/lib/modules/paths";
@@ -51,6 +52,11 @@ export default async function FacultyProfileAdminPage({
       backFallbackHref={academicsPath("/academics/admin/faculty")}
     >
       <div className="space-y-4">
+        {/* Nested profile: no faculty subnav on this route, so keep a parent return. */}
+        <AcademicBackLink
+          href={academicsPath("/academics/admin/faculty")}
+          label="Back to Faculty"
+        />
         {!configured ? (
           <Card>
             <CardHeader>

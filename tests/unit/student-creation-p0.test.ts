@@ -276,6 +276,23 @@ function buildUpdateBuilder(table: string, patch: Record<string, unknown>) {
 
 vi.mock("@/server/db/service-role-client", () => ({
   createServiceRoleClient: () => ({
+    auth: {
+      admin: {
+        // An account someone already uses: never recoverable as an unfinished import.
+        getUserById: async (id: string) => ({
+          data: {
+            user: {
+              id,
+              email: state.users.find((user) => user.id === id)?.email,
+              created_at: "2026-01-01T00:00:00.000Z",
+              last_sign_in_at: "2026-02-01T00:00:00.000Z",
+              app_metadata: {},
+            },
+          },
+          error: null,
+        }),
+      },
+    },
     rpc: async (name: string, args: Record<string, unknown>) => {
       const key = String(args.p_normalized_email);
       if (name === "finalize_student_auth_invite_lease") {
