@@ -18,13 +18,14 @@ export const ACADEMICS_DESK_BACK_CLASS =
 /**
  * Academics desk page chrome: horizontal subnav → accessible page heading (sr-only) → optional back control.
  * Redundant standalone visual section/page headings are omitted while preserving screen-reader h1 landmarks.
+ * Back navigation is opt-in: normal Academics desk views have sidebar and tab navigation.
  */
 export function AcademicsDeskPageChrome({
   title,
   subnavItems,
   subnav,
   subnavAriaLabel,
-  showBack = true,
+  showBack = false,
   backFallbackHref = "/academics/admin",
   backLabel = "Back",
   children,
