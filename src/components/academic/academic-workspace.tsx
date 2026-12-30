@@ -1101,8 +1101,7 @@ export function AcademicWorkspace({
   return (
     <AcademicsDeskPageChrome
       title="Academic Setup"
-      showBack
-      backFallbackHref="/academics/admin"
+      showBack={false}
       subnavItems={setupSubnavItems}
       subnavAriaLabel="Academic masters"
     >
