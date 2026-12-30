@@ -109,6 +109,7 @@ import {
   countCampusStudentsDetailed,
   invalidateCampusStudentCountCache,
 } from "@/server/services/people/campus-scoped-counts";
+import { listStudents } from "@/server/services/student-management/students";
 
 const email = (n: number) => `student${n}@example.test`;
 const register = (n: number) => `MUST26-TEMP-${String(n).padStart(4, "0")}`;
@@ -120,6 +121,18 @@ function mapping(section = ALPHA) {
     semesterId: "88888888-8888-4888-8888-888888888888",
     sectionId: section,
   };
+}
+
+/** Audit trail of the first, defective run of a job: 07:31:57 to 07:33:28. */
+function seedEarlierRun(jobId: string) {
+  for (const [action, created_at] of [
+    ["IMPORT_CREATED", "2026-12-30T07:27:28.900Z"],
+    ["IMPORT_CONFIRMED", "2026-12-30T07:31:57.200Z"],
+    ["IMPORT_COMPLETED", "2026-12-30T07:33:28.300Z"],
+  ]) {
+    db().table("audit_logs").push({ institution_id: INST, entity_type: "IMPORT_JOB", entity_id: jobId, action, created_at });
+  }
+  return jobId;
 }
 
 function seedJob(count: number, options: { status?: string; rowStatus?: string; type?: string } = {}) {
@@ -175,6 +188,7 @@ function seedAbandonedAccount(n: number, overrides: Row = {}) {
     email: email(n),
     created_at: "2026-12-30T07:32:10.000Z",
     app_metadata: { provider: "email" },
+    user_metadata: { full_name: `Student ${n}` },
     ...overrides,
   });
   db().table("users").push({ id, email: email(n), institution_id: INST, status: "ACTIVE", data_class: "UNKNOWN" });
@@ -238,12 +252,35 @@ describe("account conflicts", () => {
   });
 
   it("finishes accounts an earlier import created and abandoned, without creating new ones", async () => {
-    const ids = [1, 2, 3].map((n) => seedAbandonedAccount(n));
-    const jobId = seedJob(3, { status: "COMPLETED", rowStatus: "SKIPPED_DUPLICATE" });
+    // Same shape as the Production job: 134 unstamped, unused, role-less accounts.
+    const ids = Array.from({ length: 134 }, (_, index) => seedAbandonedAccount(index + 1));
+    const jobId = seedEarlierRun(seedJob(134, { status: "COMPLETED", rowStatus: "SKIPPED_DUPLICATE" }));
+    for (const row of jobRows(jobId)) delete (row.normalized_payload as Row).campusId;
     await retryImportJob(jobId);
-    expect(await drain(jobId)).toMatchObject({ status: "COMPLETED", imported: 3 });
+    expect(await drain(jobId)).toMatchObject({ status: "COMPLETED", imported: 134, skipped: 0, failed: 0 });
     expect(db().authCreateCalls).toBe(0);
-    expect(db().table("student_profiles").map((row) => row.user_id).sort()).toEqual([...ids].sort());
+    expect(db().authUsers).toHaveLength(134);
+    const profiles = db().table("student_profiles");
+    expect(profiles.map((row) => row.user_id).sort()).toEqual([...ids].sort());
+    expect(profiles.every((row) => row.current_campus_id === MUST)).toBe(true);
+    expect(db().table("user_roles").filter((row) => row.role_id === "role-student" && row.status === "ACTIVE")).toHaveLength(134);
+    const sections = db().table("student_academic_enrolments").map((row) => row.section_id);
+    expect([ALPHA, BETA].map((id) => sections.filter((value) => value === id).length)).toEqual([67, 67]);
+  });
+
+  it("does not accept a file that was only previewed as proof of who created an account", async () => {
+    seedAbandonedAccount(1);
+    const jobId = seedJob(1);
+    expect(await importAll(jobId)).toMatchObject({ status: "FAILED", imported: 0, skipped: 1 });
+    expect(db().table("student_profiles")).toHaveLength(0);
+  });
+
+  it("blocks recovery when the import history cannot be read", async () => {
+    seedAbandonedAccount(1);
+    const jobId = seedEarlierRun(seedJob(1));
+    db().tableErrors.audit_logs = "57014";
+    expect(await importAll(jobId)).toMatchObject({ imported: 0, skipped: 1 });
+    expect(db().table("student_profiles")).toHaveLength(0);
   });
 
   it.each([
@@ -251,11 +288,14 @@ describe("account conflicts", () => {
     ["confirmed", { email_confirmed_at: "2026-12-30T08:00:00.000Z" }],
     ["invited", { invited_at: "2026-12-30T08:00:00.000Z" }],
     ["older than the import", { created_at: "2026-01-01T00:00:00.000Z" }],
+    ["created between upload and confirm", { created_at: "2026-12-30T07:30:00.000Z" }],
+    ["created after the import finished", { created_at: "2026-12-30T07:40:00.000Z" }],
+    ["different name", { user_metadata: { full_name: "Someone Else" } }],
     ["stamped by another workflow", { app_metadata: { issm_provisioning_source: "OTHER" } }],
   ])("keeps an unrelated existing account blocked: %s", async (_label, overrides) => {
     const id = seedAbandonedAccount(1, overrides);
     const before = structuredClone(db().table("users").find((row) => row.id === id));
-    const jobId = seedJob(1);
+    const jobId = seedEarlierRun(seedJob(1));
     expect(await importAll(jobId)).toMatchObject({ status: "FAILED", imported: 0, skipped: 1 });
     expect(String((rowFor(jobId, 1).errors as string[])[0])).toMatch(/administrator must confirm who owns/i);
     expect(db().table("student_profiles")).toHaveLength(0);
@@ -551,5 +591,29 @@ describe("students directory", () => {
     // Processing cleared the cached zero, so no reload or new login is needed.
     expect(await count(MUST)).toMatchObject({ total: 30, complete: true });
     expect(await count(ALU)).toMatchObject({ total: 0, complete: true });
+  });
+
+  it("lists, searches and pages Malaysian students with correct totals, and none under Alagappa", async () => {
+    const list = (query: Partial<{ page: number; search: string; status: "ACTIVE" | "ALL" }> = {}) =>
+      listStudents({ page: 1, pageSize: 25, search: "", status: "ACTIVE", ...query });
+    await importAll(seedJob(30));
+    db().table("student_profiles")[0]!.status = "INACTIVE";
+
+    const first = await list();
+    expect(first).toMatchObject({ total: 29, summary: { total: 30, active: 29 } });
+    expect(first.items[0]).toMatchObject({
+      register_number: expect.stringMatching(/^MUST26-TEMP-/),
+      full_name: expect.stringMatching(/^Student /),
+      official_email: expect.stringMatching(/@example\.test$/),
+      status: "ACTIVE",
+    });
+    const second = await list({ page: 2, status: "ALL" });
+    expect(second.items).toHaveLength(5);
+    expect(second.total).toBe(30);
+    expect(await list({ search: register(7) })).toMatchObject({ total: 1, summary: { total: 30, active: 29 } });
+
+    state.campus = ALU;
+    expect(await list({ status: "ALL" })).toMatchObject({ items: [], total: 0, summary: { total: 0, active: 0 } });
+    expect(await list({ search: register(7) })).toMatchObject({ items: [], total: 0 });
   });
 });

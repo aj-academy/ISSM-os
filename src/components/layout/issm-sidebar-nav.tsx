@@ -85,6 +85,7 @@ export function IssmSidebarNav({
   const groups = useMemo(() => {
     const next: { label: string; items: NavLink[] }[] = [];
     for (const link of links) {
+      if (link.pinned) continue;
       const label = link.group ?? "Menu";
       const existing = next.find((g) => g.label === label);
       if (existing) existing.items.push(link);
@@ -207,6 +208,7 @@ export function IssmSidebarNav({
 
   return (
     <nav className="mt-2 flex flex-col gap-2" aria-label="Module navigation">
+      {links.filter((link) => link.pinned).map(renderLink)}
       {groups.map((group) => {
         const open = collapsed ? true : (openGroups[group.label] ?? !exclusiveGroups);
         const panelId = `issm-nav-group-${group.label.replace(/\s+/g, "-").toLowerCase()}`;
