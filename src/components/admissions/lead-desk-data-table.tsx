@@ -516,7 +516,12 @@ export function LeadDeskDataTable({
           ) : null
         }
         renderRow={(lead) => {
-          const fu = followUpDisplayLabel(lead.next_follow_up_at, timeZone);
+          // Contacted is a lead-stage milestone, not an outstanding first-contact task.
+          // Suppress the overdue badge in Lead Desk after contact. Keep the actual
+          // scheduled follow-up in the follow-up workspace until completed/rescheduled.
+          const fu = lead.status === "CONTACTED"
+            ? { label: "", tone: "neutral" as const }
+            : followUpDisplayLabel(lead.next_follow_up_at, timeZone);
           const name = admissionLeadDisplayName(lead);
           const journey = leadListJourney(lead);
           const sourceOverride = sourceOverrides[lead.id];
